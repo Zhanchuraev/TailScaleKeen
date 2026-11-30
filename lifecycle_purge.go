@@ -94,6 +94,15 @@ func purgePlan(s *Service) (M, error) {
 			paths = append(paths, h)
 		}
 	}
+	legacyPaths, e := routerOp(s, "legacy-purge-paths", nil)
+	if e != nil {
+		return nil, e
+	}
+	for _, h := range strList(legacyPaths) {
+		if !contains(paths, h) {
+			paths = append(paths, h)
+		}
+	}
 	sort.Strings(paths)
 	r["command"] = "tailscalekeen uninstall --purge"
 	r["scope"] = "Панель, клиент, ключ устройства, настройки, журналы и интеграция Tailscale на этом роутере"
@@ -253,6 +262,9 @@ func purgeInstalled(s *Service) error {
 		if _, e = networkOp(s, op, nil); e != nil {
 			return e
 		}
+	}
+	if _, e = routerOp(s, "purge-legacy", nil); e != nil {
+		return e
 	}
 	if _, e = routerOp(s, "purge-integration", nil); e != nil {
 		return e

@@ -14,7 +14,7 @@ while [ "$#" -gt 0 ]; do
         --source) [ "$#" -ge 2 ] || exit 2; source_dir="$2"; shift 2;;
         --port) [ "$#" -ge 2 ] || exit 2; port="$2"; shift 2;;
         --panel-only) only=--panel-only; shift;;
-        --legacy-worker) worker=1; shift;;
+        --legacy-worker=panel.panel_update) worker=1; shift;;
         *) echo "Unknown option: $1" >&2; exit 2;;
     esac
 done

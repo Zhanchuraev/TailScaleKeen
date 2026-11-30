@@ -706,6 +706,7 @@ const enMessages = {
     "Приоритет маршрутизации": "Routing priority",
     "Подготовка обновления панели": "Preparing panel update",
     "Архив проверен, ожидается перезапуск панели": "Archive verified. Waiting for panel restart",
+    "Релиз проверен, ожидается перезапуск панели": "Release verified. Waiting for panel restart",
     "Установка новой версии панели": "Installing the new panel version",
     "Проверка запуска новой версии панели": "Checking whether the new panel version starts",
     "Обновление панели завершено": "Panel update complete",

@@ -110,7 +110,7 @@ func (r *keenRouter) prefixes(snap M, family string) ([]string, error) {
 			connected = append(connected, row.prefix)
 		}
 	}
-	src, e := r.command(true, "ip", family, "route", "show", "table", "52")
+	src, e := r.routeTable("ip", family, "route", "show", "table", "52")
 	if e != nil {
 		return nil, e
 	}

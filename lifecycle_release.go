@@ -293,6 +293,7 @@ func updateJournal(state string, record M, status string, cause error) error {
 		record["finished_at"] = time.Now().Unix()
 		delete(record, "token")
 		delete(record, "files")
+		delete(record, "binary_sha256")
 	}
 	return writeJSON(filepath.Join(state, "panel-update", "transaction.json"), record)
 }
@@ -311,7 +312,7 @@ func schedulePanel(s *Service, p M) (M, error) {
 		return nil, E("Release changed; review again", 409)
 	}
 	if !gb(info, "available") {
-		return M{"changed": false, "version": Version}, nil
+		return M{"changed": false, "version": Version, "message": "Установлена актуальная версия панели"}, nil
 	}
 	if err = freeSpace(s.state, 64); err != nil {
 		return nil, err
@@ -342,7 +343,11 @@ func schedulePanel(s *Service, p M) (M, error) {
 	if err != nil || v != gs(info, "latest") {
 		return nil, E("Downloaded server failed version check")
 	}
-	rec := M{"id": id, "version": v, "from_version": Version, "started_at": time.Now().Unix(), "token": randHex(16)}
+	digest, err := digestFile(file)
+	if err != nil {
+		return nil, err
+	}
+	rec := M{"id": id, "version": v, "from_version": Version, "started_at": time.Now().Unix(), "token": randHex(16), "binary_sha256": digest}
 	if err = updateJournal(s.state, rec, "prepared", nil); err != nil {
 		return nil, err
 	}
@@ -359,8 +364,37 @@ func schedulePanel(s *Service, p M) (M, error) {
 		return nil, err
 	}
 	_ = cmd.Process.Release()
-	return M{"changed": true, "version": v, "transaction": id, "state": "prepared"}, nil
+	return M{"panel_update": true, "changed": true, "version": v, "transaction": id, "state": "prepared", "message": updateMessages["prepared"]}, nil
 }
+func panelWorkerActive(state string, pid int) bool {
+	if pid <= 1 {
+		return false
+	}
+	dir := filepath.Join("/proc", fmt.Sprint(pid))
+	exe, err := os.Stat(filepath.Join(dir, "exe"))
+	if err != nil {
+		return false
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "cmdline"))
+	if err != nil {
+		return false
+	}
+	args := strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00")
+	base := filepath.Join(state, "panel-update")
+	target, err := os.Stat(filepath.Join(base, "candidate-server"))
+	if err == nil && os.SameFile(exe, target) && len(args) == 2 && args[1] == "panel-worker" {
+		return true
+	}
+	// Older panels start the compatibility module in their verified candidate dir.
+	cwd, e := os.Stat(filepath.Join(dir, "cwd"))
+	legacy, e2 := os.Stat(filepath.Join(base, "candidate"))
+	if e != nil || e2 != nil || !os.SameFile(cwd, legacy) {
+		return false
+	}
+	return len(args) == 3 && args[1] == filepath.Join(base, "candidate", "install.sh") && args[2] == "--legacy-worker=panel.panel_update" ||
+		len(args) == 6 && args[1] == "-m" && args[2] == "panel.panel_update" && args[3] == "--apply" && args[4] == "--state" && args[5] == state
+}
+
 func recoverPanel(s *Service) (any, error) {
 	r := s.updateRecord()
 	if !s.updateActive() {
@@ -370,7 +404,7 @@ func recoverPanel(s *Service) (any, error) {
 	if n, ok := r["worker_pid"].(float64); ok {
 		pid = int(n)
 	}
-	if pid > 1 && syscall.Kill(pid, 0) == nil {
+	if panelWorkerActive(s.state, pid) {
 		return M{"active": true}, nil
 	}
 	if started, ok := r["started_at"].(float64); ok && time.Since(time.Unix(int64(started), 0)) < 90*time.Second {
@@ -395,6 +429,35 @@ func lifecycleOp(s *Service, op string, p M) (any, error) {
 	}
 	return nil, E("Unknown lifecycle operation", 404)
 }
+func verifyPreparedWorker(state, self string, rec M) error {
+	digest, err := digestFile(self)
+	if err != nil {
+		return err
+	}
+	if bound := gs(rec, "binary_sha256"); bound != "" {
+		if bound != digest {
+			return E("Prepared server digest changed")
+		}
+		return nil
+	}
+	// 1.2.0 records per-file hashes. The signed archive member pins the detached binary.
+	pin := "panel/go_binary.py"
+	expected := gs(gm(rec, "files"), pin)
+	if expected == "" {
+		return E("Missing migration release fingerprint")
+	}
+	pinPath := filepath.Join(state, "panel-update", "candidate", filepath.FromSlash(pin))
+	actual, err := digestFile(pinPath)
+	if err != nil || actual != expected {
+		return E("Prepared migration manifest changed")
+	}
+	b, err := os.ReadFile(pinPath)
+	if err != nil || strings.TrimSpace(string(b)) != "ARM64_SHA256 = \""+digest+"\"" {
+		return E("Migration server digest mismatch")
+	}
+	return nil
+}
+
 func runPanelWorker() error {
 	if os.Geteuid() != 0 {
 		return E("Entware root required")
@@ -413,6 +476,10 @@ func runPanelWorker() error {
 			}
 			if id, ok := rec["worker_pid"].(float64); ok && int(id) != os.Getpid() {
 				return E("A different process owns this update")
+			}
+			if err := verifyPreparedWorker(state, self, rec); err != nil {
+				_ = updateJournal(state, rec, "error", err)
+				return err
 			}
 			if err := updateJournal(state, rec, "installing", nil); err != nil {
 				return err

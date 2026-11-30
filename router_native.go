@@ -47,6 +47,21 @@ func (r *keenRouter) name() string { return "OpkgTun" + strings.TrimPrefix(r.s.t
 func (r *keenRouter) command(check bool, args ...string) (*RunResult, error) {
 	return r.exec(args, 20*time.Second, check, "")
 }
+// iproute2 can report an empty, not-yet-created policy table as ENOENT.
+// Preserve the distinction from permission, parser, and transport failures.
+func (r *keenRouter) routeTable(args ...string) (*RunResult, error) {
+	out, err := r.command(false, args...)
+	if err != nil {
+		return nil, err
+	}
+	if out.Code == 0 {
+		return out, nil
+	}
+	if out.Code == 2 && strings.Contains(out.Stderr + out.Stdout, "FIB table does not exist") {
+		return &RunResult{}, nil
+	}
+	return nil,E("Не удалось прочитать таблицу маршрутизации",502)
+}
 func (r *keenRouter) cli(cmd string) (string, error) {
 	p, err := r.command(false, "ndmc", "-c", cmd)
 	if err != nil {
@@ -903,11 +918,11 @@ func nativeMaps(v any) []M {
 func (r *keenRouter) syncPolicies(rows []M, hasExit bool) error {
 	for _, p := range rows {
 		n, ok := nativeInteger(p["table"], 1, 2147483647)
-		if !ok {
+		if !ok || slices.Contains([]int{52, 253, 254, 255}, n) {
 			continue
 		}
 		table := strconv.Itoa(n)
-		out, e := r.command(true, "ip", "-4", "route", "show", "table", table, "default")
+		out, e := r.routeTable("ip", "-4", "route", "show", "table", table, "default")
 		if e != nil {
 			return e
 		}

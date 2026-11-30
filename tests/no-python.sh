@@ -51,7 +51,7 @@ grep -qi tailscalekeen /tmp/page
 wget -qO /tmp/languages http://127.0.0.1:8162/static/i18n.js
 test -s /tmp/languages
 account_action() {
-    wget -qS -O /tmp/anonymous http://127.0.0.1:8162/api/session 2>/tmp/headers
+    wget -S -O /tmp/anonymous http://127.0.0.1:8162/api/session 2>/tmp/headers
     cookie=$(sed -n 's/.*Set-Cookie: \(ts_panel=[^; ]*\);.*/\1/p' /tmp/headers)
     csrf=$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' /tmp/anonymous)
     test -n "$cookie" && test -n "$csrf"
@@ -72,6 +72,21 @@ test -z "$(find "$app" -name '*.py' -print)"
 account_action login
 tailscalekeen uninstall --dry-run > /tmp/purge-plan
 grep -q OpkgTun0 /tmp/purge-plan
+# Inject a foreign hook at the last activation stage and verify recovery.
+hook=/opt/etc/ndm/netfilter.d/96-tailscale-panel.sh
+cp "$hook" /tmp/expected-hook
+printf '#!/bin/sh\n# owned by a different fixture service\n' > "$hook"
+if sh /fixture/install.sh --source /fixture --panel-only; then
+    echo 'unexpectedly activated with a foreign hook' >&2
+    exit 1
+fi
+grep -q 'different fixture service' "$hook"
+grep -q rolled_back "$state/panel-update/transaction.json"
+tailscalekeen status
+account_action login
+test "$(cat /opt/var/tailscaled.state)" = 'test state'
+kill -0 "$daemon"
+cp /tmp/expected-hook "$hook"
 tailscalekeen reset-password
 tailscalekeen status
 tailscalekeen stop

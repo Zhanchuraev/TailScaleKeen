@@ -517,11 +517,11 @@ func (r *keenRouter) legacySync() error {
 			return e
 		}
 	}
-	src, e := r.command(true, "ip", "route", "show", "table", "52")
+	src, e := r.routeTable("ip", "route", "show", "table", "52")
 	if e != nil {
 		return e
 	}
-	current, e := r.command(true, "ip", "route", "show", "table", table)
+	current, e := r.routeTable("ip", "route", "show", "table", table)
 	if e != nil {
 		return e
 	}
@@ -573,7 +573,7 @@ func (r *keenRouter) legacySync() error {
 		}
 		return false
 	}
-	route, e := r.command(true, "ip", "route", "show", "table", native)
+	route, e := r.routeTable("ip", "route", "show", "table", native)
 	if e != nil {
 		return e
 	}

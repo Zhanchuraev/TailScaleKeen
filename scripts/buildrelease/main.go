@@ -71,7 +71,7 @@ func build() error {
 		return e
 	}
 	defer os.RemoveAll(tmp)
-	need := map[string]bool{"VERSION": true, "go.mod": true, "go.sum": true, "scripts/S98tailscale-panel": true}
+	need := map[string]bool{"VERSION": true, "THIRD_PARTY.md": true, "go.mod": true, "go.sum": true, "scripts/S98tailscale-panel": true}
 	embedPaths := []string{"web/index.html", "web/app.js", "web/i18n.js", "web/app.css", "web/keenetic.css", "web/favicon.svg", "web/fonts/Roboto.ttf", "web/fonts/OFL.txt"}
 	for _, f := range embedPaths {
 		need[f] = true
@@ -158,7 +158,7 @@ func build() error {
 	}
 	files["panel/core.py"] = []byte("VERSION = \"" + version + "\"\n")
 	files["panel/go_binary.py"] = []byte("ARM64_SHA256 = \"" + hash + "\"\n")
-	files["panel/panel_update.py"] = []byte("import os\nfrom pathlib import Path\nscript = str(Path(__file__).resolve().parents[1] / 'install.sh')\nos.execv('/bin/sh', ['sh', script, '--legacy-worker'])\n")
+	files["panel/panel_update.py"] = []byte("import os\nfrom pathlib import Path\nscript = str(Path(__file__).resolve().parents[1] / 'install.sh')\nos.execv('/bin/sh', ['sh', script, '--legacy-worker=panel.panel_update'])\n")
 	files["panel/install.py"] = []byte("import os, sys\nfrom pathlib import Path\nscript = str(Path(__file__).resolve().parents[1] / 'install.sh')\nos.execv('/bin/sh', ['sh', script, *sys.argv[1:]])\n")
 	sums := map[string]string{}
 	for name, b := range files {

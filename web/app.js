@@ -739,7 +739,7 @@ $('#panel-update-details').onclick=async()=>{
   }
   if(!detail){
    const journal=await updateStatusResponse('/api/panel-update-status');
-   if(journal?.id===task.transaction&&journal.version===task.version&&journal.state===task.final)detail=journal.message;
+   if(journal?.id===task.transaction&&journal.version===task.version&&journal.state===task.final)detail=journal.error||journal.message;
   }
   if(task===panelUpdateTask&&session.authenticated){
    output.textContent=panelMessage(detail)||uiText("Причина для этой операции не сохранилась в журнале.");

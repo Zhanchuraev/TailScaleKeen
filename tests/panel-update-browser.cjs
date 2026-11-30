@@ -175,7 +175,7 @@ for (const outcome of ['error', 'rolled_back']) {
         const heading = outcome === 'error' ? 'Обновление не завершено' : 'Восстановлена прежняя версия';
         const detail = outcome === 'error' ? 'Тестовая причина: архив повреждён' : 'Тестовая причина: проверка запуска завершилась ошибкой';
         report(outcome, 'Публичный результат');
-        state.journal = { ...state.result, message: detail };
+        state.journal = { ...state.result, error: detail };
         if (outcome === 'error') state.job = { id: transaction, panel_update_version: latest, error: detail };
         await until(async () => await dialog.locator('#panel-update-heading').innerText() === heading,
                     'Terminal outcome should be visible');

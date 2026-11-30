@@ -122,7 +122,9 @@ func activatePanelAt(root, binary string, cfg M, rec M,
 	for _, name := range []string{"config.json", "manifest.json", "auth.json", "account-state.json", "setup.json", "setup.token"} {
 		mutables = append(mutables, filepath.Join(state, name))
 	}
-	if gb(cfg, "managed_policy_sync") { mutables = append(mutables, under(integrationHook)) }
+	if gb(cfg, "managed_policy_sync") {
+		mutables = append(mutables, under(integrationHook))
+	}
 	var originals []savedFile
 	for _, path := range mutables {
 		file, e := snapshotFile(path)
@@ -139,7 +141,10 @@ func activatePanelAt(root, binary string, cfg M, rec M,
 	}
 	old := readJSON(filepath.Join(state, "config.json"))
 	oldVersion := gs(old, "version")
-	if oldVersion == "" { b, _ := os.ReadFile(filepath.Join(appDir, "VERSION")); oldVersion = strings.TrimSpace(string(b)) }
+	if oldVersion == "" {
+		b, _ := os.ReadFile(filepath.Join(appDir, "VERSION"))
+		oldVersion = strings.TrimSpace(string(b))
+	}
 	wasConfigured := gs(readJSON(filepath.Join(state, "auth.json")), "password_hash") != ""
 	defer func() {
 		if failure == nil {
