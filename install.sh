@@ -1,68 +1,68 @@
 #!/bin/sh
-# TailScaleKeen requires existing Entware; it never formats or reinstalls /opt.
+# Bootstrap the native Linux/ARM64 panel on an existing Entware installation.
 set -eu
-PATH=/opt/bin:/opt/sbin:/usr/bin:/usr/sbin:/bin:/sbin
-export PATH PYTHONDONTWRITEBYTECODE=1
 umask 077
+PATH=/opt/bin:/opt/sbin:/usr/bin:/usr/sbin:/bin:/sbin
+export PATH
+repo=https://github.com/Zhanchuraev/TailScaleKeen/releases
 source_dir=""
 port=8092
-panel_only=""
+only=""
+worker=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --source) [ "$#" -ge 2 ] || exit 2; source_dir="$2"; shift 2;;
         --port) [ "$#" -ge 2 ] || exit 2; port="$2"; shift 2;;
-        --panel-only) panel_only="--panel-only"; shift;;
+        --panel-only) only=--panel-only; shift;;
+        --legacy-worker) worker=1; shift;;
         *) echo "Unknown option: $1" >&2; exit 2;;
     esac
 done
 case "$port" in ''|*[!0-9]*) echo 'Invalid port' >&2; exit 2;; esac
-[ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || exit 2
-[ "$(id -u)" = 0 ] || { echo 'Run as Entware root' >&2; exit 1; }
-[ -x /opt/bin/opkg ] || { echo 'Install Entware aarch64-k3.10 first' >&2; exit 1; }
-[ "$(uname -m)" = aarch64 ] || { echo 'Supported architecture: aarch64/arm64' >&2; exit 1; }
-[ -d /opt/etc/init.d ] || { echo 'Entware init.d is missing' >&2; exit 1; }
-if ! /opt/bin/python3 -c 'import http.server,ssl,urllib.request,hashlib,tarfile,fcntl' 2>/dev/null || ! command -v curl >/dev/null 2>&1; then
-    opkg update
-    opkg install python3 python3-urllib python3-openssl ca-bundle curl tar
-fi
-/opt/bin/python3 -c 'import sys; assert sys.version_info >= (3,11), "Python 3.11+ required"'
+[ "$(id -u)" = 0 ] && [ -x /opt/bin/opkg ] && [ "$(uname -m)" = aarch64 ] || { echo 'Requires root and existing ARM64 Entware' >&2; exit 1; }
+fetch() {
+    if ! command -v curl >/dev/null 2>&1; then opkg update && opkg install curl ca-bundle || return 1; fi
+    curl -fLsS --retry 2 --connect-timeout 15 --max-time "$1" "$2" -o "$3"
+}
 mkdir -p /opt/tmp
-temp_dir=""
-cleanup() { [ -z "$temp_dir" ] || rm -rf "$temp_dir"; }
-trap cleanup EXIT
+tmp="$(mktemp -d /opt/tmp/tailscalekeen-native.XXXXXX)"
+trap 'rm -rf "$tmp"' EXIT
 trap 'exit 130' HUP INT TERM
-if [ -z "$source_dir" ]; then
-    temp_dir="$(mktemp -d /opt/tmp/tailscalekeen-install.XXXXXX)"
-    base="https://github.com/Zhanchuraev/TailScaleKeen/releases/latest/download"
-    curl -fLsS --connect-timeout 15 --max-time 180 --retry 2 "$base/tailscalekeen.tar.gz" -o "$temp_dir/release.tar.gz"
-    curl -fLsS --connect-timeout 15 --max-time 60 --retry 2 "$base/tailscalekeen.tar.gz.sha256" -o "$temp_dir/release.sha256"
-    /opt/bin/python3 - "$temp_dir" <<'PYBOOT'
-import hashlib,io,json,pathlib,re,sys,tarfile
-root=pathlib.Path(sys.argv[1]);blob=(root/'release.tar.gz').read_bytes()
-expected=re.fullmatch(r'([a-fA-F0-9]{64})\s+\*?tailscalekeen\.tar\.gz', (root/'release.sha256').read_text().strip())
-if len(blob)>8*1024*1024 or not expected or hashlib.sha256(blob).hexdigest()!=expected[1].lower():
-    raise SystemExit('Release SHA256 mismatch or oversized release')
-files={};total=0
-with tarfile.open(fileobj=io.BytesIO(blob),mode='r:gz') as archive:
-    for m in archive:
-        p=pathlib.PurePosixPath(m.name)
-        if m.isdir():continue
-        total+=m.size
-        if not m.isfile() or p.is_absolute() or '..' in p.parts or '\\' in m.name or str(p)!=m.name or m.name in files or total>20*1024*1024 or len(files)>100:
-            raise SystemExit('Unsafe release archive')
-        files[m.name]=archive.extractfile(m).read()
-manifest=json.loads(files.pop('release-manifest.json'))
-if set(files)!=set(manifest['files']):raise SystemExit('Release manifest mismatch')
-for name,content in files.items():
-    if hashlib.sha256(content).hexdigest()!=manifest['files'][name]:raise SystemExit('Release file checksum mismatch')
-    p=root/'release'/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(content)
-    p.chmod(0o755 if name=='install.sh' or name.startswith('scripts/') else 0o644)
-(root/'release/release-manifest.json').write_text(json.dumps(manifest),encoding='utf-8')
-PYBOOT
-    source_dir="$temp_dir/release"
+asset=tailscalekeen-linux-arm64
+base="$repo/latest/download"
+if [ -n "$worker" ]; then
+    [ "$(pwd -P)" = "$(readlink -f /opt/etc/tailscale-panel/panel-update/candidate)" ] || exit 1
+    source_dir="$PWD"
 fi
-cd "$source_dir"
-/opt/bin/python3 -m panel.install --source "$source_dir" --port "$port" ${panel_only:+--panel-only}
-echo "TailScaleKeen installed. Open http://<router-LAN-IP>:$port/ (existing settings keep their port)."
-echo 'First visit: create your own username and password, repeat it; minimum 6 characters.'
-echo 'Full removal: tailscalekeen uninstall --purge'
+if [ -n "$source_dir" ]; then
+    source_dir="$(cd "$source_dir" && pwd -P)"
+    version="$(cat "$source_dir/VERSION")"
+    printf '%s\n' "$version" | grep -Eq '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$' || exit 1
+    base="$repo/download/v$version"
+    if [ -f "$source_dir/panel/go_binary.py" ]; then
+        expected="$(sed -n 's/^ARM64_SHA256 = "\([0-9a-f]\{64\}\)"$/\1/p' "$source_dir/panel/go_binary.py")"
+    else
+        expected="$(awk 'NR==1 {print $1}' "$source_dir/$asset.sha256")"
+    fi
+else
+    fetch 60 "$base/$asset.sha256" "$tmp/sum"
+    expected="$(awk 'NR==1 {print $1}' "$tmp/sum")"
+fi
+printf '%s\n' "$expected" | grep -Eq '^[0-9a-f]{64}$' || { echo 'Invalid SHA256' >&2; exit 1; }
+if [ -n "$source_dir" ] && [ -f "$source_dir/$asset" ]; then
+    cp "$source_dir/$asset" "$tmp/$asset"
+else
+    fetch 180 "$base/$asset" "$tmp/$asset"
+fi
+(cd "$tmp" && printf '%s  %s\n' "$expected" "$asset" | sha256sum -c -) || exit 1
+chmod 700 "$tmp/$asset"
+if [ -n "$worker" ]; then
+    # Keep the detached updater PID across exec. Place the executable outside
+    # the candidate source tree so activation can remove that obsolete tree.
+    file=/opt/etc/tailscale-panel/panel-update/candidate-server
+    mv "$tmp/$asset" "$file"
+    rm -rf "$tmp"
+    exec "$file" panel-worker
+fi
+"$tmp/$asset" install --port "$port" ${only:+--panel-only}
+printf 'TailScaleKeen is installed. Open your configured panel address (default port %s).\n' "$port"

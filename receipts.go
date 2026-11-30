@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -109,24 +108,54 @@ func (s *Service) maintain(stop <-chan struct{}) {
 		if !s.jobs.lock.TryLock() {
 			continue
 		}
-		select {
-		case helperSlots <- struct{}{}:
-		default:
-			s.jobs.lock.Unlock()
-			continue
-		}
-		// A recovery operation may span several router commands. Let their
-		// individual timeouts and transactional rollback complete before exiting.
-		var failures M
-		err := requestWorker(context.Background(), s.state, "maintenance", M{}, &failures)
-		<-helperSlots
+		failures := M{}
+		err := withOpLock(s.state, func() error {
+			runTask := func(name string, fn func() (any, error)) {
+				if _, e := fn(); e != nil {
+					failures[name] = scrub(errMsg(e))
+				}
+			}
+			if s.updateActive() {
+				runTask("panel_update", func() (any, error) { return lifecycleOp(s, "panel-recover", M{}) })
+			}
+			if !os.IsNotExist(pendingErr) || gs(s.lanCurrent(), "mode") != "off" {
+				runTask("lan_access", func() (any, error) { return networkOp(s, "lan-recover", M{}) })
+			}
+			if gb(s.config, "managed_policy_sync") {
+				runTask("policies", func() (any, error) {
+					snap, e := s.ts.snapshot(true)
+					if e != nil {
+						return nil, e
+					}
+					if gs(snap, "backend_state") != "Running" || !gb(snap, "online") {
+						return nil, nil
+					}
+					if _, e = routerOp(s, "integration-sync", M{"snapshot": snap}); e != nil {
+						return nil, e
+					}
+					return routerOp(s, "policy-sync", M{"has_exit": gs(gm(snap, "prefs"), "ExitNodeID") != ""})
+				})
+			}
+			if target != "" && target != "system" {
+				runTask("egress", func() (any, error) { return networkOp(s, "egress-sync", M{}) })
+			}
+			return nil
+		})
 		s.jobs.lock.Unlock()
 		if err != nil {
-			failures = M{"maintenance": "worker unavailable"}
+			if e, ok := asError(err); ok && e.Status == 409 {
+				continue
+			}
+			failures["maintenance"] = scrub(errMsg(err))
 		}
-		for task, failure := range failures {
-			if previous[task] != failure {
-				s.event("policy_sync_failed", M{"task": task, "kind": failure})
+		for task, reason := range failures {
+			if previous[task] != reason {
+				s.event("policy_sync_failed", M{"task": task, "reason": reason})
+			}
+		}
+		for task := range previous {
+			if _, exists := failures[task]; !exists {
+				s.event("policy_sync_recovered", M{"task": task})
 			}
 		}
 		previous = failures

@@ -110,14 +110,25 @@ func (j *Jobs) get(id string) (M, error) {
 
 // start запускает fn в горутине под блокировкой операций; возвращает копию начальной записи.
 func (j *Jobs) start(label string, fn func(log func(string)) (any, error)) (M, error) {
+	return j.startTracked(label, "", "", fn)
+}
+func (j *Jobs) startTracked(label, id, version string, fn func(func(string)) (any, error)) (M, error) {
+	if id == "" {
+		id = randHex(12)
+	}
+	if !jobIDRE.MatchString(id) {
+		return nil, E("Неверный идентификатор задания")
+	}
 	if !j.lock.TryLock() {
 		return nil, E("Другая операция ещё выполняется", 409)
 	}
 	j.prune()
-	id := randHex(12)
 	path := filepath.Join(j.dir, id+".json")
 	started := float64(time.Now().UnixNano()) / 1e9
 	rec := M{"id": id, "label": label, "state": "running", "started_at": started, "log": []M{}}
+	if version != "" {
+		rec["panel_update_version"] = version
+	}
 	if err := writeJSON(path, rec); err != nil {
 		j.lock.Unlock()
 		return nil, E("Не удалось запустить операцию. Проверьте состояние перед повтором.", 500)

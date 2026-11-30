@@ -2,7 +2,7 @@ name: Test and release
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ['v*', 'ci-*']
   pull_request:
   release:
     types: [published]
@@ -19,19 +19,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
         with:
-          go-version: '1.27.4'
+          go-version-file: scripts/go-version
           cache: false
       - run: go test ./...
-      - run: python3 -m unittest discover -s tests -v
       - name: Check LAN forwarding in disposable Linux network namespaces
-        run: sudo sh tests/lan-netns.sh
+        run: sh tests/lan-netns.sh
       - run: node --check web/app.js && node --check web/i18n.js
       - run: sh -n install.sh && sh -n scripts/S98tailscale-panel
-      - run: python3 scripts/check_public.py
-      - run: python3 scripts/build_release.py
+      - run: go run -mod=vendor ./scripts/buildrelease
+  verify-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version-file: scripts/go-version
+          cache: false
+      - run: sh tests/no-python.sh
+      - name: Upgrade with the original 1.2.0 verifier and detached worker
+        run: sh tests/legacy-upgrade.sh
   publish:
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release')
-    needs: verify
+    needs: [verify, verify-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -39,15 +48,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
         with:
-          go-version: '1.27.4'
+          go-version-file: scripts/go-version
           cache: false
       - name: Verify release tag and build
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name || github.ref_name }}
         run: |
           test "$RELEASE_TAG" = "v$(cat VERSION)"
-          python3 scripts/check_public.py
-          python3 scripts/build_release.py
+          go run -mod=vendor ./scripts/buildrelease
       - name: Upload verified release assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,7 +66,7 @@ jobs:
             existing="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')"
             directory="$(mktemp -d)"
             trap 'rm -rf "$directory"' EXIT
-            for file in tailscalekeen-linux-arm64 tailscalekeen.tar.gz tailscalekeen.tar.gz.sha256; do
+            for file in tailscalekeen-linux-arm64 tailscalekeen-linux-arm64.sha256 tailscalekeen.tar.gz tailscalekeen.tar.gz.sha256; do
               if printf '%s\n' "$existing" | grep -Fxq "$file"; then
                 gh release download "$RELEASE_TAG" --pattern "$file" --dir "$directory"
                 cmp "dist/$file" "$directory/$file"
@@ -67,5 +75,5 @@ jobs:
               fi
             done
           else
-            gh release create "$RELEASE_TAG" dist/tailscalekeen-linux-arm64 dist/tailscalekeen.tar.gz dist/tailscalekeen.tar.gz.sha256 --title "TailScaleKeen $RELEASE_TAG" --notes-file CHANGELOG.md
+            gh release create "$RELEASE_TAG" dist/tailscalekeen-linux-arm64 dist/tailscalekeen-linux-arm64.sha256 dist/tailscalekeen.tar.gz dist/tailscalekeen.tar.gz.sha256 --title "TailScaleKeen $RELEASE_TAG" --notes-file CHANGELOG.md
           fi

@@ -1,8 +1,12 @@
 #!/bin/sh
-# Linux opt-in packet test. Run with sudo sh tests/lan-netns.sh.
+# Linux opt-in packet test. Run with sh tests/lan-netns.sh.
 set -eu
 cd "$(dirname "$0")/.."
-exec unshare --mount --net --propagation private sh -eu <<'ROUTER'
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+go test -c -o "$work/lan.test" .
+if [ "$(id -u)" != 0 ]; then set -- sudo; else set --; fi
+"$@" env TSK_PACKET_TEST="$work/lan.test" unshare --mount --net --propagation private sh -eu <<'ROUTER'
 # Keep named namespaces, the xtables lock, and all links private to this run.
 mount -t tmpfs tmpfs /run
 mkdir /run/netns
@@ -42,27 +46,9 @@ done
 probe() { ip netns exec "$1" ping -n -c 1 -W 2 198.51.100.37; }
 probe home
 probe guest
-export PYTHONDONTWRITEBYTECODE=1
 mkdir /run/tailscalekeen-test
-python3 - <<'PY'
-from pathlib import Path
-from panel import lan_access
-from panel.core import Runner, write_json
-
-state = Path("/run/tailscalekeen-test")
-lan_access.HOOK = state / "hook"
-access = lan_access.LanAccess(state, Runner(), None, "opkgtun0")
-host = "198.51.100.37/32"
-device = "192.0.2.2 02:00:00:00:00:01"
-policy = access.plan({"mode": "selected", "bridges": ["br0"], "devices": [device],
-                      "subnets": [host], "grants": {device: [host]}},
-                     {"backend_state": "Running", "online": True, "prefs": {}})
-access.sync(policy, access.current())
-write_json(access.path, policy)
-access.verify_routes([host])
-access.recover()
-assert access.route_rules(policy) == access.live_rules()
-PY
+touch /run/tailscalekeen-test/.packet-namespace
+TSK_PACKET_NAMESPACE=1 "$TSK_PACKET_TEST" -test.run '^TestNativeLANPacketNamespace$'
 probe home
 if probe guest; then
     echo 'Unexpected access from excluded br1' >&2

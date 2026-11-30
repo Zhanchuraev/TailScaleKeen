@@ -1,145 +1,356 @@
 package main
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
-// The Python modules own the router's existing transactional rules and rollback.
-// The service passes secrets via stdin and never interprets client input as a command.
-var newWorkerCommand = bridgeCommand
-
-func bridgeCommand(ctx context.Context, state, operation string, data M) (*exec.Cmd, error) {
-	binary, err := os.Executable()
-	if err != nil {
-		return nil, err
-	}
-	cmd := exec.CommandContext(ctx, "/opt/bin/python3", "-B", "-m", "panel.go_bridge", state)
-	cmd.Dir = filepath.Dir(binary)
-	cmd.Env = append(os.Environ(), "PYTHONNOUSERSITE=1", "PYTHONPATH=", "PYTHONDONTWRITEBYTECODE=1")
-	cmd.Stdin = bytes.NewReader(jsonBytes(M{"operation": operation, "data": data}))
-	return cmd, nil
+var actionLabels = map[string]string{
+	"settings": "Настройки клиента", "restore": "Восстановление копии", "egress": "Выход для клиентов Exit node",
+	"lan_access": "Доступ локальных устройств", "native_create": "Подключение Keenetic", "connect": "Подключение к сети",
+	"disconnect": "Отключение клиента", "resume": "Возобновление", "restart": "Перезапуск", "logout": "Выход из сети",
+	"update_client": "Обновление клиента", "update_panel": "Обновление TailScaleKeen",
 }
 
-type workerReply struct {
-	Result  json.RawMessage `json:"result"`
-	Message string          `json:"error"`
-	Status  int             `json:"status"`
+var routerReads = make(chan struct{}, 2)
+
+func (s *Service) readOperation(op string, p M) (any, error) {
+	select {
+	case routerReads <- struct{}{}:
+		defer func() { <-routerReads }()
+	case <-time.After(20 * time.Second):
+		return nil, E("Роутер занят. Повторите запрос.", 503)
+	}
+	switch op {
+	case "lan-segments", "lan-devices", "egress":
+		return networkOp(s, op, p)
+	case "native":
+		return routerOp(s, op, p)
+	case "panel-updates", "updates", "uninstall-plan":
+		return lifecycleOp(s, op, p)
+	default:
+		return nil, E("Действие не найдено", 404)
+	}
 }
 
-func readWorker(r io.Reader, out any) error {
-	var response workerReply
-	if err := json.NewDecoder(io.LimitReader(r, 16<<20)).Decode(&response); err != nil {
-		return E("Не удалось получить ответ от модуля управления роутером.", 503)
-	}
-	if response.Status >= 400 && response.Status <= 599 {
-		return E(response.Message, response.Status)
-	}
-	if out != nil && (len(response.Result) == 0 || json.Unmarshal(response.Result, out) != nil) {
-		return E("Некорректный ответ модуля управления роутером.", 502)
+func (s *Service) checkLANSettings(p M) error {
+	if gs(s.lanCurrent(), "mode") != "off" && (p["accept_routes"] == false || truthy(p["exit_node"])) {
+		return E("Сначала отключите политику доступа из LAN", 409)
 	}
 	return nil
 }
 
-var helperSlots = make(chan struct{}, 2)
-
-func invokeHelper(state, operation string, data M, out any) error {
-	select {
-	case helperSlots <- struct{}{}:
-	case <-time.After(20 * time.Second):
-		return E("Панель занята. Повторите через несколько секунд.", 503)
-	}
-	defer func() { <-helperSlots }()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	return requestWorker(ctx, state, operation, data, out)
-}
-
-func requestWorker(ctx context.Context, state, operation string, data M, out any) error {
-	cmd, err := newWorkerCommand(ctx, state, operation, data)
-	if err != nil {
-		return err
-	}
-	pipe, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err = cmd.Start(); err != nil {
-		return E("Не удалось запустить модуль управления роутером.", 503)
-	}
-	replyErr := readWorker(pipe, out)
-	pipe.Close()
-	if err = cmd.Wait(); err != nil && replyErr == nil {
-		return E("Ошибка модуля управления роутером.", 503)
-	}
-	return replyErr
-}
-
 func (s *Service) plan(fields M) (M, error) {
-	if params, exists := fields["params"]; exists {
-		if _, ok := params.(M); !ok {
+	action := gs(fields, "action")
+	params := M{}
+	if v, exists := fields["params"]; exists {
+		var ok bool
+		if params, ok = v.(M); !ok || params == nil {
 			return nil, E("Параметры должны быть объектом")
 		}
 	}
-	var reply struct {
-		Public  M
-		Private M
+	if _, ok := actionLabels[action]; !ok {
+		return nil, E("Недопустимое действие")
 	}
-	if err := invokeHelper(s.state, "plan", fields, &reply); err != nil {
+	if s.updateActive() {
+		return nil, E("Панель обновляется. Дождитесь завершения и войдите снова.", 409)
+	}
+	id := randHex(16)
+	preview := M{"id": id, "action": action, "changes": []M{}, "commands": [][]string{}, "expires_in": 180}
+	record := M{"action": action, "params": params}
+	if action == "update_panel" {
+		if len(params) != 0 {
+			return nil, E("Это действие не принимает параметров")
+		}
+		info, err := s.releaseInfo(true)
+		if err != nil {
+			return nil, err
+		}
+		if !gb(info, "available") {
+			return nil, E("Установлена актуальная версия панели")
+		}
+		version := gs(info, "latest")
+		if !releaseVersionRE.MatchString(version) {
+			return nil, E("Неверная версия релиза")
+		}
+		tx := randHex(12)
+		record["version"] = version
+		record["transaction"] = tx
+		preview["version"] = version
+		preview["transaction"] = tx
+		preview["changes"] = []M{{"name": "TailScaleKeen", "before": Version, "after": version}}
+		preview["message"] = "Код панели будет загружен из официального репозитория проекта и проверен. Панель перезапустится; войдите снова. Клиент Tailscale и его настройки сохранятся."
+	} else {
+		snap, err := s.ts.snapshot(true)
+		if err != nil {
+			return nil, err
+		}
+		record["prefs_revision"] = policyRevision(gm(snap, "prefs"))
+		switch action {
+		case "settings", "restore":
+			settings := params
+			if action == "restore" {
+				if len(params) != 1 {
+					return nil, E("Выберите резервную копию")
+				}
+				b, err := s.getBackup(gs(params, "backup"))
+				if err != nil {
+					return nil, err
+				}
+				settings = gm(b, "settings")
+				record["backup_revision"] = policyRevision(settings)
+			}
+			if err := s.checkLANSettings(settings); err != nil {
+				return nil, err
+			}
+			args, changes, err := setArgs(settings, snap)
+			if err != nil {
+				return nil, err
+			}
+			preview["changes"] = changes
+			if len(args) > 0 {
+				preview["commands"] = [][]string{append([]string{"tailscale", "set"}, args...)}
+			}
+			preview["message"] = "Изменятся только выбранные параметры. Остальные настройки сохранятся."
+		case "native_create", "lan_access", "egress":
+			var value any
+			if action == "native_create" {
+				value, err = routerOp(s, "native-plan", params)
+			} else {
+				if action == "lan_access" && fields["lan_revision"] != nil && fields["lan_revision"] != policyRevision(s.lanCurrent()) {
+					return nil, E("Правила доступа изменились после открытия страницы. Обновите список.", 409)
+				}
+				op := "lan-plan"
+				if action == "egress" {
+					op = "egress-plan"
+				}
+				value, err = networkOp(s, op, params)
+			}
+			if err != nil {
+				return nil, err
+			}
+			v, ok := value.(M)
+			if !ok {
+				return nil, E("Некорректный предварительный просмотр", 500)
+			}
+			for _, k := range []string{"changes", "commands", "message"} {
+				if val, ok := v[k]; ok {
+					preview[k] = val
+				}
+			}
+			if action == "native_create" {
+				record["revision"] = v["native_revision"]
+			} else {
+				record["revision"] = v["revision"]
+			}
+		case "connect":
+			if err = prepareConnection(params, snap, preview, record); err != nil {
+				return nil, err
+			}
+		default:
+			if len(params) != 0 {
+				return nil, E("Это действие не принимает параметров")
+			}
+			messages := map[string]string{"disconnect": "Временно отключить Tailscale, сохранив ключи и настройки", "resume": "Возобновить подключение с существующими настройками", "restart": "Перезапустить клиент без удаления устройства", "logout": "Выйти из сети. Для следующего подключения потребуется вход", "update_client": "Установить последний стабильный клиент с проверкой SHA256 и сохранением идентичности"}
+			preview["message"] = messages[action]
+			preview["changes"] = []M{{"name": "Действие", "before": snap["backend_state"], "after": messages[action]}}
+		}
+	}
+	if err := s.rememberPlan(id, &Plan{record: record, expires: time.Now().Add(180 * time.Second)}); err != nil {
 		return nil, err
 	}
-	id := gs(reply.Public, "id")
-	if !planIDRE.MatchString(id) || reply.Private == nil {
-		return nil, E("Некорректный предварительный просмотр", 502)
+	return preview, nil
+}
+
+func prepareConnection(p, snap, preview, record M) error {
+	for k := range p {
+		if k != "server" && k != "hostname" && k != "auth_key" {
+			return E("Неизвестный параметр подключения")
+		}
+		if _, ok := p[k].(string); !ok {
+			return E("Неверный параметр подключения")
+		}
 	}
-	if err := s.rememberPlan(id, &Plan{record: reply.Private, expires: time.Now().Add(180 * time.Second)}); err != nil {
-		return nil, err
+	prefs := gm(snap, "prefs")
+	server := "https://controlplane.tailscale.com"
+	if _, ok := p["server"]; ok {
+		server = gs(p, "server")
 	}
-	return reply.Public, nil
+	server, err := validateServer(server)
+	if err != nil {
+		return err
+	}
+	name := gs(prefs, "Hostname")
+	if name == "" {
+		name = "keenetic"
+	}
+	if _, ok := p["hostname"]; ok {
+		name = gs(p, "hostname")
+	}
+	if !hostnameRE.MatchString(name) {
+		return E("Неверное имя узла")
+	}
+	key := gs(p, "auth_key")
+	if utf8.RuneCountInString(key) > 2048 || strings.ContainsAny(key, "\x00\r\n") {
+		return E("Неверный ключ регистрации")
+	}
+	record["params"] = M{"server": server, "hostname": name, "auth_key": key}
+	changes := []M{{"name": "Сервер управления", "before": prefs["ControlURL"], "after": server}, {"name": "Имя узла", "before": prefs["Hostname"], "after": name}}
+	if server != strings.TrimRight(gs(prefs, "ControlURL"), "/") && gs(prefs, "ExitNodeID") != "" {
+		changes = append(changes, M{"name": "Exit node прежней сети", "before": prefs["ExitNodeID"], "after": "Отключён при смене сети"})
+	}
+	preview["changes"] = changes
+	auth := "(вход через браузер)"
+	if key != "" {
+		auth = "--auth-key=file:[protected]"
+	}
+	preview["commands"] = [][]string{{"tailscale", "login", "--login-server=" + server, "--hostname=" + name, auth}}
+	preview["message"] = "Создаётся вход в выбранную сеть. При смене сервера существующий доступ по Tailscale может прерваться."
+	return nil
+}
+
+func (s *Service) validatePlan(r M) error {
+	action := gs(r, "action")
+	if s.updateActive() {
+		return E("Обновление панели уже выполняется", 409)
+	}
+	if action != "update_panel" {
+		snap, err := s.ts.snapshot(true)
+		if err != nil {
+			return err
+		}
+		if policyRevision(gm(snap, "prefs")) != gs(r, "prefs_revision") {
+			return E("Настройки изменились перед выполнением. Сформируйте новый план.", 409)
+		}
+	}
+	return nil
 }
 
 func (s *Service) apply(id string) (M, error) {
 	if !planIDRE.MatchString(id) {
 		return nil, E("Не найден предварительный просмотр", 404)
 	}
-	if !s.jobs.lock.TryLock() {
-		return nil, E("Другая операция ещё выполняется", 409)
-	}
 	s.plansMu.Lock()
-	plan := s.plans[id]
+	p := s.plans[id]
 	delete(s.plans, id)
 	s.plansMu.Unlock()
-	if plan == nil || !plan.expires.After(time.Now()) {
-		s.jobs.lock.Unlock()
+	if p == nil || !p.expires.After(time.Now()) {
 		return nil, E("Предварительный просмотр истёк. Проверьте изменения ещё раз.", 409)
 	}
-	// Do not cancel an accepted operation when the browser disconnects.
-	cmd, err := newWorkerCommand(context.Background(), s.state, "apply", M{"id": id, "record": plan.record})
-	if err != nil {
-		s.jobs.lock.Unlock()
+	r := p.record
+	action := gs(r, "action")
+	if err := s.validatePlan(r); err != nil {
 		return nil, err
 	}
-	pipe, err := cmd.StdoutPipe()
-	if err == nil {
-		err = cmd.Start()
+	return s.jobs.startTracked(actionLabels[action], gs(r, "transaction"), gs(r, "version"), func(log func(string)) (any, error) {
+		defer s.ts.invalidate()
+		if err := s.validatePlan(r); err != nil {
+			return nil, err
+		}
+		s.event("action_started", M{"action": action})
+		result, err := s.executePlan(r, log)
+		if err == nil {
+			s.event("action_done", M{"action": action})
+		}
+		return result, err
+	})
+}
+
+func (s *Service) executePlan(r M, log func(string)) (any, error) {
+	p := gm(r, "params")
+	action := gs(r, "action")
+	log(actionLabels[action])
+	switch action {
+	case "update_panel":
+		return lifecycleOp(s, "panel-update-apply", M{"version": r["version"], "transaction": r["transaction"]})
+	case "update_client":
+		return lifecycleOp(s, "client-update-apply", M{})
+	case "lan_access", "egress":
+		kind := "lan"
+		if action == "egress" {
+			kind = "egress"
+		}
+		plan, err := networkOp(s, kind+"-plan", p)
+		if err != nil {
+			return nil, err
+		}
+		v, ok := plan.(M)
+		if !ok || gs(v, "revision") == "" || gs(v, "revision") != gs(r, "revision") {
+			return nil, E("Настройки изменились после просмотра. Сформируйте новый план.", 409)
+		}
+		return networkOp(s, kind+"-apply", p)
+	case "native_create":
+		return routerOp(s, "native-apply", M{"fields": p, "revision": gs(r, "revision")})
+	case "connect":
+		return s.connect(p, log)
+	case "disconnect", "logout":
+		cmd := "down"
+		msg := "Клиент отключён, настройки сохранены"
+		if action == "logout" {
+			cmd = "logout"
+			msg = "Выполнен выход из сети"
+		}
+		_, err := s.ts.run(35*time.Second, true, cmd)
+		return M{"message": msg}, err
+	case "resume":
+		err := localPatch(M{"WantRunning": true})
+		return M{"message": "Подключение возобновлено"}, err
+	case "settings", "restore", "restart":
+		policies, err := routerOp(s, "policy-list", M{})
+		if err != nil {
+			return nil, err
+		}
+		var snap M
+		changes := []M{}
+		if action == "restart" {
+			if _, err = run([]string{"/opt/etc/init.d/S06tailscaled", "restart"}, 100*time.Second, true, ""); err != nil {
+				return nil, err
+			}
+			snap, err = s.waitRunning()
+		} else {
+			if action == "restore" {
+				b, err := s.getBackup(gs(p, "backup"))
+				if err != nil {
+					return nil, err
+				}
+				p = gm(b, "settings")
+				if policyRevision(p) != gs(r, "backup_revision") {
+					return nil, E("Резервная копия изменилась", 409)
+				}
+			}
+			if err = s.checkLANSettings(p); err != nil {
+				return nil, err
+			}
+			snap, err = s.ts.snapshot(true)
+			if err != nil {
+				return nil, err
+			}
+			args, delta, err := setArgs(p, snap)
+			if err != nil {
+				return nil, err
+			}
+			changes = delta
+			if len(args) > 0 {
+				if _, err = s.ts.run(40*time.Second, true, append([]string{"set"}, args...)...); err != nil {
+					return nil, err
+				}
+			}
+			snap, err = s.ts.snapshot(true)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if _, err = routerOp(s, "policy-sync", M{"policies": policies, "has_exit": gs(gm(snap, "prefs"), "ExitNodeID") != ""}); err != nil {
+			return nil, err
+		}
+		if action == "restart" {
+			return M{"message": "Клиент перезапущен"}, nil
+		}
+		return M{"changes": changes, "snapshot": snap}, nil
 	}
-	if err != nil {
-		s.jobs.lock.Unlock()
-		return nil, E("Не удалось запустить операцию", 503)
-	}
-	var job M
-	err = readWorker(pipe, &job)
-	pipe.Close()
-	go func() {
-		_ = cmd.Wait()
-		s.ts.invalidate()
-		s.jobs.lock.Unlock()
-	}()
-	return job, err
+	return nil, E("Недопустимое действие")
 }

@@ -1,0 +1,88 @@
+#!/bin/sh
+# Exercise the unmodified 1.2.0 button updater (including its detached process)
+# on a disposable ARM64 filesystem. Only the previous release uses Python.
+set -eu
+cd "$(dirname "$0")/.."
+test "$(uname -m)" = aarch64
+legacy=dfb5ada784fff9c0877579af0bc38cc320558448
+git cat-file -e "$legacy^{commit}" 2>/dev/null || git fetch --depth=1 origin "$legacy"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/old"
+git archive "$legacy" panel | tar xf - -C "$tmp/old"
+go run -mod=vendor ./scripts/buildrelease
+cp dist/tailscalekeen* VERSION "$tmp/"
+docker run --rm -i --init --network none -v "$tmp:/fixture:ro" python:3.12-slim sh -eu <<'ROUTER'
+state=/opt/etc/tailscale-panel
+app=/opt/share/tailscale-panel
+mkdir -p "$app" /opt/bin /opt/etc/init.d "$state"
+cp -r /fixture/old/panel "$app/"
+# Stand-ins for the old service manager and Entware; neither may touch a real router.
+printf '#!/bin/sh\n[ "$1" = stop ] && touch /tmp/old-stopped\n' >/opt/etc/init.d/S98tailscale-panel
+printf '#!/bin/sh\nexit 1\n' >/opt/bin/opkg
+cat >/opt/bin/curl <<'CURL'
+#!/bin/sh
+set -eu
+destination=""
+url=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        https://*) url=$1;;
+        -o) shift; destination=$1;;
+    esac
+    shift
+done
+want="https://github.com/Zhanchuraev/TailScaleKeen/releases/download/v$(cat /fixture/VERSION)/tailscalekeen-linux-arm64"
+[ "$url" = "$want" ]
+cp /fixture/tailscalekeen-linux-arm64 "$destination"
+CURL
+chmod 755 /opt/etc/init.d/S98tailscale-panel /opt/bin/curl /opt/bin/opkg
+printf '1.2.0\n' > "$app/VERSION"
+printf '{"version":"1.2.0","port":8163,"bind":"127.0.0.1","tun":"opkgtun0"}\n' > "$state/config.json"
+printf '{"custom":"retain"}\n' > "$state/notes.json"
+cd "$app"
+export PYTHONDONTWRITEBYTECODE=1
+python - <<'LEGACY'
+import hashlib, json, os, pathlib, time, urllib.request
+from panel import accounts, releases, panel_update
+from panel.core import write_json, operation_lock
+root = pathlib.Path("/fixture")
+state = pathlib.Path("/opt/etc/tailscale-panel")
+target = (root/"VERSION").read_text().strip()
+password = "fixture-router-password"
+write_json(state/"auth.json", {"username":"owner","password_hash":accounts.password_hash(password)})
+auth = (state/"auth.json").read_bytes()
+base = "https://github.com/Zhanchuraev/TailScaleKeen/releases/download/v" + target + "/"
+names = ["tailscalekeen.tar.gz", "tailscalekeen.tar.gz.sha256", "tailscalekeen-linux-arm64"]
+def download(url, limit):
+    if url == "https://api.github.com/repos/Zhanchuraev/TailScaleKeen/releases/latest":
+        return json.dumps({"tag_name":"v"+target, "assets":[{"name":n, "browser_download_url":base+n} for n in names]}).encode()
+    assert url.startswith(base) and url[len(base):] in names, url
+    content = (root/url[len(base):]).read_bytes()
+    assert len(content) <= limit
+    return content
+releases.download = download
+tid = "c"*24
+with operation_lock(state):
+    result = panel_update.PanelUpdater(state).prepare(print, target, tid)
+    assert result["transaction"] == tid
+    waiting = json.loads((state/"panel-update/transaction.json").read_text())
+    assert waiting["worker_pid"] > 1 and waiting["state"] == "prepared"
+for _ in range(150):
+    rec = json.loads((state/"panel-update/transaction.json").read_text())
+    if rec["state"] in ("done", "error", "rolled_back"):
+        break
+    time.sleep(0.2)
+assert rec["state"] == "done" and rec["id"] == tid and rec["from_version"] == "1.2.0", (rec["state"],rec.get("error"))
+assert waiting["worker_pid"] == rec["worker_pid"]
+assert pathlib.Path("/tmp/old-stopped").exists()
+assert (state/"auth.json").read_bytes() == auth and json.loads((state/"notes.json").read_text()) == {"custom":"retain"}
+app = pathlib.Path("/opt/share/tailscale-panel")
+assert not list(app.rglob("*.py")) and not (state/"panel-update/candidate").exists()
+assert hashlib.sha256((app/"tailscalekeen-server").read_bytes()).digest() == hashlib.sha256((root/names[-1]).read_bytes()).digest()
+with urllib.request.urlopen("http://127.0.0.1:8163/api/session", timeout=2) as response:
+    session = json.load(response)
+assert session["configured"] and session["version"] == target
+print("1.2.0 panel button -> verified ARM64 executable -> successful receipt", tid)
+LEGACY
+ROUTER

@@ -1,5 +1,11 @@
 # Изменения
 
+## 1.3.0
+
+**Русский.** Веб-панель, CLI, обновлятор и управление маршрутами перенесены на Go. Новая установка работает без Python. При обновлении из 1.2.0 сохраняются учётная запись панели, привязка Tailscale, порт, заметки и правила доступа. Доступ из LAN, выход через XKeen и интеграция OpkgTun управляются из прежнего интерфейса на русском и английском.
+
+**English.** The web UI, CLI, updater and router operations now use one native Go executable. A fresh installation runs without Python. Upgrading from 1.2.0 reuses the panel login, Tailscale identity, port, notes and access rules. The Russian and English interfaces retain LAN access controls, XKeen exit selection and OpkgTun management.
+
 ## 1.2.0
 
 **Русский.** Веб-сервер панели перенесён на Go. Добавлен переключатель русского и английского языка на странице входа и в панели. Существующие настройки, учётная запись и регистрация Tailscale используются при обновлении. Для отдельных операций с роутером по запросу запускаются существующие модули Python. Подробные инструкции доступны на обоих языках.

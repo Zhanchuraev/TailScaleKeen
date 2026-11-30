@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"strings"
 
 	"os"
 	"os/signal"
@@ -50,6 +51,24 @@ func (l *limitListener) Accept() (net.Conn, error) {
 }
 
 func main() {
+	// Экономия памяти на роутере: два потока, агрессивный сборщик мусора, мягкий предел.
+	runtime.GOMAXPROCS(2)
+	debug.SetGCPercent(40)
+	debug.SetMemoryLimit(32 << 20)
+	os.Setenv("PATH", "/opt/bin:/opt/sbin:/usr/sbin:/usr/bin:/sbin:/bin")
+	_ = syscall.Umask(0o077)
+
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		handled, err := lifecycleCLI(os.Args[1:])
+		if !handled && err == nil {
+			err = manageCLI(os.Args[1:])
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	state := flag.String("state", "/opt/etc/tailscale-panel", "каталог настроек панели")
 	showVersion := flag.Bool("version", false, "показать версию")
 	flag.Parse()
@@ -57,13 +76,6 @@ func main() {
 		fmt.Println(Version)
 		return
 	}
-
-	// Экономия памяти на роутере: два потока, агрессивный сборщик мусора, мягкий предел.
-	runtime.GOMAXPROCS(2)
-	debug.SetGCPercent(40)
-	debug.SetMemoryLimit(32 << 20)
-	os.Setenv("PATH", "/opt/bin:/opt/sbin:/usr/sbin:/usr/bin:/sbin:/bin")
-	_ = syscall.Umask(0o077)
 
 	svc := NewService(*state)
 	app, err := NewApp(*state, svc)

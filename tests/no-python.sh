@@ -1,0 +1,81 @@
+#!/bin/sh
+# Exercise the ARM64 production entry points on an isolated router filesystem.
+set -eu
+cd "$(dirname "$0")/.."
+test "$(uname -m)" = aarch64
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+CGO_ENABLED=0 go build -mod=vendor -trimpath -o "$tmp/tailscalekeen-linux-arm64" .
+CGO_ENABLED=0 go build -trimpath -o "$tmp/tailscaled" ./tests/testdata/mockclient
+cp install.sh VERSION "$tmp/"
+(cd "$tmp" && sha256sum tailscalekeen-linux-arm64 > tailscalekeen-linux-arm64.sha256)
+docker run --rm -i --init --network none -v "$tmp:/fixture:ro" busybox:1.37.0 sh -eu <<'ROUTER'
+export PATH=/opt/bin:/opt/sbin:/usr/bin:/usr/sbin:/bin:/sbin
+! command -v python
+! command -v python3
+mkdir -p /opt/bin /opt/var/run /opt/etc/init.d /opt/etc/ndm/netfilter.d
+printf '#!/bin/sh\nexit 1\n' > /opt/bin/opkg
+chmod 755 /opt/bin/opkg
+cp /fixture/tailscaled /opt/bin/tailscaled
+cp /fixture/tailscaled /opt/bin/tailscale
+cat > /opt/bin/ndmc <<'NDMC'
+#!/bin/sh
+case "$2" in
+  'show running-config'|'more startup-config') printf 'interface OpkgTun0\n    description Tailscale\n    security-level public\n    ip mtu 1280\n    ip tcp adjust-mss pmtu\n    up\n!\n';;
+  'show interface OpkgTun0') printf 'connected: yes\n';;
+  *) exit 1;;
+esac
+NDMC
+chmod 755 /opt/bin/ndmc
+cat > /opt/etc/init.d/S06tailscaled <<'INIT'
+#!/bin/sh
+case "$1" in
+ start) exec /opt/bin/tailscaled --tun=opkgtun0;;
+ *) exit 1;;
+esac
+INIT
+chmod 755 /opt/etc/init.d/S06tailscaled
+/opt/etc/init.d/S06tailscaled start &
+daemon=$!
+state=/opt/etc/tailscale-panel
+app=/opt/share/tailscale-panel
+show_log() { rc=$?; if [ "$rc" != 0 ]; then cat /opt/var/log/tailscale-panel.log 2>/dev/null || true; fi; }
+trap show_log EXIT
+sh /fixture/install.sh --source /fixture --port 8162 --panel-only
+test "$(tailscalekeen --version)" = "$(cat /fixture/VERSION)"
+tailscalekeen status
+wget -qO /tmp/session http://127.0.0.1:8162/api/session
+grep -q '"configured":false' /tmp/session
+wget -qO /tmp/page http://127.0.0.1:8162/
+grep -qi tailscalekeen /tmp/page
+wget -qO /tmp/languages http://127.0.0.1:8162/static/i18n.js
+test -s /tmp/languages
+account_action() {
+    wget -qS -O /tmp/anonymous http://127.0.0.1:8162/api/session 2>/tmp/headers
+    cookie=$(sed -n 's/.*Set-Cookie: \(ts_panel=[^; ]*\);.*/\1/p' /tmp/headers)
+    csrf=$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' /tmp/anonymous)
+    test -n "$cookie" && test -n "$csrf"
+    wget -qO /tmp/signin --header "Cookie: $cookie" --header "X-CSRF-Token: $csrf" \
+        --header 'Content-Type: application/json' --post-data '{"username":"owner","password":"smoke-fixture","password_confirm":"smoke-fixture"}' \
+        "http://127.0.0.1:8162/api/$1"
+    grep -q '"authenticated":true' /tmp/signin
+}
+account_action setup
+printf 'test state\n' >/opt/var/tailscaled.state
+printf '{"fixture":"preserve"}\n' > "$state/notes-smoke.json"
+sh /fixture/install.sh --source /fixture --panel-only
+test "$(cat /opt/var/tailscaled.state)" = 'test state'
+grep -q preserve "$state/notes-smoke.json"
+wget -qO /dev/null http://127.0.0.1:8162/api/session
+kill -0 "$daemon"
+test -z "$(find "$app" -name '*.py' -print)"
+account_action login
+tailscalekeen uninstall --dry-run > /tmp/purge-plan
+grep -q OpkgTun0 /tmp/purge-plan
+tailscalekeen reset-password
+tailscalekeen status
+tailscalekeen stop
+tailscalekeen start
+wget -qO /dev/null http://127.0.0.1:8162/api/session
+kill -0 "$daemon"
+ROUTER

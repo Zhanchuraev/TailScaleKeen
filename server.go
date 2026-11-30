@@ -472,7 +472,7 @@ func (a *App) doGet(r *http.Request) reply {
 		if len(bridges) == 0 {
 			bridges = []string{"br0"}
 		}
-		err = invokeHelper(svc.state, strings.TrimPrefix(path, "/api/"), M{"bridges": bridges}, &data)
+		data, err = svc.readOperation(strings.TrimPrefix(path, "/api/"), M{"bridges": bridges})
 	case path == "/api/panel-updates":
 		data, err = svc.releaseInfo(query.Get("fresh") == "1")
 	case path == "/api/panel-settings":

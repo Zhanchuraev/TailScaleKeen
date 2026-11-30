@@ -1,6 +1,6 @@
 #!/bin/sh
 PATH=/opt/bin:/opt/sbin:/usr/bin:/usr/sbin:/bin:/sbin
-export PATH PYTHONDONTWRITEBYTECODE=1
+export PATH
 APP=/opt/share/tailscale-panel
 SERVER="$APP/tailscalekeen-server"
 PID=/opt/var/run/tailscale-panel.pid

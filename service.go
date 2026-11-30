@@ -337,7 +337,11 @@ func (s *Service) importBackup(item M) (M, error) {
 	if f, _ := item["schema"].(float64); f != 1 || settings == nil {
 		return nil, E("Неверный формат копии")
 	}
-	if err := invokeHelper(s.state, "validate-backup", settings, nil); err != nil {
+	snap, err := s.ts.snapshot(true)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := setArgs(settings, snap); err != nil {
 		return nil, err
 	}
 	id := randHex(12)
@@ -439,8 +443,14 @@ func (s *Service) releaseInfo(fresh bool) (M, error) {
 	if !fresh && s.panelUpdate != nil && time.Since(s.panelUpdateAt) < 5*time.Minute {
 		return s.panelUpdate, nil
 	}
-	var info M
-	err := invokeHelper(s.state, "panel-updates", M{"fresh": fresh}, &info)
+	res, err := lifecycleOp(s, "panel-updates", M{"fresh": fresh})
+	if err != nil {
+		return nil, err
+	}
+	info, ok := res.(M)
+	if !ok {
+		return nil, E("Неверный ответ обновления панели", 502)
+	}
 	if err == nil {
 		s.panelUpdate = info
 		s.panelUpdateAt = time.Now()

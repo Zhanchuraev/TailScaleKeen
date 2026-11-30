@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"golang.org/x/crypto/scrypt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -59,8 +60,21 @@ func passwordCheck(stored, password string) bool {
 	}
 	method := strings.Split(parts[0], ":")
 	if method[0] == "scrypt" {
-		var ok bool
-		return invokeHelper("", "legacy-password", M{"hash": stored, "password": password}, &ok) == nil && ok
+		if len(method) != 4 || len(parts[2]) != 128 {
+			return false
+		}
+		n, e1 := strconv.Atoi(method[1])
+		r, e2 := strconv.Atoi(method[2])
+		p, e3 := strconv.Atoi(method[3])
+		if e1 != nil || e2 != nil || e3 != nil || n < 2 || n > 65536 || n&(n-1) != 0 || r < 1 || r > 8 || p < 1 || p > 2 {
+			return false
+		}
+		expected, err := hex.DecodeString(parts[2])
+		if err != nil {
+			return false
+		}
+		got, err := scrypt.Key([]byte(password), []byte(parts[1]), n, r, p, 64)
+		return err == nil && hmac.Equal(got, expected)
 	}
 	if len(method) != 3 || method[0] != "pbkdf2" || method[1] != "sha256" {
 		return false
@@ -140,13 +154,21 @@ func (a *Accounts) clearOldSetup() {
 	}
 }
 
-func (a *Accounts) ensure() error {
+func (a *Accounts) ensure() error { return a.ensureAccount(false) }
+
+func (a *Accounts) ensureAccount(locked bool) error {
 	cfgPath := filepath.Join(a.state, "config.json")
 	cfg := readJSON(cfgPath)
 	_, noAuth := os.Stat(a.path)
 	_, noState := os.Stat(filepath.Join(a.state, "account-state.json"))
 	if truthy(cfg["auth_source"]) || (os.IsNotExist(noAuth) && os.IsNotExist(noState)) {
-		if err := withOpLock(a.state, a.reset); err != nil {
+		var err error
+		if locked {
+			err = a.reset()
+		} else {
+			err = withOpLock(a.state, a.reset)
+		}
+		if err != nil {
 			return err
 		}
 	}

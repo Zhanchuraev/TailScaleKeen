@@ -4,11 +4,11 @@
 
 Manage Tailscale or your own Headscale network from a Keenetic or Netcraze router. The local web panel shows devices and connections, controls which LAN clients can reach remote subnets and lets you choose how exit-node traffic leaves the router. The interface is available in Russian and English.
 
-The web server runs as a Go executable on ARM64. Entware Python is still required for the command-line tools and router operations invoked on demand. The official `tailscaled` service runs separately. The release contains no personal control server, account or enrollment key. [Releases](https://github.com/Zhanchuraev/TailScaleKeen/releases) · [Changelog](CHANGELOG.md) · [Licenses](THIRD_PARTY.md)
+One ARM64 Go executable serves the panel and handles the CLI, accounts, routing, installation, updates and removal. Python is not required. Run `tailscalekeen licenses` to read third-party notices. The official `tailscaled` service runs separately. The release contains no personal control server, account or enrollment key. [Releases](https://github.com/Zhanchuraev/TailScaleKeen/releases) · [Changelog](CHANGELOG.md) · [Licenses](THIRD_PARTY.md)
 
 ## Install
 
-1. On the router, enable the firmware components for Entware and TUN/OpkgTun, install Entware **aarch64-k3.10** and confirm that `/opt` is mounted. In the **Entware root SSH shell**, `uname -m` should return `aarch64`. Allow about 300 MB of free storage for the first install or a client update. The installer uses the existing Entware feed, Python 3.11+, curl and CA certificates. GitHub and the official Tailscale package site must be reachable over HTTPS.
+1. On the router, enable the firmware components for Entware and TUN/OpkgTun, install Entware **aarch64-k3.10** and confirm that `/opt` is mounted. In the **Entware root SSH shell**, `uname -m` should return `aarch64`. Allow about 300 MB of free storage for the first install or a client update. The installer uses the existing Entware feed, curl and CA certificates. GitHub and the official Tailscale package site must be reachable over HTTPS.
 2. Run the installer in that shell:
 
    ```sh
@@ -63,6 +63,8 @@ The supported Entware client layout uses `/opt/bin/tailscale`, `/opt/bin/tailsca
 
 Open **Client and panel → Update TailScaleKeen WebUI**, review the version and click **Apply**. The update checks the release, keeps the previous code, restarts the web panel and probes its HTTP API. The result appears in the update window. Sign back in after restart. The panel account, port and client registration are preserved. Allow at least 64 MB of free space for a panel-only update.
 
+When upgrading with the built-in updater from 1.2.0, keep the old installation and its Python in place until the update succeeds. The old updater starts the transition once. The new service, CLI and all subsequent updates run without Python. To migrate from SSH, run the installer above with `--panel-only` when Tailscale is already installed. The previous code is retained for rollback.
+
 The equivalent SSH commands are:
 
 ```sh
@@ -103,15 +105,16 @@ If the page will not open, check `tailscalekeen status`, the configured bind add
 
 ## Build from source
 
-From a Linux checkout with Go, Python 3.11+ and Node.js:
+Use Linux, the Go toolchain pinned in `scripts/go-version` and Node.js for the JavaScript syntax checks.
 
 ```sh
-go test ./...
-python3 -m unittest discover -s tests -v
+go test -mod=vendor ./...
 node --check web/i18n.js
 node --check web/app.js
-python3 scripts/check_public.py
-python3 scripts/build_release.py
+sh tests/lan-netns.sh
+go run -mod=vendor ./scripts/buildrelease
 ```
+
+On an ARM64 Linux host with Docker, run `sh tests/no-python.sh` to exercise the installer and CLI in a Python-free container.
 
 Use the Go version pinned by the release workflow when reproducing published files. `dist/` contains the release assets for the router. The router does not need the Go compiler. TailScaleKeen is an independent MIT-licensed project for Keenetic and Netcraze users.
