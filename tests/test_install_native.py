@@ -29,6 +29,8 @@ class NativeInstallTests(unittest.TestCase):
         stack.enter_context(patch.object(install, "at", lambda _, path: self.root / path.lstrip("/")))
         stack.enter_context(patch.object(install.os, "uname", create=True, return_value=SimpleNamespace(machine="aarch64")))
         stack.enter_context(patch.object(install, "require_space"))
+        stack.enter_context(patch.object(install, "install_binary", side_effect=lambda source, dest, **kw: dest.write_bytes(b"test binary")))
+        self.health = stack.enter_context(patch("panel.panel_update.health", return_value=True))
         stack.enter_context(patch.object(install.socket, "socket"))
         stack.enter_context(patch.object(install.Runner, "run", side_effect=self.router_command))
         real_readlink = install.os.readlink
@@ -79,6 +81,15 @@ class NativeInstallTests(unittest.TestCase):
         self.choose_defaults.assert_called_once_with()
         self.assertEqual(self.selected, self.defaults)
         self.assertEqual(read_json(self.state / "config.json")["tun"], "opkgtun2")
+
+    def test_failed_first_go_http_probe_reverts_panel_launchers_and_account(self):
+        self.health.return_value = False
+        with self.assertRaisesRegex(Error, "проверку запуска"):
+            self.invoke()
+        self.assertIn(("S98tailscale-panel", "stop"), self.calls)
+        self.assertFalse((self.root / "opt/share/tailscale-panel").exists())
+        self.assertFalse((self.root / "opt/bin/tailscalekeen").exists())
+        self.assertFalse((self.state / "account-state.json").exists())
 
     def daemon_process(self, tun):
         proc = self.root / "proc/37"

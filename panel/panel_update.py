@@ -14,7 +14,8 @@ import subprocess
 import sys
 import time
 from .core import Error, VERSION, operation_lock, read_json, write_json
-from .releases import release_info, fetch_release
+from .releases import release_info, fetch_release, allowed_file, required_files
+from .go_runtime import ASSET, EXECUTABLE, install_binary
 
 PUBLIC_MESSAGES = {
     "preparing": "Подготовка обновления панели",
@@ -178,7 +179,7 @@ def health(host, port, version, configured, timeout=25):
     return False
 
 
-def apply_staged(state, token, root="/", control=None, probe=None):
+def apply_staged(state, token, root="/", control=None, probe=None, local_asset=None):
     """root/control/probe permit a real filesystem rollback test without live services."""
     state = pathlib.Path(state)
     task = PanelUpdater(state)
@@ -196,7 +197,8 @@ def apply_staged(state, token, root="/", control=None, probe=None):
     # Verify the staged bytes independently of the network download.
     manifest = {str(p.relative_to(candidate)).replace("\\", "/"): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in candidate.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
-    if manifest != record.get("files") or (candidate / "VERSION").read_text().strip() != record["version"]:
+    if (manifest != record.get("files") or not required_files(record["version"]) <= manifest.keys()
+            or (candidate / "VERSION").read_text().strip() != record["version"]):
         record.update(state="error", finished_at=int(time.time()), message="Подготовленные файлы обновления изменились; установка не начиналась")
         record.pop("token", None)
         write_json(task.journal, record)
@@ -220,6 +222,7 @@ def apply_staged(state, token, root="/", control=None, probe=None):
         if stage.exists():
             shutil.rmtree(stage)
         shutil.copytree(candidate, stage)
+        install_binary(candidate, stage / EXECUTABLE, probe=root == "/", local_asset=local_asset)
         control("stop")
         stopped = True
         if previous.exists():
@@ -282,6 +285,46 @@ def apply_staged(state, token, root="/", control=None, probe=None):
         if record.get("state") in {"done", "rolled_back"}:
             shutil.rmtree(candidate, ignore_errors=True)
     return task.status()
+
+
+def install_local_release(source, state):
+    """Update an existing panel from a verified extracted distribution under operation_lock."""
+    source = pathlib.Path(source)
+    task = PanelUpdater(state)
+    if task.active():
+        raise Error("Сначала дождитесь завершения обновления панели", 409)
+    version = (source / "VERSION").read_text().strip()
+    manifest_path = source / "release-manifest.json"
+    manifest = read_json(manifest_path)
+    if manifest.get("version") != version or not isinstance(manifest.get("files"), dict):
+        raise Error("Манифест или версия дистрибутива не совпадает")
+    files = manifest["files"]
+    if not required_files(version) <= set(files):
+        raise Error("Неполный дистрибутив панели")
+    task.root.mkdir(mode=0o700, exist_ok=True)
+    candidate = task.root / "candidate"
+    if candidate.exists():
+        shutil.rmtree(candidate)
+    candidate.mkdir(mode=0o700)
+    for name, digest in files.items():
+        if not allowed_file(name):
+            raise Error("Недопустимый файл в архиве панели")
+        original = source / name
+        if original.is_symlink() or hashlib.sha256(original.read_bytes()).hexdigest() != digest:
+            raise Error("Контрольная сумма файла релиза не совпадает")
+        dest = candidate / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(original, dest)
+    old = read_json(state / "config.json").get("version")
+    token = secrets.token_hex(16)
+    task.archive_previous_receipt()
+    write_json(task.journal, {"id": secrets.token_hex(12), "token": token, "state": "prepared",
+                              "from_version": old, "version": version, "files": files,
+                              "started_at": int(time.time())})
+    result = apply_staged(state, token, local_asset=source / ASSET)
+    if result["state"] != "done":
+        raise Error(result["message"])
+    return result
 
 
 def main():

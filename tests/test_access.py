@@ -329,7 +329,7 @@ class InstallerAccountTests(unittest.TestCase):
     def install(self, **kwargs):
         with patch(
             "panel.install.client", return_value={"version": "test", "changed": False}
-        ), contextlib.redirect_stdout(io.StringIO()):
+        ), patch("panel.install.install_binary", side_effect=lambda source, dest, **_: dest.write_bytes(b"test binary")), contextlib.redirect_stdout(io.StringIO()):
             return _install(self.source, root=str(self.root), **kwargs)
 
     def test_low_space_stops_before_writing_panel_or_account(self):

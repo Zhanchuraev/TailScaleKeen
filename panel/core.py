@@ -3,7 +3,7 @@
 from __future__ import annotations
 import contextlib, hashlib, ipaddress, json, os, pathlib, re, secrets, shlex, subprocess, threading, time, urllib.parse, urllib.request
 
-VERSION = "1.1.10"
+VERSION = "1.2.0"
 PREF_KEYS = (
     "ControlURL",
     "RouteAll",
@@ -23,7 +23,7 @@ PREF_KEYS = (
     "WantRunning",
 )
 SECRET_RE = re.compile(
-    r"(?:tskey-[A-Za-z0-9_-]+|(?:nodekey|privkey|machinekey):[a-fA-F0-9]+)"
+    r"(?:(?:tskey|hskey)-[A-Za-z0-9_-]+|(?:nodekey|privkey|machinekey):[a-fA-F0-9]+)"
 )
 
 

@@ -216,3 +216,15 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
   .lan-route-grid { grid-template-columns: minmax(0, 1fr); }
   .lan-picker { padding: 16px; }
 }
+
+.language-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; }
+.language-switch button { min-width: 32px; height: 28px; padding: 0 5px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.language-switch button[aria-pressed="true"] { background: var(--blue); color: #fff; }
+.language-switch button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.login-column { position: relative; }
+.login-column > .language-switch { position: absolute; top: 16px; right: 20px; }
+@media (max-width: 600px) {
+  .top-actions { gap: 3px; }
+  .top-actions .status-badge { display: none; }
+  .login-column { padding-top: 74px; }
+}

@@ -1,8 +1,10 @@
 """Install a bundled release and register its Tailscale tunnel in KeeneticOS."""
 
+import contextlib, tempfile
 import argparse, hashlib, io, json, os, pathlib, re, secrets, shutil, socket, subprocess, tarfile, time
 from .core import Error, Runner, VERSION, download, read_json, write_json
 from .native import Native, blocks
+from .go_runtime import EXECUTABLE, install_binary
 
 TS_BASE = "https://pkgs.tailscale.com/stable/"
 
@@ -194,6 +196,13 @@ def install(
     state = at(root, "/opt/etc/tailscale-panel")
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     with operation_lock(state):
+        installed = at(root, "/opt/share/tailscale-panel")
+        if (root == "/" and panel_only and not no_start and not auth_source
+                and (installed / "panel/core.py").is_file() and (state / "config.json").is_file()):
+            from .panel_update import install_local_release
+            result = install_local_release(source, state)
+            print(json.dumps(result, ensure_ascii=False), flush=True)
+            return result
         return _install(source, root, auth_source, port, no_start, archive, panel_only)
 
 
@@ -215,6 +224,15 @@ def _install(
     if not 1024 <= port <= 65535:
         raise Error("Порт должен быть в диапазоне 1024–65535")
     require_space(root, 64)
+    staging_parent = target.parent
+    staging_parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".tailscalekeen-probe-", dir=staging_parent) as temp:
+        binary = pathlib.Path(temp) / EXECUTABLE
+        install_binary(source, binary, probe=root == "/")
+        return install_verified(source, root, target, state, binary, auth_source, port, no_start, archive, panel_only)
+
+
+def install_verified(source, root, target, state, binary, auth_source, port, no_start, archive, panel_only):
     if root == "/" and not (state / "config.json").exists():
         with socket.socket() as s:
             s.bind(("0.0.0.0", port))
@@ -280,73 +298,108 @@ def _install(
         print("Подключение KeeneticOS: " + native.name, flush=True)
         if not no_start:
             ensure_client_running(init, config["tun"])
-    write_json(state / "config.json", config)
-    if source != target:
-        stage = at(root, "/opt/share/.tailscale-panel-new")
-        previous = at(root, "/opt/share/.tailscale-panel-previous")
-        if stage.exists():
-            shutil.rmtree(stage)
-        stage.mkdir(parents=True, exist_ok=True)
-        for name in ["panel", "web", "scripts"]:
-            shutil.copytree(
-                source / name,
-                stage / name,
-                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-            )
-        for name in [
-            "install.sh",
-            "README.ru.md",
-            "README.md",
-            "CHANGELOG.md",
-            "SECURITY.md",
-            "THIRD_PARTY.md",
-            "LICENSE",
-            "VERSION",
-        ]:
-            if (source / name).is_file():
-                shutil.copy2(source / name, stage / name)
-        if target.exists():
-            if root == "/":
-                subprocess.run(
-                    ["/opt/etc/init.d/S98tailscale-panel", "stop"],
-                    timeout=250,
-                    check=True,
+    previous = target.with_name(".tailscale-panel-previous")
+    panel_init = at(root, "/opt/etc/init.d/S98tailscale-panel")
+    launchers = [panel_init, at(root, "/opt/bin/tailscalekeen"), at(root, "/opt/bin/tailscale-panel")]
+    mutable = launchers + [state / name for name in ("config.json", "manifest.json", "auth.json", "account-state.json")]
+    before = {p: (p.read_bytes(), p.stat().st_mode & 0o777) if p.exists() else None for p in mutable}
+    moved = swapped = stopped = False
+    try:
+        if source != target:
+            stage = at(root, "/opt/share/.tailscale-panel-new")
+            if stage.exists():
+                shutil.rmtree(stage)
+            stage.mkdir(parents=True, exist_ok=True)
+            for name in ["panel", "web", "scripts"]:
+                shutil.copytree(
+                    source / name,
+                    stage / name,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
                 )
-            if previous.exists():
-                shutil.rmtree(previous)
-            os.rename(target, previous)
-        os.rename(stage, target)
-    install_launchers(root, source)
-    if config.get("managed_policy_sync"):
-        from .integration import Integration
-        from .core import Runner
-        Integration(state, Runner(), config["tun"], root).install_hook()
-    from .accounts import Accounts
+            for name in [
+                "install.sh",
+                "README.ru.md",
+                "README.md",
+                "CHANGELOG.md",
+                "SECURITY.md",
+                "THIRD_PARTY.md",
+                "LICENSE",
+                "VERSION",
+            ]:
+                if (source / name).is_file():
+                    shutil.copy2(source / name, stage / name)
+            shutil.copy2(binary, stage / EXECUTABLE)
+            if target.exists():
+                if root == "/":
+                    subprocess.run(
+                        [str(panel_init), "stop"],
+                        timeout=250,
+                        check=True,
+                    )
+                    stopped = True
+                if previous.exists():
+                    shutil.rmtree(previous)
+                os.rename(target, previous)
+                moved = True
+            os.rename(stage, target)
+            swapped = True
+        else:
+            raise Error("Распакуйте релиз в отдельный каталог перед установкой")
+        write_json(state / "config.json", config)
+        install_launchers(root, source)
+        from .accounts import Accounts
 
-    if legacy_auth:
-        Accounts(state).reset(locked=True)
-    else:
-        Accounts(state).ensure(locked=True)
-    for path in [
-        "/opt/share/tailscale-panel",
-        "/opt/etc/tailscale-panel",
-        "/opt/bin/tailscale-panel",
-        "/opt/bin/tailscalekeen",
-        "/opt/etc/init.d/S98tailscale-panel",
-    ]:
-        if path not in manifest["created"]:
-            manifest["created"].append(path)
-    manifest["client"] = client_result
-    manifest["version"] = VERSION
-    write_json(state / "manifest.json", manifest)
-    from .legacy_policy import migrate
-    legacy = migrate(state, root, live=not no_start)
-    if legacy["state"] == "needs_review":
-        print("Старая интеграция требует проверки через SSH; настройки сохранены.", flush=True)
-    if root == "/" and not no_start:
-        subprocess.run(
-            ["/opt/etc/init.d/S98tailscale-panel", "start"], timeout=35, check=True
-        )
+        if legacy_auth:
+            Accounts(state).reset(locked=True)
+        else:
+            Accounts(state).ensure(locked=True)
+        for path in [
+            "/opt/share/tailscale-panel",
+            "/opt/etc/tailscale-panel",
+            "/opt/bin/tailscale-panel",
+            "/opt/bin/tailscalekeen",
+            "/opt/etc/init.d/S98tailscale-panel",
+        ]:
+            if path not in manifest["created"]:
+                manifest["created"].append(path)
+        manifest["client"] = client_result
+        manifest["version"] = VERSION
+        write_json(state / "manifest.json", manifest)
+        if root == "/" and not no_start:
+            subprocess.run(
+                [str(panel_init), "start"], timeout=35, check=True
+            )
+            from .panel_update import health
+            host = config.get("bind") or "0.0.0.0"
+            host = "127.0.0.1" if host == "0.0.0.0" else host
+            configured = bool(read_json(state / "auth.json").get("password_hash"))
+            if not health(host, config["port"], VERSION, configured):
+                raise Error("Новая панель не прошла проверку запуска")
+        if config.get("managed_policy_sync"):
+            from .integration import Integration
+            from .core import Runner
+            Integration(state, Runner(), config["tun"], root).install_hook()
+        from .legacy_policy import migrate
+        legacy = migrate(state, root, live=not no_start)
+        if legacy["state"] == "needs_review":
+            print("Старая интеграция требует проверки через SSH; настройки сохранены.", flush=True)
+    except Exception:
+        if swapped and root == "/" and panel_init.is_file():
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run([str(panel_init), "stop"], check=True, timeout=250)
+        if swapped:
+            shutil.rmtree(target)
+        if moved:
+            os.rename(previous, target)
+        for path, saved in before.items():
+            if saved is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_bytes(saved[0])
+                path.chmod(saved[1])
+        if stopped and root == "/" and panel_init.exists():
+            subprocess.run([str(panel_init), "start"], check=True, timeout=35)
+        raise
     print(
         json.dumps(
             {

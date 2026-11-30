@@ -2,14 +2,14 @@
 PATH=/opt/bin:/opt/sbin:/usr/bin:/usr/sbin:/bin:/sbin
 export PATH PYTHONDONTWRITEBYTECODE=1
 APP=/opt/share/tailscale-panel
+SERVER="$APP/tailscalekeen-server"
 PID=/opt/var/run/tailscale-panel.pid
 LOG=/opt/var/log/tailscale-panel.log
 alive() {
     [ -f "$PID" ] && [ ! -L "$PID" ] || return 1
     read -r panel_pid < "$PID"
     case "$panel_pid" in ''|*[!0-9]*) return 1;; esac
-    [ -r "/proc/$panel_pid/cmdline" ] || return 1
-    tr '\000' ' ' < "/proc/$panel_pid/cmdline" | grep -q 'python3 -m panel.server' || return 1
+    [ "$SERVER" -ef "/proc/$panel_pid/exe" ] || return 1
     kill -0 "$panel_pid" 2>/dev/null
 }
 start() {
@@ -23,7 +23,8 @@ start() {
     if [ -x /opt/etc/ndm/netfilter.d/94-tailscalekeen-lan.sh ]; then
         /opt/etc/ndm/netfilter.d/94-tailscalekeen-lan.sh
     fi
-    nohup /opt/bin/python3 -m panel.server --state /opt/etc/tailscale-panel >> "$LOG" 2>&1 < /dev/null &
+    [ -x "$SERVER" ] || { echo "Missing Go panel: $SERVER" >&2; return 1; }
+    nohup "$SERVER" --state /opt/etc/tailscale-panel >> "$LOG" 2>&1 < /dev/null &
     panel_pid=$!
     printf '%s\n' "$panel_pid" > "$PID"
     sleep 1
