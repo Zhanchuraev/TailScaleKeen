@@ -88,6 +88,18 @@ func defaultURL(peer M) string {
 	return "http://" + ip + ":5252/"
 }
 
+func deviceCard(peer, rec M) M {
+	custom := gs(rec, "url")
+	shown := custom
+	if shown == "" {
+		shown = defaultURL(peer)
+	}
+	return M{
+		"notes": gs(rec, "notes"), "url": shown, "custom_url": custom,
+		"revision": recordRevision(rec), "updated_at": rec["updated_at"],
+	}
+}
+
 func (d *Devices) list(snap M) (map[string]M, error) {
 	realm, peers, err := d.known(snap)
 	if err != nil {
@@ -96,19 +108,7 @@ func (d *Devices) list(snap M) (map[string]M, error) {
 	saved := gm(readJSON(d.path), realm)
 	out := map[string]M{}
 	for key, peer := range peers {
-		rec := gm(saved, key)
-		custom := gs(rec, "url")
-		shown := custom
-		if shown == "" {
-			shown = defaultURL(peer)
-		}
-		out[key] = M{
-			"notes":      gs(rec, "notes"),
-			"url":        shown,
-			"custom_url": custom,
-			"revision":   recordRevision(rec),
-			"updated_at": rec["updated_at"],
-		}
+		out[key] = deviceCard(peer, gm(saved, key))
 	}
 	return out, nil
 }
@@ -197,9 +197,7 @@ func (d *Devices) save(fields M) (M, error) {
 	if err != nil {
 		return nil, E("Не удалось сохранить карточку", 500)
 	}
-	l, err := d.list(nil)
-	if err != nil {
-		return nil, err
-	}
-	return l[key], nil
+	// The reply describes the record just committed in this controller's realm.
+	// Re-querying Tailscale here could instead return a peer from a new network.
+	return deviceCard(peer, gm(saved, key)), nil
 }

@@ -60,12 +60,6 @@ func gb(m M, k string) bool   { b, _ := m[k].(bool); return b }
 func gm(m M, k string) M      { x, _ := m[k].(M); return x }
 func gl(m M, k string) []any  { x, _ := m[k].([]any); return x }
 
-func gnum(m M, k string) (float64, bool) {
-	f, ok := m[k].(float64)
-	return f, ok
-}
-
-// strList превращает []any / []string в []string (нестроки пропускаются).
 func strList(v any) []string {
 	var out []string
 	switch x := v.(type) {

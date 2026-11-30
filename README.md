@@ -15,37 +15,45 @@ The web server runs as a Go executable on ARM64. Entware Python is still require
    (set -e; opkg update; opkg install curl ca-bundle; mkdir -p /opt/tmp; f="$(mktemp /opt/tmp/tailscalekeen.XXXXXX)"; trap 'rm -f "$f"' EXIT; curl -fLsS --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/Zhanchuraev/TailScaleKeen/main/install.sh -o "$f"; sh "$f")
    ```
 
-3. Open `http://<router-LAN-IP>:8092/` from your trusted LAN. Use **RU / EN** to select a language. Create your own panel username and password, confirm the password, then sign in. The account is separate from the firmware administrator. Each browser remembers its language.
-4. Open the client settings and connect to your network. For the official service use `https://controlplane.tailscale.com`. For Headscale enter your own HTTPS URL, for example `https://headscale.example.com`. Enter a device name, then use browser login or an enrollment key. Review and apply the proposed changes. For browser login, complete the authorization on your controller.
+3. Open `http://<router-LAN-IP>:8092/` from your trusted LAN. Click **EN** beside **RU** on the sign-in screen. The same switch appears in the top bar after sign-in. On first use, enter a username and password, confirm the password and click **Create account**. The panel signs you in. On later visits, use **Sign in**. The account is separate from the firmware administrator. Each browser remembers its language.
+4. Open **Client and panel → Connect to a network**. For the official service use `https://controlplane.tailscale.com`. For Headscale enter your own HTTPS URL, for example `https://headscale.example.com`. Enter a **Device name**. For browser login leave **Auth key** blank, or paste a one-time key for the selected server. Click **Connect**, review the changes and click **Apply**. For browser login, complete the authorization on your controller.
 
 On a fresh install the panel listens on all IPv4 interfaces on port 8092. Router routing and firewall policy determine which networks can reach it. Use a trusted LAN, VPN or your own HTTPS reverse proxy for administration. To choose a different port during installation, run the downloaded script with `--port 8093`. Upgrades preserve the configured bind address, port and account.
+
+## Client controls and access
+
+- In **System monitor**, **Disconnect** pauses the client and retains its registration. **Connect** resumes it with its saved settings. **Restart** briefly interrupts the tunnel. To leave a network, open **Client and panel → Sign out of Tailscale**. A new sign-in is required to reconnect afterward.
+- In **Client and panel → Advanced settings**, **Tailscale SSH** enables the SSH server built into the Tailscale client. Access depends on your tailnet’s SSH rules. Configure Entware SSH separately in KeeneticOS.
+- **Built-in Tailscale web client** enables the device’s interface on port `5252` over Tailscale. Opening that interface requires a route to the device and permission in the tailnet policy. Available management actions depend on control-server authorization support.
+- **Firewall integration** selects how Tailscale uses netfilter. With `on`, Tailscale creates its chains and hooks them into the packet path. With `nodivert`, it creates chains and leaves the hooks to the administrator. With `off`, existing router rules handle the traffic. Account for Keenetic, XKeen and other VPN rules before applying a change.
+- Choose **Review settings** to see the proposed changes and commands. Apply the preview after checking it. If someone changes the settings in the meantime, refresh the page and prepare a new preview. Open **System monitor → Recent operations** to see a job’s result and its original command output.
 
 ## Routes, DNS and LAN access
 
 | Task | How to configure it |
 | --- | --- |
-| Advertise a local network | In the subnet and DNS settings enter one local CIDR per line, for example `192.168.10.0/24`. Review, apply and approve the advertised routes on your Tailscale or Headscale controller. |
-| Reach networks advertised by other routers | Enable **Accept routes** on this router. The advertising peer must be online, its route approved and the tailnet policy must allow the traffic. |
-| Give one LAN device access | In the network rules, open device access and select the Keenetic LAN segments. Pick the client from the Keenetic list (search by name, IP or MAC), then select the destination subnets for that client. Review and apply. Reserve its IP in Keenetic for a persistent rule. |
-| Give different clients different networks | Add a separate client card for each device and tick its permitted subnets. Selecting all destinations on one card applies only to that client. Add missing IPv4 networks in the advanced settings, or import available Tailscale routes. |
-| Allow an entire segment | Select the intended segments and the mode for all devices in those segments. Review the destination list before applying. Removing a prefix from the managed list also removes this section's restriction for that prefix. Turning off the feature restores the previous route-acceptance setting. |
-| Configure DNS and subnet forwarding | Accept DNS applies tailnet DNS to the router client. SNAT rewrites the source for subnet traffic and usually simplifies the return path. The stateful filtering and incoming-connection options control different aspects of forwarding and peer access. Review their effect on your topology before applying. |
+| Advertise a local network | Open **Subnets and DNS → Subnets behind this router**. Enter one local CIDR per line, for example `192.168.10.0/24`. Click **Review routes**, apply the changes, then approve the advertised routes on your Tailscale or Headscale controller. |
+| Reach networks advertised by other routers | In **Subnets and DNS**, enable **Accept routes from other devices** and click **Save settings**. The advertising peer must be online, its route approved and the tailnet policy must allow the traffic. |
+| Give one LAN device access | Open **Network rules → Device access**. Under **Keenetic segments**, select the LAN segment. Choose **Per device** as the **Access mode**, then click **+ Add from Keenetic**. Search by name, IP or MAC, choose the device and tick its destination subnets. Click **Review and save**, then **Apply**. Reserve its IP in Keenetic for a persistent rule. |
+| Give different clients different networks | Add a separate client card for each device and tick its permitted subnets. Selecting all destinations on one card applies only to that client. Open **Advanced settings → Remote subnets** to add missing IPv4 networks, or click **Add networks from Tailscale**. |
+| Allow an entire segment | Under **Keenetic segments**, select the segments. Under **Advanced settings → Access mode**, choose **All devices on selected segments**. Review the destination list before applying. Removing a prefix from the managed list also removes this section's restriction for that prefix. Turning off the feature restores the previous route-acceptance setting. |
+| Configure DNS and subnet forwarding | **Use DNS settings from the server** applies tailnet DNS to the router client. SNAT rewrites the source for subnet traffic and usually simplifies the return path. The stateful filtering and incoming-connection options control different aspects of forwarding and peer access. Review their effect on your topology before applying. |
 
 LAN access rules apply on the router to devices behind the selected interfaces. Tailnet permissions and approvals are managed on the controller. Overlapping local and remote subnets need an explicit routing design.
 
 ## Keenetic integration and internet exit
 
-**OpkgTun.** The installer detects the supported client tunnel or selects an available OpkgTun for a fresh installation. In the Keenetic connection section, check registration and use the create action if it is missing. Review the proposed commands. A tunnel already held by a running client may require a brief interruption, so open the panel through the LAN for this operation. The panel checks that the same client comes back online. A grey firmware status indicator alone does not establish a tunnel failure. Use the peer connection diagnostic to check actual reachability.
+**OpkgTun.** The installer detects the supported client tunnel or selects an available OpkgTun for a fresh installation. Open **Keenetic connection → Check connection**. If the tunnel is marked **Missing**, click **Create Tailscale connection**. Review the proposed commands. A tunnel already held by a running client may require a brief interruption, so open the panel through the LAN for this operation. The panel checks that the same client comes back online. A grey firmware status indicator alone does not establish a tunnel failure. Use the peer connection diagnostic to check actual reachability.
 
-**Use a remote exit node.** Choose an available peer in the internet exit settings. Enable local network access there if the router client should retain access to its nearby LAN while using that exit.
+**Use a remote exit node.** Open **Internet access → Internet through another device** and select an available peer. Enable local network access there if the router client should retain access to its nearby LAN while using that exit.
 
-**Offer this router as an exit node.** Enable advertising, approve it on the controller and select the router on a second device. The router can either use another exit node or advertise itself as one. The preview shows any related changes. For incoming exit traffic, select system routing, an available WAN, a Keenetic policy or an existing compatible XKeen configuration. With an explicit exit selected, the panel blocks that traffic if the exit becomes unavailable. LAN and private destinations are excluded from this selection.
+**Offer this router as an exit node.** Open **Internet access**, enable **Share internet with Tailscale devices**, click **Review and apply**, approve it on the controller and select the router on a second device. The router can either use another exit node or advertise itself as one. The preview shows any related changes. For incoming exit traffic, select system routing, an available WAN, a Keenetic policy or an existing compatible XKeen configuration. With an explicit exit selected, the panel blocks that traffic if the exit becomes unavailable. LAN and private destinations are excluded from this selection.
 
 The supported Entware client layout uses `/opt/bin/tailscale`, `/opt/bin/tailscaled`, `S06tailscaled` and `opkgtun0` through `opkgtun15`. Existing supported policy integrations retain ownership of their routing. Fresh installations use dedicated hooks and chains. Conflicts with existing routing rules require review.
 
 ## Devices, diagnostics and backups
 
-- **Dashboard and clients.** See connection status, Tailscale IPv4/IPv6 addresses, direct or DERP transport and traffic counters. Open a device card to copy an address, add a local note or store a link to its web interface.
+- **Dashboard and clients.** See connection status, Tailscale IPv4/IPv6 addresses, direct or DERP transport and traffic counters. Use the copy button next to an IP address. Open the device details to add a note or store a link to its web interface.
 - **Connectivity.** Use netcheck to inspect UDP and DERP availability. Peer ping shows the path to a selected device. TSMP checks the Tailscale/WireGuard tunnel. An application such as RDP can still have its own firewall or authentication requirements.
 - **Health and logs.** Check services, the panel's own memory use, free storage, recent jobs and diagnostic messages. The downloadable support report omits account names, addresses and registration keys. Treat ordinary logs and configuration backups as private.
 - **Settings backups.** Create, download, import, restore or delete a snapshot of supported client settings. Review the restore preview. Keep a separate protected backup of Entware and device keys for full disaster recovery.
@@ -53,7 +61,7 @@ The supported Entware client layout uses `/opt/bin/tailscale`, `/opt/bin/tailsca
 
 ## Upgrade an existing panel
 
-Use the **panel update** action in client and panel settings, review the version and apply. The update checks the release, keeps the previous code, restarts the web panel and probes its HTTP API. The result appears in the update window. Sign back in after restart. The panel account, port and client registration are preserved. Allow at least 64 MB of free space for a panel-only update.
+Open **Client and panel → Update TailScaleKeen WebUI**, review the version and click **Apply**. The update checks the release, keeps the previous code, restarts the web panel and probes its HTTP API. The result appears in the update window. Sign back in after restart. The panel account, port and client registration are preserved. Allow at least 64 MB of free space for a panel-only update.
 
 The equivalent SSH commands are:
 
@@ -63,7 +71,7 @@ tailscalekeen update
 tailscalekeen status
 ```
 
-The separate **Tailscale client update** action fetches an official ARM64 build and restarts `tailscaled`. If your only path is through that client, arrange a LAN or independent management path first.
+The separate **Update Tailscale client** button fetches an official ARM64 build and restarts `tailscaled`. If your only path is through that client, arrange a LAN or independent management path first.
 
 ## Remove
 
@@ -100,6 +108,7 @@ From a Linux checkout with Go, Python 3.11+ and Node.js:
 ```sh
 go test ./...
 python3 -m unittest discover -s tests -v
+node --check web/i18n.js
 node --check web/app.js
 python3 scripts/check_public.py
 python3 scripts/build_release.py

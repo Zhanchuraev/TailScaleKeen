@@ -13,6 +13,8 @@ import (
 
 // The Python modules own the router's existing transactional rules and rollback.
 // The service passes secrets via stdin and never interprets client input as a command.
+var newWorkerCommand = bridgeCommand
+
 func bridgeCommand(ctx context.Context, state, operation string, data M) (*exec.Cmd, error) {
 	binary, err := os.Executable()
 	if err != nil {
@@ -56,7 +58,11 @@ func invokeHelper(state, operation string, data M, out any) error {
 	defer func() { <-helperSlots }()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	cmd, err := bridgeCommand(ctx, state, operation, data)
+	return requestWorker(ctx, state, operation, data, out)
+}
+
+func requestWorker(ctx context.Context, state, operation string, data M, out any) error {
+	cmd, err := newWorkerCommand(ctx, state, operation, data)
 	if err != nil {
 		return err
 	}
@@ -68,6 +74,7 @@ func invokeHelper(state, operation string, data M, out any) error {
 		return E("Не удалось запустить модуль управления роутером.", 503)
 	}
 	replyErr := readWorker(pipe, out)
+	pipe.Close()
 	if err = cmd.Wait(); err != nil && replyErr == nil {
 		return E("Ошибка модуля управления роутером.", 503)
 	}
@@ -113,7 +120,7 @@ func (s *Service) apply(id string) (M, error) {
 		return nil, E("Предварительный просмотр истёк. Проверьте изменения ещё раз.", 409)
 	}
 	// Do not cancel an accepted operation when the browser disconnects.
-	cmd, err := bridgeCommand(context.Background(), s.state, "apply", M{"id": id, "record": plan.record})
+	cmd, err := newWorkerCommand(context.Background(), s.state, "apply", M{"id": id, "record": plan.record})
 	if err != nil {
 		s.jobs.lock.Unlock()
 		return nil, err
@@ -128,6 +135,7 @@ func (s *Service) apply(id string) (M, error) {
 	}
 	var job M
 	err = readWorker(pipe, &job)
+	pipe.Close()
 	go func() {
 		_ = cmd.Wait()
 		s.ts.invalidate()

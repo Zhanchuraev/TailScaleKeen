@@ -903,18 +903,45 @@ for (const button of document.querySelectorAll('[data-language]')) {
     });
 }
 
-// External diagnostics, log text and custom names may also be in Russian.
-// Only translate known panel-generated messages and their documented arguments.
+// Use complete, anchored templates for the few backend messages that contain
+// arguments. Never translate the argument itself (a policy, interface or IP).
+const parameterizedMessages = [
+    ['Подключение {} уже существует; его настройки сохранены', '{} already exists. Its settings were preserved.'],
+    ['У сегмента {} отсутствует IPv4', 'Segment {} has no IPv4 address'],
+    ['Приоритет маршрутизации {} уже занят', 'Routing priority {} is already in use'],
+    ['Цепочка {} уже существует без записи владельца; чужие правила не заменены', 'Chain {} already exists without an ownership record. Existing rules were preserved.'],
+    ['Linux-интерфейс {} занят. Принадлежность службе Tailscale не подтверждена.', 'Linux interface {} is busy and Tailscale ownership could not be confirmed.'],
+    ['Keenetic не подтвердил регистрацию {} как OpkgTun', 'Keenetic did not confirm registration of {} as OpkgTun'],
+    ['Keenetic пока не подтвердил сохранение {}. Повторите проверку.', 'Keenetic has not confirmed saving {}. Check again.'],
+    ['Загрузка релиза TailScaleKeen {} и проверка SHA256', 'Downloading TailScaleKeen {} and verifying SHA256'],
+    ['Keenetic не удалил подключение {}; остальные файлы сохранены для повторной попытки', 'Keenetic did not remove {}. Remaining files were preserved for another attempt.'],
+    ['Недостаточно места в Entware: требуется не менее {} МБ', 'Not enough space in Entware. At least {} MB is required'],
+].map(([source, english]) => [...source.split('{}'), english]);
+const argumentPrefixes = [
+    'Диагностика:', 'Не найден компонент:', 'Tailscale недоступен:', 'Ожидается переключатель:',
+    'Keenetic отклонил команду:', 'Keenetic вернул пустую конфигурацию:',
+    'Подсеть пересекается с подключённой или объявленной сетью:', 'Устройство находится за другим интерфейсом:',
+    'Роутер пока не подтвердил пару IP и MAC для', 'Tailscale не выдал маршруты:', 'Неверный переключатель',
+    'Keenetic не подтвердил доступность имени', 'Имя уже занято интерфейсом Keenetic вне running-config:',
+    'В сохранённой конфигурации это имя уже занято:', 'Краткая остановка Tailscale для регистрации', 'Настройка',
+    'Keenetic не подтвердил запрошенные настройки', 'Клиент не освободил Linux-интерфейс',
+    'Keenetic не подтвердил откат', 'Не все файлы удалены:', 'Не удалось удалить выделенную политику',
+    'Получение официального клиента', 'Сохранённый TUN уже занят, а служба Tailscale не найдена:',
+    'Не подтверждён запуск tailscaled с интерфейсом', 'Подключение KeeneticOS:',
+];
 function panelMessage(message) {
     if (panelLanguage !== 'en' || typeof message !== 'string') return message;
     if (Object.hasOwn(enMessages, message)) return uiText(message);
-    const sentences = message.split(/(?<=[.!?]) (?=[А-ЯЁ])/u);
-    if (sentences.length > 1 && sentences.every(s => Object.hasOwn(enMessages, s))) {
-        return sentences.map(uiText).join(' ');
+    for (const [prefix, suffix, english] of parameterizedMessages) {
+        if (message.startsWith(prefix) && message.endsWith(suffix)) {
+            const value = message.slice(prefix.length, message.length - suffix.length);
+            return english.replace('{}', () => value);
+        }
     }
-    const existing = /^Подключение (OpkgTun\d+) уже существует; его настройки сохранены$/.exec(message);
-    if (existing) return existing[1] + ' already exists. Its settings were preserved.';
-    const withValue = /^(Диагностика:|Не найден компонент:|Tailscale недоступен:|Ожидается переключатель:|Keenetic отклонил команду:|Keenetic вернул пустую конфигурацию:|Требуется вход:|Подсеть пересекается с подключённой или объявленной сетью:|Устройство находится за другим интерфейсом:|Роутер пока не подтвердил пару IP и MAC для|Tailscale не выдал маршруты:) (.+)$/s.exec(message);
-    if (withValue) return uiText(withValue[1]) + ' ' + withValue[2];
-    return message;
+    for (const prefix of argumentPrefixes) {
+        if (message.startsWith(prefix + ' ')) return uiText(prefix) + message.slice(prefix.length);
+    }
+    const sentences = message.split(/(?<=[.!?]) (?=[А-ЯЁ])/u);
+    return sentences.length > 1 && sentences.every(s => Object.hasOwn(enMessages, s)) ?
+        sentences.map(uiText).join(' ') : message;
 }

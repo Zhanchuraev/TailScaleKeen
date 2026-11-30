@@ -12,9 +12,10 @@ import (
 var jobIDRE = regexp.MustCompile(`^[0-9a-f]{24}$`)
 
 type Jobs struct {
-	state string
-	dir   string
-	lock  sync.Mutex
+	state     string
+	dir       string
+	lock      sync.Mutex
+	recovered bool
 }
 
 func NewJobs(state string) *Jobs {
@@ -33,16 +34,30 @@ func startedAt(m M) float64 {
 	return f
 }
 
-// recover помечает «зависшие» после перезапуска операции.
-func (j *Jobs) recover() {
-	for _, p := range j.files() {
-		old := readJSON(p)
-		if gs(old, "state") == "running" {
-			old["state"] = "interrupted"
-			old["error"] = "Панель была перезапущена. Проверьте состояние перед повтором."
-			_ = writeJSON(p, old)
-		}
+// During an upgrade or a process restart, an earlier detached worker can
+// still own the shared lock. Defer recovery until both locks are free.
+func (j *Jobs) recoverPending() {
+	if !j.lock.TryLock() {
+		return
 	}
+	defer j.lock.Unlock()
+	if j.recovered {
+		return
+	}
+	err := withOpLock(j.state, func() error {
+		for _, path := range j.files() {
+			old := readJSON(path)
+			if gs(old, "state") == "running" {
+				old["state"] = "interrupted"
+				old["error"] = "Панель была перезапущена. Проверьте состояние перед повтором."
+				if err := writeJSON(path, old); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	j.recovered = err == nil
 }
 
 func (j *Jobs) list() []M {

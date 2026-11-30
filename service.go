@@ -337,11 +337,7 @@ func (s *Service) importBackup(item M) (M, error) {
 	if f, _ := item["schema"].(float64); f != 1 || settings == nil {
 		return nil, E("Неверный формат копии")
 	}
-	snap, err := s.ts.snapshot(true)
-	if err != nil {
-		return nil, err
-	}
-	if _, _, err := setArgs(settings, snap); err != nil {
+	if err := invokeHelper(s.state, "validate-backup", settings, nil); err != nil {
 		return nil, err
 	}
 	id := randHex(12)

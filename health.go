@@ -55,8 +55,8 @@ func (s *Service) inspect() M {
 		"Tailscale не сообщает о проблемах", "Откройте системный монитор: клиент сообщает о проблемах")
 	versions := M{"panel": Version, "running": versionOf(gs(snap, "version"))}
 	for key, args := range map[string][]string{
-		"cli":         {"/opt/bin/tailscale", "version"},
-		"daemon_file": {"/opt/bin/tailscaled", "--version"},
+		"cli":         {s.ts.bin, "version"},
+		"daemon_file": {filepath.Join(filepath.Dir(s.ts.bin), "tailscaled"), "--version"},
 	} {
 		versions[key] = ""
 		if r, err := run(args, 10*time.Second, false, ""); err == nil && r.Code == 0 && r.Stdout != "" {

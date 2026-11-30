@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -90,23 +91,37 @@ func (s *Service) publicUpdate(query url.Values) M {
 }
 
 func (s *Service) maintain(stop <-chan struct{}) {
-	timer := time.NewTicker(20 * time.Second)
-	defer timer.Stop()
+
 	previous := M{}
 	for {
 		select {
 		case <-stop:
 			return
-		case <-timer.C:
+		case <-time.After(20 * time.Second):
 		}
+		s.jobs.recoverPending()
 		s.prunePlans()
 		_, pendingErr := os.Stat(filepath.Join(s.state, "lan-access-pending.json"))
 		target := gs(readJSON(filepath.Join(s.state, "egress.json")), "target")
 		if !s.updateActive() && !gb(s.config, "managed_policy_sync") && (target == "" || target == "system") && gs(s.lanCurrent(), "mode") == "off" && os.IsNotExist(pendingErr) {
 			continue
 		}
+		if !s.jobs.lock.TryLock() {
+			continue
+		}
+		select {
+		case helperSlots <- struct{}{}:
+		default:
+			s.jobs.lock.Unlock()
+			continue
+		}
+		// A recovery operation may span several router commands. Let their
+		// individual timeouts and transactional rollback complete before exiting.
 		var failures M
-		if err := invokeHelper(s.state, "maintenance", M{}, &failures); err != nil {
+		err := requestWorker(context.Background(), s.state, "maintenance", M{}, &failures)
+		<-helperSlots
+		s.jobs.lock.Unlock()
+		if err != nil {
 			failures = M{"maintenance": "worker unavailable"}
 		}
 		for task, failure := range failures {

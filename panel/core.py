@@ -23,7 +23,7 @@ PREF_KEYS = (
     "WantRunning",
 )
 SECRET_RE = re.compile(
-    r"(?:tskey-[A-Za-z0-9_-]+|(?:nodekey|privkey|machinekey):[a-fA-F0-9]+)"
+    r"(?:(?:tskey|hskey)-[A-Za-z0-9_-]+|(?:nodekey|privkey|machinekey):[a-fA-F0-9]+)"
 )
 
 

@@ -550,7 +550,7 @@ if($('#load-logs')){$('#load-logs').onclick=loadLogs;$('#log-kind').onchange=loa
 if($('#create-backup')){$('#create-backup').onclick=async()=>{try{await api('/api/backups',{});await loadBackups();toast(uiText("Настройки сохранены"))}catch(e){toast(e.message,true)}};$('#import-backup').onclick=()=>$('#backup-file').click();$('#backup-file').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>1024*1024)throw Error(uiText("Файл слишком большой"));await api('/api/backups/import',{backup:JSON.parse(await file.text())});await loadBackups();toast(uiText("Копия импортирована. Для применения выберите «Восстановить»."))}catch(e){toast(e.message,true)}}}
 if($('#check-health'))$('#check-health').onclick=loadHealth;
 if($('#check-panel-update')){$('#check-panel-update').onclick=checkPanelUpdate;loadPanelUpdateStatus()}
-if($('#check-update')){$('#check-update').onclick=checkUpdate;$('#purge-plan').onclick=async()=>{try{const p=await api('/api/uninstall-plan');$('#purge-output').hidden=false;$('#purge-output').textContent=JSON.stringify(p,null,2)}catch(e){toast(e.message,true)}}}}
+if($('#check-update')){$('#check-update').onclick=checkUpdate;$('#purge-plan').onclick=async()=>{try{const p=await api('/api/uninstall-plan');$('#purge-output').hidden=false;$('#purge-output').textContent=JSON.stringify({...p,scope:uiText(p.scope),server_record:uiText(p.server_record),external_archives:uiText(p.external_archives)},null,2)}catch(e){toast(e.message,true)}}}}
 async function diagnose(kind,target=''){try{const j=await api('/api/diagnostics',{kind,target});await showJob(j.id)}catch(e){toast(e.message,true)}}
 async function loadLogs(){try{const d=await api('/api/logs?kind='+encodeURIComponent($('#log-kind')?.value||'panel'));if($('#logs-output'))$('#logs-output').textContent=d.map(x=>x.name+'\n'+x.text).join('\n\n')}catch(e){toast(e.message,true)}}
 async function loadBackups(){try{const list=await api('/api/backups');const root=$('#backup-list');if(!root)return;root.innerHTML=list.length?`<table class="table"><thead><tr><th>${uiText("Создана")}</th><th>${uiText("Копия настроек")}</th><th>${uiText("Действия")}</th></tr></thead><tbody>${list.map(b=>`<tr><td>${E(date(b.created_at))}</td><td>${E(b.settings.hostname||uiText("Настройки клиента"))}</td><td><div class="actions"><a href="/api/backups/${E(b.id)}" download>${uiText("Скачать")}</a><button class="text-link" data-restore="${E(b.id)}">${uiText("Восстановить")}</button><button class="text-link" data-delete="${E(b.id)}">${uiText("Удалить")}</button></div></td></tr>`).join('')}</tbody></table>`:`<div class="empty">${uiText("Сохранённых копий пока нет.")}</div>`;$$('[data-restore]',root).forEach(b=>b.onclick=()=>plan('restore',{backup:b.dataset.restore}));$$('[data-delete]',root).forEach(b=>b.onclick=async()=>{if(!window.confirm(uiText("Удалить выбранную копию настроек?")))return;try{await api('/api/backups/delete',{backup:b.dataset.delete});await loadBackups()}catch(e){toast(e.message,true)}})}catch(e){toast(e.message,true)}}
@@ -752,9 +752,9 @@ $('#panel-update-details').onclick=async()=>{
 function finishUpdate(task,state,message,installed,reload=false){
  if(task!==panelUpdateTask||task.final)return;
  // The result survives logout. Keep authenticated job errors and journal details out of storage.
- if(state==='done')message=uiText("Роутер подтвердил завершение обновления.");
- if(state==='error')message=uiText("Роутер не завершил обновление. Подробности доступны после входа.");
- if(state==='rolled_back')message=uiText("Роутер восстановил предыдущую версию панели.");
+ if(state==='done')message="Роутер подтвердил завершение обновления.";
+ if(state==='error')message="Роутер не завершил обновление. Подробности доступны после входа.";
+ if(state==='rolled_back')message="Роутер восстановил предыдущую версию панели.";
  Object.assign(task,{final:state,message,installed});
  updateUncertain=false;
  rememberUpdate(task);
@@ -845,7 +845,7 @@ async function watchPanelUpdate(){
     }else if(!task.transaction&&current.version===task.version){
      // Old clients saved just a target version. Only the running version can be confirmed.
      if(result.version===task.version&&result.id)task.transaction=result.id;
-     finishUpdate(task,'installed',uiText("Роутер отвечает на запрошенной версии панели."),current.version,true);
+     finishUpdate(task,'installed',"Роутер отвечает на запрошенной версии панели.",current.version,true);
      return;
     }else{
      task.message=!current.authenticated&&result.state&&!result.id?uiText("Войдите в панель, чтобы проверить результат обновления прежней версии."):

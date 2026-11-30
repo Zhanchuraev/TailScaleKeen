@@ -347,10 +347,6 @@ def install_verified(source, root, target, state, binary, auth_source, port, no_
             raise Error("Распакуйте релиз в отдельный каталог перед установкой")
         write_json(state / "config.json", config)
         install_launchers(root, source)
-        if config.get("managed_policy_sync"):
-            from .integration import Integration
-            from .core import Runner
-            Integration(state, Runner(), config["tun"], root).install_hook()
         from .accounts import Accounts
 
         if legacy_auth:
@@ -379,6 +375,10 @@ def install_verified(source, root, target, state, binary, auth_source, port, no_
             configured = bool(read_json(state / "auth.json").get("password_hash"))
             if not health(host, config["port"], VERSION, configured):
                 raise Error("Новая панель не прошла проверку запуска")
+        if config.get("managed_policy_sync"):
+            from .integration import Integration
+            from .core import Runner
+            Integration(state, Runner(), config["tun"], root).install_hook()
         from .legacy_policy import migrate
         legacy = migrate(state, root, live=not no_start)
         if legacy["state"] == "needs_review":

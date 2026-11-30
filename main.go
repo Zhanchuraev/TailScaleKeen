@@ -85,7 +85,7 @@ func main() {
 	}
 	// An interrupted process may still have an active worker. Never rewrite
 	// that worker's receipt while it holds the shared operation lock.
-	_ = withOpLock(svc.state, func() error { svc.jobs.recover(); return nil })
+	svc.jobs.recoverPending()
 	stop := make(chan struct{})
 	finished := make(chan struct{})
 	go func() { defer close(finished); svc.maintain(stop) }()

@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 //go:embed web
@@ -53,7 +54,6 @@ type App struct {
 	state  string
 	svc    *Service
 	acc    *Accounts
-	config M
 	assets map[string]*asset
 	ports  *Ports
 
@@ -67,7 +67,7 @@ type App struct {
 
 func NewApp(state string, svc *Service) (*App, error) {
 	a := &App{
-		state: state, svc: svc, acc: NewAccounts(state), config: svc.config,
+		state: state, svc: svc, acc: NewAccounts(state),
 		assets:   map[string]*asset{},
 		sessions: map[string]*Session{}, failures: map[string][]time.Time{},
 		loginSem: make(chan struct{}, 2),
@@ -224,7 +224,7 @@ func (a *App) login(ip, username, password string) (string, *Session, error) {
 				return err
 			}
 			okPass := passwordCheck(gs(auth, "password_hash"), password)
-			okUser := len(username) <= 256 && subtle.ConstantTimeCompare([]byte(username), []byte(gs(auth, "username"))) == 1
+			okUser := utf8.RuneCountInString(username) <= 100 && subtle.ConstantTimeCompare([]byte(username), []byte(gs(auth, "username"))) == 1
 			if !okUser || !okPass {
 				return E("Неверный логин или пароль", 401)
 			}
@@ -355,7 +355,7 @@ func (a *App) current(r *http.Request) (string, *Session) {
 func (a *App) csrf(r *http.Request, s *Session) error {
 	if origin := r.Header.Get("Origin"); origin != "" {
 		u, err := url.Parse(origin)
-		if err != nil || u.Host != r.Host || (u.Scheme != "http" && u.Scheme != "https") {
+		if err != nil || u.User != nil || u.Host != r.Host || (u.Scheme != "http" && u.Scheme != "https") {
 			return E("Запрос с другого сайта запрещён", 403)
 		}
 	}

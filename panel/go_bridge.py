@@ -27,6 +27,9 @@ def run(service, operation, data):
         # The caller obtains this record exclusively from its in-memory map.
         service.remember_plan(data["id"], data["record"])
         return service.apply(data["id"])
+    if operation == "validate-backup":
+        service.ts.set_args(data)
+        return True
     if operation == "native":
         return service.native.status()
     if operation == "egress":
