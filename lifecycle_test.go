@@ -158,3 +158,115 @@ func TestReleaseChecksumsBindFilename(t *testing.T) {
 		}
 	}
 }
+
+func TestInterruptedFreshClientCanResumeWithoutChangingForeignFiles(t *testing.T) {
+	type scenario struct {
+		name                    string
+		installed               []string
+		foreign                 string
+		expectInit, expectError bool
+	}
+	for _, tc := range []scenario{
+		{"after first file", []string{"tailscale"}, "", false, false},
+		{"before service", []string{"tailscale", "tailscaled"}, "", true, false},
+		{"modified external file", []string{"tailscale", "tailscaled"}, "tailscaled", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			state := filepath.Join(root, "opt", "etc", "tailscale-panel")
+			stage := filepath.Join(root, "stage")
+			for _, n := range []string{"tailscale", "tailscaled"} {
+				if err := putFile(filepath.Join(stage, n), []byte("fixture:"+n), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := beginFreshClient(state, "opkgtun2", stage); err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range tc.installed {
+				v := "fixture:" + n
+				if n == tc.foreign {
+					v = "foreign"
+				}
+				if err := putFile(filepath.Join(root, "opt", "bin", n), []byte(v), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			idle := func(string) (string, error) { return "", nil }
+			free := func(string) (string, error) { return "opkgtun2", nil }
+			err := recoverFreshClient(root, state, false, idle, free)
+			if (err != nil) != tc.expectError {
+				t.Fatalf("unexpected recovery result %v", err)
+			}
+			init := filepath.Join(root, "opt", "etc", "init.d", "S06tailscaled")
+			if fileExists(init) != tc.expectInit || fileExists(freshJournal(state)) != tc.expectError {
+				t.Fatalf("incorrect commit state: %v", err)
+			}
+			for _, n := range tc.installed {
+				target := filepath.Join(root, "opt", "bin", n)
+				if tc.expectError || tc.expectInit {
+					b, e := os.ReadFile(target)
+					if e != nil {
+						t.Fatal(e)
+					}
+					want := "fixture:" + n
+					if n == tc.foreign {
+						want = "foreign"
+					}
+					if string(b) != want {
+						t.Fatal("binary changed", n)
+					}
+				} else if fileExists(target) {
+					t.Fatal("partial owned binary blocks retry", target)
+				}
+			}
+		})
+	}
+}
+
+func TestPanelRecoveryIgnoresReusedPID(t *testing.T) {
+	state := t.TempDir()
+	s := NewService(state)
+	rec := M{"id": strings.Repeat("b", 24), "state": "prepared", "version": Version, "worker_pid": os.Getpid(), "started_at": time.Now().Add(-time.Hour).Unix()}
+	if err := writeJSON(filepath.Join(state, "panel-update", "transaction.json"), rec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recoverPanel(s); err != nil || gs(s.updateRecord(), "state") != "error" {
+		t.Fatalf("unrelated live PID kept update active: %v", err)
+	}
+}
+
+func TestWorkerRejectsChangedNativeAndCompatibilityFingerprints(t *testing.T) {
+	state := t.TempDir()
+	candidate := filepath.Join(state, "panel-update", "candidate-server")
+	if err := putFile(candidate, []byte("original native executable"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := digestFile(candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := filepath.Join(state, "panel-update", "candidate", "panel", "go_binary.py")
+	if err := putFile(pin, []byte("ARM64_SHA256 = \""+hash+"\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pinHash, err := digestFile(pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	native := M{"binary_sha256": hash}
+	legacy := M{"files": M{"panel/go_binary.py": pinHash}}
+	for _, rec := range []M{native, legacy} {
+		if err = verifyPreparedWorker(state, candidate, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = putFile(candidate, []byte("changed"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, rec := range []M{native, legacy} {
+		if err = verifyPreparedWorker(state, candidate, rec); err == nil {
+			t.Fatal("worker ran with changed fingerprint")
+		}
+	}
+}

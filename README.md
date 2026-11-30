@@ -51,6 +51,8 @@ LAN access rules apply on the router to devices behind the selected interfaces. 
 
 The supported Entware client layout uses `/opt/bin/tailscale`, `/opt/bin/tailscaled`, `S06tailscaled` and `opkgtun0` through `opkgtun15`. Existing supported policy integrations retain ownership of their routing. Fresh installations use dedicated hooks and chains. Conflicts with existing routing rules require review.
 
+For recognized legacy KGTS installations the installer migrates policy reconciliation to Go, retains the device-specific settings, and backs up replaced files under `/opt/etc/tailscale-panel/native-legacy-backup/`. The journal is `native-legacy.json` in the panel settings directory. An `unrecognized_preserved` result means custom third-party hooks were left in place. A `needs_review` result calls for inspecting that integration over SSH. Custom applications may still need their own Entware packages.
+
 ## Devices, diagnostics and backups
 
 - **Dashboard and clients.** See connection status, Tailscale IPv4/IPv6 addresses, direct or DERP transport and traffic counters. Use the copy button next to an IP address. Open the device details to add a note or store a link to its web interface.

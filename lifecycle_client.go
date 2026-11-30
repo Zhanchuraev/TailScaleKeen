@@ -203,6 +203,11 @@ func updateClient(s *Service, fresh bool) (result M, failure error) {
 			existed[n] = true
 		}
 	}
+	if fresh {
+		if err = beginFreshClient(s.state, s.tun, stage); err != nil {
+			return nil, err
+		}
+	}
 	for i, item := range saved {
 		if err = putFile(filepath.Join(previous, fmt.Sprintf("state-%d.private.json", i)), item.data, 0600); err != nil {
 			return nil, err

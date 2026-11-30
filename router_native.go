@@ -47,6 +47,7 @@ func (r *keenRouter) name() string { return "OpkgTun" + strings.TrimPrefix(r.s.t
 func (r *keenRouter) command(check bool, args ...string) (*RunResult, error) {
 	return r.exec(args, 20*time.Second, check, "")
 }
+
 // iproute2 can report an empty, not-yet-created policy table as ENOENT.
 // Preserve the distinction from permission, parser, and transport failures.
 func (r *keenRouter) routeTable(args ...string) (*RunResult, error) {
@@ -57,10 +58,10 @@ func (r *keenRouter) routeTable(args ...string) (*RunResult, error) {
 	if out.Code == 0 {
 		return out, nil
 	}
-	if out.Code == 2 && strings.Contains(out.Stderr + out.Stdout, "FIB table does not exist") {
+	if out.Code == 2 && strings.Contains(out.Stderr+out.Stdout, "FIB table does not exist") {
 		return &RunResult{}, nil
 	}
-	return nil,E("Не удалось прочитать таблицу маршрутизации",502)
+	return nil, E("Не удалось прочитать таблицу маршрутизации", 502)
 }
 func (r *keenRouter) cli(cmd string) (string, error) {
 	p, err := r.command(false, "ndmc", "-c", cmd)

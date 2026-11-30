@@ -56,6 +56,15 @@ func main() {
 	debug.SetGCPercent(40)
 	debug.SetMemoryLimit(32 << 20)
 	os.Setenv("PATH", "/opt/bin:/opt/sbin:/usr/sbin:/usr/bin:/sbin:/bin")
+	// Entware installs its CA bundle under /opt, outside Go's default Linux paths.
+	if os.Getenv("SSL_CERT_FILE") == "" {
+		for _, path := range []string{"/opt/etc/ssl/certs/ca-certificates.crt", "/opt/etc/ssl/cert.pem"} {
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+				_ = os.Setenv("SSL_CERT_FILE", path)
+				break
+			}
+		}
+	}
 	_ = syscall.Umask(0o077)
 
 	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {

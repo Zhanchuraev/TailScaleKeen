@@ -12,7 +12,15 @@ mkdir "$tmp/old"
 git archive "$legacy" panel | tar xf - -C "$tmp/old"
 go run -mod=vendor ./scripts/buildrelease
 cp dist/tailscalekeen* VERSION "$tmp/"
-docker run --rm -i --init --network none -v "$tmp:/fixture:ro" python:3.12-slim sh -eu <<'ROUTER'
+mkdir "$tmp/next"
+next=$(awk -F. '{print $1 "." $2 "." $3+1}' VERSION)
+printf '%s\n' "$next" > "$tmp/next/VERSION"
+CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags "-X main.releaseVersion=$next" -o "$tmp/next/tailscalekeen-linux-arm64" .
+test "$("$tmp/next/tailscalekeen-linux-arm64" --version)" = "$next"
+(cd "$tmp/next" && sha256sum tailscalekeen-linux-arm64 > tailscalekeen-linux-arm64.sha256)
+CGO_ENABLED=0 go build -trimpath -o "$tmp/releasefixture" ./tests/testdata/releasefixture
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=test-release -addext 'subjectAltName=DNS:github.com,DNS:api.github.com,DNS:pkgs.tailscale.com' -keyout "$tmp/ca.key" -out "$tmp/ca.crt" 2>/dev/null
+docker run --rm -i --init --network none --add-host=github.com:127.0.0.1 --add-host=api.github.com:127.0.0.1 -e SSL_CERT_FILE=/fixture/ca.crt -e NO_PROXY=\* -v "$tmp:/fixture:ro" python:3.12-slim sh -eu <<'ROUTER'
 state=/opt/etc/tailscale-panel
 app=/opt/share/tailscale-panel
 mkdir -p "$app" /opt/bin /opt/etc/init.d "$state"
@@ -85,4 +93,31 @@ with urllib.request.urlopen("http://127.0.0.1:8163/api/session", timeout=2) as r
 assert session["configured"] and session["version"] == target
 print("1.2.0 panel button -> verified ARM64 executable -> successful receipt", tid)
 LEGACY
+# Run the Go self-updater end to end with a new binary and the same configured account.
+/fixture/releasefixture /fixture /fixture/ca.crt /fixture/ca.key &
+fixture_pid=$!
+i=0; until python -c 'import socket; socket.create_connection(("127.0.0.1",443),.2).close()' 2>/dev/null; do
+    i=$((i+1)); [ "$i" -lt 40 ]; sleep 0.1
+done
+cd /
+/opt/bin/tailscalekeen update >/tmp/native-action.json
+python - <<'NATIVE'
+import json, pathlib, time, urllib.request
+state = pathlib.Path("/opt/etc/tailscale-panel")
+action = json.loads(pathlib.Path("/tmp/native-action.json").read_text())
+target = pathlib.Path("/fixture/next/VERSION").read_text().strip()
+assert action["changed"] and action["panel_update"] and action["message"] and action["version"] == target
+for _ in range(250):
+    rec = json.loads((state/"panel-update/transaction.json").read_text())
+    if rec["state"] in ("done", "error", "rolled_back"): break
+    time.sleep(0.2)
+assert rec["state"] == "done" and rec["id"] == action["transaction"] and rec["version"] == target, (rec["state"],rec.get("error"))
+assert "token" not in rec and "binary_sha256" not in rec
+with urllib.request.urlopen("http://127.0.0.1:8163/api/session", timeout=2) as response:
+    session = json.load(response)
+assert session["configured"] and session["version"] == target
+assert (state/"notes.json").exists()
+print("Native Go updater installed", target, "and preserved the account")
+NATIVE
+kill "$fixture_pid"
 ROUTER

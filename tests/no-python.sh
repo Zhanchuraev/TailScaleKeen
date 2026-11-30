@@ -11,8 +11,10 @@ cp install.sh VERSION "$tmp/"
 (cd "$tmp" && sha256sum tailscalekeen-linux-arm64 > tailscalekeen-linux-arm64.sha256)
 docker run --rm -i --init --network none -v "$tmp:/fixture:ro" busybox:1.37.0 sh -eu <<'ROUTER'
 export PATH=/opt/bin:/opt/sbin:/usr/bin:/usr/sbin:/bin:/sbin
-! command -v python
-! command -v python3
+if command -v python >/dev/null || command -v python3 >/dev/null; then
+    echo "Unexpected Python interpreter in test container" >&2
+    exit 1
+fi
 mkdir -p /opt/bin /opt/var/run /opt/etc/init.d /opt/etc/ndm/netfilter.d
 printf '#!/bin/sh\nexit 1\n' > /opt/bin/opkg
 chmod 755 /opt/bin/opkg
@@ -94,3 +96,4 @@ tailscalekeen start
 wget -qO /dev/null http://127.0.0.1:8162/api/session
 kill -0 "$daemon"
 ROUTER
+sh tests/fresh-install.sh "$tmp"

@@ -334,6 +334,9 @@ func installNative(port int, panelOnly bool) error {
 		if panelOnly && hasPanel {
 			return journalInstall(self, cfg)
 		}
+		if err := recoverFreshClient("/", state, panelOnly, verifiedRunningTUN, availableNativeTUN); err != nil {
+			return err
+		}
 		existing, err := verifiedRunningTUN("/")
 		if err != nil {
 			return err
@@ -376,8 +379,10 @@ func installNative(port int, panelOnly bool) error {
 			}
 		}
 		if initTun == "" {
-			body := "#!/bin/sh\nENABLED=yes\nPROCS=tailscaled\nARGS=\"--state=/opt/var/tailscaled.state --statedir=/opt/var/lib/tailscale --tun=" + tun + "\"\nPREARGS=\"nohup\"\nDESC=$PROCS\nPATH=/opt/bin:/opt/sbin:/usr/bin:/usr/sbin:/bin:/sbin\n. /opt/etc/init.d/rc.func\n"
-			if err = putFile(clientInit, []byte(body), 0755); err != nil {
+			if err = putFile(clientInit, []byte(freshInitScript(tun)), 0755); err != nil {
+				return err
+			}
+			if err = os.Remove(freshJournal(state)); err != nil {
 				return err
 			}
 		}
@@ -463,7 +468,12 @@ func lifecycleCLI(args []string) (bool, error) {
 			case "--dry-run":
 				return printResult(purgePlan(s))
 			case "--purge":
-				return true, withOpLock(s.state, func() error { return purgeInstalled(s) })
+				return true, withOpLock(s.state, func() error {
+					if s.updateActive() {
+						return E("Wait for the panel update before uninstalling", 409)
+					}
+					return purgeInstalled(s)
+				})
 			default:
 				return true, E("Use uninstall --dry-run or --purge")
 			}
