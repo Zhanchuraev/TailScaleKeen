@@ -57,6 +57,7 @@ for name,content in files.items():
     if hashlib.sha256(content).hexdigest()!=manifest['files'][name]:raise SystemExit('Release file checksum mismatch')
     p=root/'release'/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(content)
     p.chmod(0o755 if name=='install.sh' or name.startswith('scripts/') else 0o644)
+(root/'release/release-manifest.json').write_text(json.dumps(manifest),encoding='utf-8')
 PYBOOT
     source_dir="$temp_dir/release"
 fi

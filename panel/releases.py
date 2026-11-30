@@ -12,6 +12,7 @@ from .core import Error, VERSION, download
 
 REPOSITORY = "Zhanchuraev/TailScaleKeen"
 ARCHIVE = "tailscalekeen.tar.gz"
+ASSET = "tailscalekeen-linux-arm64"
 MAX_ARCHIVE = 8 * 1024 * 1024
 MAX_UNPACKED = 20 * 1024 * 1024
 DOCS = {"install.sh", "README.md", "README.ru.md", "LICENSE", "VERSION", "CHANGELOG.md", "SECURITY.md", "THIRD_PARTY.md"}
@@ -21,6 +22,15 @@ def version_tuple(value):
     if not isinstance(value, str) or not re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", value):
         raise Error("Неверная версия релиза")
     return tuple(map(int, value.split(".")))
+
+
+def required_files(version):
+    required = {"panel/server.py", "panel/install.py", "panel/panel_update.py", "panel/releases.py",
+                "panel/core.py", "web/index.html", "web/app.js", "scripts/S98tailscale-panel",
+                "install.sh", "LICENSE", "VERSION"}
+    if version_tuple(version) >= (1, 2, 0):
+        required.update(("panel/go_binary.py", "panel/go_runtime.py", "panel/go_bridge.py"))
+    return required
 
 
 def release_info():
@@ -35,7 +45,10 @@ def release_info():
         raise Error("Неожиданный формат стабильного релиза")
     base = "https://github.com/" + REPOSITORY + "/releases/download/" + tag + "/"
     assets = {}
-    for name in [ARCHIVE, ARCHIVE + ".sha256"]:
+    required = [ARCHIVE, ARCHIVE + ".sha256"]
+    if version_tuple(latest) >= (1, 2, 0):
+        required.append(ASSET)
+    for name in required:
         matches = [a for a in meta.get("assets", []) if a.get("name") == name]
         if len(matches) != 1 or matches[0].get("browser_download_url") != base + name:
             raise Error("В релизе отсутствует проверенный установочный архив")
@@ -84,8 +97,7 @@ def unpack_release(blob, destination, expected_version=None):
             raise ValueError()
         if manifest["version"] != version or set(manifest["files"]) != set(files):
             raise ValueError()
-        required = {"panel/server.py", "panel/install.py", "panel/panel_update.py", "panel/releases.py", "web/index.html", "web/app.js", "scripts/S98tailscale-panel", "install.sh", "LICENSE", "VERSION"}
-        if not required <= set(files):
+        if not required_files(version) <= set(files):
             raise ValueError()
         for name, content in files.items():
             if hashlib.sha256(content).hexdigest() != manifest["files"][name]:

@@ -1,0 +1,102 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"log"
+	"net"
+
+	"os"
+	"os/signal"
+	"runtime"
+	"runtime/debug"
+
+	"sync"
+	"syscall"
+	"time"
+)
+
+// limitListener не даёт открыть больше N одновременных соединений (как в Python-версии: 32).
+type limitListener struct {
+	net.Listener
+	sem chan struct{}
+}
+
+type limitConn struct {
+	net.Conn
+	once    sync.Once
+	release func()
+}
+
+func (c *limitConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(c.release)
+	return err
+}
+
+func (l *limitListener) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		select {
+		case l.sem <- struct{}{}:
+			return &limitConn{Conn: c, release: func() { <-l.sem }}, nil
+		default:
+			c.Close()
+		}
+	}
+}
+
+func main() {
+	state := flag.String("state", "/opt/etc/tailscale-panel", "каталог настроек панели")
+	showVersion := flag.Bool("version", false, "показать версию")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println(Version)
+		return
+	}
+
+	// Экономия памяти на роутере: два потока, агрессивный сборщик мусора, мягкий предел.
+	runtime.GOMAXPROCS(2)
+	debug.SetGCPercent(40)
+	debug.SetMemoryLimit(32 << 20)
+	os.Setenv("PATH", "/opt/bin:/opt/sbin:/usr/sbin:/usr/bin:/sbin:/bin")
+	_ = syscall.Umask(0o077)
+
+	svc := NewService(*state)
+	app, err := NewApp(*state, svc)
+	if err != nil {
+		log.Fatalf("не удалось запустить панель: %v", err)
+	}
+
+	bind := gs(svc.config, "bind")
+	if bind == "" {
+		bind = "0.0.0.0"
+	}
+	port := 8092
+	if f, ok := svc.config["port"].(float64); ok && f >= 1 && f <= 65535 {
+		port = int(f)
+	}
+	app.ports = &Ports{app: app, bind: bind, timeout: 120 * time.Second}
+	if err := app.ports.start(port); err != nil {
+		log.Fatalf("не удалось открыть порт %d: %v", port, err)
+	}
+	// An interrupted process may still have an active worker. Never rewrite
+	// that worker's receipt while it holds the shared operation lock.
+	_ = withOpLock(svc.state, func() error { svc.jobs.recover(); return nil })
+	stop := make(chan struct{})
+	finished := make(chan struct{})
+	go func() { defer close(finished); svc.maintain(stop) }()
+	log.Printf("TailScaleKeen %s слушает %s:%d", Version, bind, port)
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGTERM, os.Interrupt)
+	<-sig
+	app.stopping.Store(true)
+	close(stop)
+	app.ports.close()
+	svc.jobs.lock.Lock()
+	svc.jobs.lock.Unlock()
+	<-finished
+}

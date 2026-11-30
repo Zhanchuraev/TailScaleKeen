@@ -1,62 +1,108 @@
 # TailScaleKeen
 
-Веб-панель управления **Tailscale / Headscale для Keenetic и Netcraze с Entware ARM64**. Интерфейс на русском языке, светлая и тёмная темы, отдельная учётная запись. Работает локально, без облачного сервиса проекта, Node.js и внешних CDN.
+**[Русская инструкция](README.ru.md) · English guide**
 
-**[Установка и настройка → README.ru.md](README.ru.md)** · [Релизы](https://github.com/Zhanchuraev/TailScaleKeen/releases) · [Изменения](CHANGELOG.md) · [Безопасность](SECURITY.md)
+Manage Tailscale or your own Headscale network from a Keenetic or Netcraze router. The local web panel shows devices and connections, controls which LAN clients can reach remote subnets and lets you choose how exit-node traffic leaves the router. The interface is available in Russian and English.
 
-## Установка одной командой
+The web server runs as a Go executable on ARM64. Entware Python is still required for the command-line tools and router operations invoked on demand. The official `tailscaled` service runs separately. The release contains no personal control server, account or enrollment key. [Releases](https://github.com/Zhanchuraev/TailScaleKeen/releases) · [Changelog](CHANGELOG.md) · [Licenses](THIRD_PARTY.md)
 
-Выполните в **SSH Entware от root**, когда Entware `aarch64-k3.10` уже установлен:
+## Install
+
+1. On the router, enable the firmware components for Entware and TUN/OpkgTun, install Entware **aarch64-k3.10** and confirm that `/opt` is mounted. In the **Entware root SSH shell**, `uname -m` should return `aarch64`. Allow about 300 MB of free storage for the first install or a client update. The installer uses the existing Entware feed, Python 3.11+, curl and CA certificates. GitHub and the official Tailscale package site must be reachable over HTTPS.
+2. Run the installer in that shell:
+
+   ```sh
+   (set -e; opkg update; opkg install curl ca-bundle; mkdir -p /opt/tmp; f="$(mktemp /opt/tmp/tailscalekeen.XXXXXX)"; trap 'rm -f "$f"' EXIT; curl -fLsS --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/Zhanchuraev/TailScaleKeen/main/install.sh -o "$f"; sh "$f")
+   ```
+
+3. Open `http://<router-LAN-IP>:8092/` from your trusted LAN. Use **RU / EN** to select a language. Create your own panel username and password, confirm the password, then sign in. The account is separate from the firmware administrator. Each browser remembers its language.
+4. Open the client settings and connect to your network. For the official service use `https://controlplane.tailscale.com`. For Headscale enter your own HTTPS URL, for example `https://headscale.example.com`. Enter a device name, then use browser login or an enrollment key. Review and apply the proposed changes. For browser login, complete the authorization on your controller.
+
+On a fresh install the panel listens on all IPv4 interfaces on port 8092. Router routing and firewall policy determine which networks can reach it. Use a trusted LAN, VPN or your own HTTPS reverse proxy for administration. To choose a different port during installation, run the downloaded script with `--port 8093`. Upgrades preserve the configured bind address, port and account.
+
+## Routes, DNS and LAN access
+
+| Task | How to configure it |
+| --- | --- |
+| Advertise a local network | In the subnet and DNS settings enter one local CIDR per line, for example `192.168.10.0/24`. Review, apply and approve the advertised routes on your Tailscale or Headscale controller. |
+| Reach networks advertised by other routers | Enable **Accept routes** on this router. The advertising peer must be online, its route approved and the tailnet policy must allow the traffic. |
+| Give one LAN device access | In the network rules, open device access and select the Keenetic LAN segments. Pick the client from the Keenetic list (search by name, IP or MAC), then select the destination subnets for that client. Review and apply. Reserve its IP in Keenetic for a persistent rule. |
+| Give different clients different networks | Add a separate client card for each device and tick its permitted subnets. Selecting all destinations on one card applies only to that client. Add missing IPv4 networks in the advanced settings, or import available Tailscale routes. |
+| Allow an entire segment | Select the intended segments and the mode for all devices in those segments. Review the destination list before applying. Removing a prefix from the managed list also removes this section's restriction for that prefix. Turning off the feature restores the previous route-acceptance setting. |
+| Configure DNS and subnet forwarding | Accept DNS applies tailnet DNS to the router client. SNAT rewrites the source for subnet traffic and usually simplifies the return path. The stateful filtering and incoming-connection options control different aspects of forwarding and peer access. Review their effect on your topology before applying. |
+
+LAN access rules apply on the router to devices behind the selected interfaces. Tailnet permissions and approvals are managed on the controller. Overlapping local and remote subnets need an explicit routing design.
+
+## Keenetic integration and internet exit
+
+**OpkgTun.** The installer detects the supported client tunnel or selects an available OpkgTun for a fresh installation. In the Keenetic connection section, check registration and use the create action if it is missing. Review the proposed commands. A tunnel already held by a running client may require a brief interruption, so open the panel through the LAN for this operation. The panel checks that the same client comes back online. A grey firmware status indicator alone does not establish a tunnel failure. Use the peer connection diagnostic to check actual reachability.
+
+**Use a remote exit node.** Choose an available peer in the internet exit settings. Enable local network access there if the router client should retain access to its nearby LAN while using that exit.
+
+**Offer this router as an exit node.** Enable advertising, approve it on the controller and select the router on a second device. The router can either use another exit node or advertise itself as one. The preview shows any related changes. For incoming exit traffic, select system routing, an available WAN, a Keenetic policy or an existing compatible XKeen configuration. With an explicit exit selected, the panel blocks that traffic if the exit becomes unavailable. LAN and private destinations are excluded from this selection.
+
+The supported Entware client layout uses `/opt/bin/tailscale`, `/opt/bin/tailscaled`, `S06tailscaled` and `opkgtun0` through `opkgtun15`. Existing supported policy integrations retain ownership of their routing. Fresh installations use dedicated hooks and chains. Conflicts with existing routing rules require review.
+
+## Devices, diagnostics and backups
+
+- **Dashboard and clients.** See connection status, Tailscale IPv4/IPv6 addresses, direct or DERP transport and traffic counters. Open a device card to copy an address, add a local note or store a link to its web interface.
+- **Connectivity.** Use netcheck to inspect UDP and DERP availability. Peer ping shows the path to a selected device. TSMP checks the Tailscale/WireGuard tunnel. An application such as RDP can still have its own firewall or authentication requirements.
+- **Health and logs.** Check services, the panel's own memory use, free storage, recent jobs and diagnostic messages. The downloadable support report omits account names, addresses and registration keys. Treat ordinary logs and configuration backups as private.
+- **Settings backups.** Create, download, import, restore or delete a snapshot of supported client settings. Review the restore preview. Keep a separate protected backup of Entware and device keys for full disaster recovery.
+- **Panel account and port.** Change credentials by confirming the current password. To change ports, open the proposed new address and confirm within 120 seconds. For a forgotten password run `tailscalekeen reset-password` over Entware SSH, then create a new account. This resets the panel login and sessions.
+
+## Upgrade an existing panel
+
+Use the **panel update** action in client and panel settings, review the version and apply. The update checks the release, keeps the previous code, restarts the web panel and probes its HTTP API. The result appears in the update window. Sign back in after restart. The panel account, port and client registration are preserved. Allow at least 64 MB of free space for a panel-only update.
+
+The equivalent SSH commands are:
 
 ```sh
-(set -e; opkg update; opkg install curl ca-bundle; mkdir -p /opt/tmp; f="$(mktemp /opt/tmp/tailscalekeen.XXXXXX)"; trap 'rm -f "$f"' EXIT; curl -fLsS --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/Zhanchuraev/TailScaleKeen/main/install.sh -o "$f"; sh "$f")
+tailscalekeen check-update
+tailscalekeen update
+tailscalekeen status
 ```
 
-Откройте `http://<локальный-IP-роутера>:8092/`. При первом входе создайте **свои** логин и пароль, затем повторите пароль. Предустановленных учётных данных и сервера Headscale нет. Минимальная длина пароля — 6 символов; используйте длинный уникальный пароль.
+The separate **Tailscale client update** action fetches an official ARM64 build and restarts `tailscaled`. If your only path is through that client, arrange a LAN or independent management path first.
 
-Установщик добавляет необходимые зависимости и последний стабильный официальный клиент Tailscale ARM64, проверяет SHA256. Прошивку и существующий Entware не переустанавливает. Для уже работающего клиента поддерживается описанная в инструкции компоновка `/opt/bin` + `S06tailscaled`; произвольные сторонние сборки требуют отдельной проверки.
+## Remove
 
-## Что умеет
+Preview what would be removed:
 
-- Подключение к официальному Tailscale или **своему Headscale**: браузерный вход или ключ регистрации.
-- Автоматическая регистрация Tailscale как подключения `OpkgTun` в KeeneticOS при установке. В разделе «Подключение Keenetic» можно проверить результат и создать отсутствующее подключение.
-- Выбор внешнего Exit node и объявление роутера своим Exit node.
-- Выбор выхода для клиентов собственного Exit node: система, доступное WAN, политика Keenetic/VPN, существующий XKeen.
-- Объявление подсетей, принятие маршрутов, DNS, SNAT и фильтрация соединений.
-- Устройства, онлайн-статус, соединение direct/DERP, трафик, карточки, заметки и ссылки на веб-интерфейсы.
-- Диагностика direct/DERP и туннеля WireGuard (TSMP), проверка состояния компонентов и обезличенный отчёт для поддержки.
-- Журналы и резервные копии **параметров** клиента.
-- Отдельные обновления **клиента** и **самой панели из GitHub**; проверка архива, сохранение настроек и откат при неуспешном запуске панели.
-- Смена учётной записи, сброс через SSH, безопасная проверка нового порта до сохранения.
+```sh
+tailscalekeen uninstall --dry-run
+```
 
-Одновременно используется одна сеть Tailscale/Headscale. Одобрение маршрутов и Exit node выполняется администратором вашей сети. Возможности своего контроллера не подменяются этой панелью.
-
-## Удаление одной командой
+To **remove the panel and its managed Tailscale client**, including the local device registration, panel account and managed rules:
 
 ```sh
 tailscalekeen uninstall --purge
 ```
 
-Удаляются панель, клиент, его локальные ключи, настройки, журналы и поддерживаемая интеграция Tailscale. Общие пакеты Python/curl/Entware и другие приложения сохраняются. Устройство в административной консоли Tailscale/Headscale удалите отдельно. Просмотр списка перед удалением: `tailscalekeen uninstall --dry-run`.
+Shared Entware packages and other applications stay installed. Remove the old node from your controller separately if desired.
 
-## Обновление
+## Files and troubleshooting
 
-В панели: **Клиент и панель → Обновить WebUI TailScaleKeen → Применить**. После перезапуска войдите снова. Кнопка «Обновить клиент Tailscale» отдельно проверяет и обновляет официальный клиент.
+| Item | Location |
+| --- | --- |
+| Installed panel and Go server | `/opt/share/tailscale-panel/` |
+| Settings, account, notes, backups, update results | `/opt/etc/tailscale-panel/` |
+| Panel and Tailscale services | `/opt/etc/init.d/S98tailscale-panel`, `/opt/etc/init.d/S06tailscaled` |
+| Panel log | `/opt/var/log/tailscale-panel.log` |
+| Previous panel after an in-app update | `/opt/share/.tailscale-panel-previous` |
 
-Через SSH: `tailscalekeen check-update` и `tailscalekeen update`.
+If the page will not open, check `tailscalekeen status`, the configured bind address and port, then network reachability from the client. For a missing remote subnet, check both route approval on the controller and the selected device's LAN access rule. When reporting a problem, include the router model, software versions and the sanitized support report. [Security policy](SECURITY.md)
 
-Установка и обновление также исправляют распознанные старые скрипты KGTS: чтение метаданных политики через CLI вместо закрытого RCI и полноценный перезапуск службы. Настройки роутера сохраняются, перед миграцией создаются приватные копии; неизвестные скрипты не переписываются. [Подробности совместимости](README.ru.md#файлы-и-служба).
+## Build from source
 
-## Совместимость и разработка
-
-Целевая среда: **Entware aarch64-k3.10, Python 3.11+, KeeneticOS/NetcrazeOS с OpkgTun и CLI `ndmc`**. ARM32/MIPS не поддерживаются этим установщиком. Публичный выпуск проверяется на ARM64-роутере и изолированных файловых системах; это не заявление о проверке всех моделей и сторонних установок.
-
-Тесты включают проверки свободного места, безопасности сеансов, конкурентных изменений, сбоев записи на носитель и запрет самообновления из тестовых каталогов. Полный цикл на Entware ARM64 проверяется в отдельном каталоге: официальный ARM64-клиент, первый аккаунт, запуск HTTP, обновление панели, намеренно вызванный отказ с откатом, сохранение аккаунта и полное удаление. Сетевая интеграция новой установки проверяется сценарными тестами; заводская установка и физические LAN-клиенты всех моделей отдельно не проверялись.
+From a Linux checkout with Go, Python 3.11+ and Node.js:
 
 ```sh
+go test ./...
 python3 -m unittest discover -s tests -v
+node --check web/app.js
 python3 scripts/check_public.py
 python3 scripts/build_release.py
 ```
 
-MIT для кода проекта; Roboto — SIL OFL, лицензия включена. Независимый проект, не официальный продукт Tailscale, Keenetic или Netcraze. [Сторонние материалы](THIRD_PARTY.md).
+Use the Go version pinned by the release workflow when reproducing published files. `dist/` contains the release assets for the router. The router does not need the Go compiler. TailScaleKeen is an independent MIT-licensed project for Keenetic and Netcraze users.

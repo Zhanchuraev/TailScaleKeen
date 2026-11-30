@@ -1,5 +1,11 @@
 # Изменения
 
+## 1.2.0
+
+**Русский.** Веб-сервер панели перенесён на Go. Добавлен переключатель русского и английского языка на странице входа и в панели. Существующие настройки, учётная запись и регистрация Tailscale используются при обновлении. Для отдельных операций с роутером по запросу запускаются существующие модули Python. Подробные инструкции доступны на обоих языках.
+
+**English.** The panel now runs a Go web server. Switch between English and Russian on the sign-in screen or inside the panel. Upgrading reuses your account, configuration and Tailscale registration. Router administration helpers use Entware Python on demand. Both languages have a full installation, configuration and removal guide.
+
 ## 1.1.10
 
 - Установщик и обновление панели исправляют две распознанные версии старой интеграции KGTS: метаданные политики читаются через локальную CLI без зависимости от закрытого RCI; `restart` останавливает прежний процесс перед запуском нового.

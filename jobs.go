@@ -1,0 +1,140 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"sync"
+	"time"
+)
+
+var jobIDRE = regexp.MustCompile(`^[0-9a-f]{24}$`)
+
+type Jobs struct {
+	state string
+	dir   string
+	lock  sync.Mutex
+}
+
+func NewJobs(state string) *Jobs {
+	dir := filepath.Join(state, "jobs")
+	_ = os.MkdirAll(dir, 0o700)
+	return &Jobs{state: state, dir: dir}
+}
+
+func (j *Jobs) files() []string {
+	list, _ := filepath.Glob(filepath.Join(j.dir, "*.json"))
+	return list
+}
+
+func startedAt(m M) float64 {
+	f, _ := m["started_at"].(float64)
+	return f
+}
+
+// recover помечает «зависшие» после перезапуска операции.
+func (j *Jobs) recover() {
+	for _, p := range j.files() {
+		old := readJSON(p)
+		if gs(old, "state") == "running" {
+			old["state"] = "interrupted"
+			old["error"] = "Панель была перезапущена. Проверьте состояние перед повтором."
+			_ = writeJSON(p, old)
+		}
+	}
+}
+
+func (j *Jobs) list() []M {
+	var items []M
+	for _, p := range j.files() {
+		if m := readJSON(p); len(m) > 0 {
+			items = append(items, m)
+		}
+	}
+	sort.SliceStable(items, func(a, b int) bool { return startedAt(items[a]) > startedAt(items[b]) })
+	if len(items) > 30 {
+		items = items[:30]
+	}
+	if items == nil {
+		items = []M{}
+	}
+	return items
+}
+
+func (j *Jobs) prune() {
+	type pair struct {
+		path string
+		m    M
+	}
+	var items []pair
+	for _, p := range j.files() {
+		items = append(items, pair{p, readJSON(p)})
+	}
+	sort.SliceStable(items, func(a, b int) bool { return startedAt(items[a].m) > startedAt(items[b].m) })
+	if len(items) <= 100 {
+		return
+	}
+	for _, it := range items[100:] {
+		if gs(it.m, "state") != "running" {
+			os.Remove(it.path)
+		}
+	}
+}
+
+func (j *Jobs) get(id string) (M, error) {
+	if !jobIDRE.MatchString(id) {
+		return nil, E("Задание не найдено", 404)
+	}
+	p := filepath.Join(j.dir, id+".json")
+	if _, err := os.Stat(p); err != nil {
+		return nil, E("Задание не найдено", 404)
+	}
+	return readJSON(p), nil
+}
+
+// start запускает fn в горутине под блокировкой операций; возвращает копию начальной записи.
+func (j *Jobs) start(label string, fn func(log func(string)) (any, error)) (M, error) {
+	if !j.lock.TryLock() {
+		return nil, E("Другая операция ещё выполняется", 409)
+	}
+	j.prune()
+	id := randHex(12)
+	path := filepath.Join(j.dir, id+".json")
+	started := float64(time.Now().UnixNano()) / 1e9
+	rec := M{"id": id, "label": label, "state": "running", "started_at": started, "log": []M{}}
+	if err := writeJSON(path, rec); err != nil {
+		j.lock.Unlock()
+		return nil, E("Не удалось запустить операцию. Проверьте состояние перед повтором.", 500)
+	}
+	initial := M{"id": id, "label": label, "state": "running", "started_at": started, "log": []M{}}
+
+	go func() {
+		defer j.lock.Unlock()
+		var logs []M
+		log := func(text string) {
+			logs = append(logs, M{"at": time.Now().Unix(), "text": scrub(text)})
+			if len(logs) > 80 {
+				logs = logs[len(logs)-80:]
+			}
+			rec["log"] = append([]M(nil), logs...)
+			_ = writeJSON(path, rec)
+		}
+		err := withOpLock(j.state, func() error {
+			res, err := fn(log)
+			if err != nil {
+				return err
+			}
+			rec["result"] = res
+			rec["state"] = "done"
+			return nil
+		})
+		if err != nil {
+			rec["state"] = "error"
+			rec["error"] = scrub(errMsg(err))
+		}
+		rec["finished_at"] = float64(time.Now().UnixNano()) / 1e9
+		_ = writeJSON(path, rec)
+	}()
+	return initial, nil
+}

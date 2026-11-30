@@ -3,6 +3,7 @@ from unittest.mock import patch
 from panel.core import Error,VERSION,write_json,read_json,Jobs
 from panel.releases import ARCHIVE,REPOSITORY,release_info,unpack_release,fetch_release,allowed_file
 from panel.panel_update import apply_staged,PanelUpdater
+from panel.go_runtime import ASSET, DIGEST_FILE, EXECUTABLE, install_binary
 from scripts.build_release import build
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -16,8 +17,12 @@ def blob(files,extra=None):
         if extra:t.addfile(extra)
     return buf.getvalue()
 
+TEST_ARM = b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\x00" + b"fixture"
+
+
 def files():
     f={p.relative_to(ROOT).as_posix():p.read_bytes() for p in ROOT.rglob('*') if p.is_file() and allowed_file(p.relative_to(ROOT).as_posix())}
+    f[DIGEST_FILE] = ('ARM64_SHA256 = "' + hashlib.sha256(TEST_ARM).hexdigest() + '"\n').encode()
     f['release-manifest.json']=json.dumps({'version':VERSION,'files':{n:hashlib.sha256(b).hexdigest() for n,b in f.items()}}).encode()
     return f
 
@@ -92,7 +97,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse((self.root/'candidate').exists())
 
     def metadata(self,version='9.0.0'):
-        return {'tag_name':'v'+version,'draft':False,'prerelease':False,'assets':[{'name':name,'browser_download_url':'https://github.com/'+REPOSITORY+'/releases/download/v'+version+'/'+name} for name in [ARCHIVE,ARCHIVE+'.sha256']]}
+        return {'tag_name':'v'+version,'draft':False,'prerelease':False,'assets':[{'name':name,'browser_download_url':'https://github.com/'+REPOSITORY+'/releases/download/v'+version+'/'+name} for name in [ARCHIVE,ARCHIVE+'.sha256',ASSET]]}
 
     def test_latest_uses_fixed_assets_and_does_not_downgrade(self):
         with patch('panel.releases.download',return_value=json.dumps(self.metadata('0.1.0')).encode()):self.assertFalse(release_info()['available'])
@@ -100,7 +105,16 @@ class ReleaseTests(unittest.TestCase):
         with patch('panel.releases.download',return_value=json.dumps(m).encode()):
             with self.assertRaises(Error):release_info()
 
+    def test_latest_go_release_must_publish_the_native_server(self):
+        meta = self.metadata("1.2.0")
+        meta["assets"] = [a for a in meta["assets"] if a["name"] != ASSET]
+        with patch("panel.releases.download", return_value=json.dumps(meta).encode()), self.assertRaises(Error):
+            release_info()
+
     def prepare_root(self):
+        fetch = patch("panel.go_runtime.download", return_value=TEST_ARM)
+        self.binary_download = fetch.start()
+        self.addCleanup(fetch.stop)
         state=self.root/'opt/etc/tailscale-panel';state.mkdir(parents=True)
         target=self.root/'opt/share/tailscale-panel';target.mkdir(parents=True)
         (target/'old-code').write_text('previous')
@@ -147,6 +161,26 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(result['state'], 'error')
         self.assertEqual(calls, [])
         self.assertTrue((target/'old-code').is_file())
+
+    def test_tampered_native_sidecar_never_stops_the_running_panel(self):
+        state, target, _, _ = self.prepare_root()
+        self.binary_download.return_value = b"different"
+        calls = []
+        result = apply_staged(state, "test-token", str(self.root), calls.append, lambda *_: True)
+        self.assertEqual(result["state"], "error")
+        self.assertFalse(calls)
+        self.assertTrue((target / "old-code").is_file())
+
+    def test_offline_binary_verified_from_same_release(self):
+        source = self.root / "release"
+        (source / "panel").mkdir(parents=True)
+        (source / "VERSION").write_text(VERSION)
+        (source / DIGEST_FILE).write_bytes(files()[DIGEST_FILE])
+        (source / ASSET).write_bytes(TEST_ARM)
+        target = self.root / EXECUTABLE
+        with patch("panel.go_runtime.download", side_effect=AssertionError("offline")):
+            install_binary(source, target)
+        self.assertEqual(target.read_bytes(), TEST_ARM)
 
     def test_client_archive_streams_both_binaries_in_either_order(self):
         from panel.install import extract_client

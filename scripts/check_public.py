@@ -1,14 +1,14 @@
 """Conservative public-tree gate, independent of .gitignore and git add."""
 import pathlib,re,sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-TOP={'README.md','README.ru.md','LICENSE','VERSION','CHANGELOG.md','SECURITY.md','THIRD_PARTY.md','install.sh','.gitignore','.gitattributes'}
+TOP={'README.md','README.ru.md','LICENSE','VERSION','CHANGELOG.md','SECURITY.md','THIRD_PARTY.md','install.sh','go.mod','go.sum','.gitignore','.gitattributes'}
 
 def public_files(root=ROOT):
     result=[]
     for p in pathlib.Path(root).rglob('*'):
         if not p.is_file():continue
         relative=p.relative_to(root).as_posix()
-        if relative in TOP or relative.startswith(('panel/','web/','tests/','scripts/','.github/workflows/')):
+        if relative in TOP or (len(p.relative_to(root).parts)==1 and p.suffix=='.go') or relative.startswith(('internal/','panel/','web/','tests/','scripts/','.github/workflows/')):
             if '__pycache__' in p.parts or p.suffix=='.pyc':continue
             result.append(p)
     return sorted(result)
