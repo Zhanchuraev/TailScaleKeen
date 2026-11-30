@@ -22,7 +22,7 @@ state=/opt/etc/tailscale-panel
 hook=/opt/etc/ndm/netfilter.d/96-tailscale-panel.sh
 clinit=/opt/etc/init.d/S06tailscaled
 test ! -e /opt/bin/tailscaled && test ! -e "$clinit" && test ! -e "$state"
-! command -v python && ! command -v python3
+if command -v python >/dev/null || command -v python3 >/dev/null; then exit 1; fi
 mkdir -p /opt/bin /opt/etc/init.d /opt/etc/ndm/netfilter.d /opt/var/run /tmp/ndm
 # A public WAN and a preexisting, unrelated OpkgTun0 must survive purge.
 cat >/tmp/ndm/original <<'BASELINE'
@@ -128,7 +128,10 @@ sh /fixture/install.sh --source /fixture --port 8163
 test "$(tailscalekeen --version)" = "$(cat /fixture/VERSION)"
 test "$(tailscale version)" = "$(cat /fixture/client/VERSION)"
 test "$(tailscaled --version)" = "$(cat /fixture/client/VERSION)"
-grep -q 'archive_sha256' "$state/client-update/receipt.json"
+archive_hash=$(awk 'NR==1 {print $1}' /fixture/client/*.sha256)
+grep -Fq "$archive_hash" "$state/client-update/receipt.json"
+test "$(grep -Fxc 'interface OpkgTun1' /tmp/ndm/changes)" = 1
+test "$(grep -Fxc 'system configuration save' /tmp/ndm/changes)" = 2
 grep -q 'ip global 1$' /tmp/ndm/saved
 grep -q 'description Tailscale$' /tmp/ndm/saved
 grep -q 'description OtherVPN$' /tmp/ndm/saved

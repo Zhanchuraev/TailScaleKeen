@@ -923,7 +923,6 @@ const enMessages = {
     "Состояние TUN изменилось": "The TUN interface state has changed",
     "Keenetic не подтвердил настройки": "Keenetic did not confirm the settings for",
     "Keenetic не подтвердил тип подключения OpkgTun": "Keenetic did not confirm the OpkgTun connection type",
-    "Keenetic пока не подтвердил сохранение": "Keenetic has not confirmed saving",
 };
 function uiText(text) {
     return panelLanguage === 'en' && Object.hasOwn(enMessages, text) ? enMessages[text] : text;
@@ -1079,6 +1078,14 @@ function panelMessage(message) {
         if (space) return 'В Entware требуется не менее ' + space[1] + ' МиБ свободного места';
         const http = /^download returned HTTP (\d{3})$/.exec(message);
         if (http) return 'При загрузке сервер вернул HTTP ' + http[1];
+        const rollback = '; client rollback: ';
+        const split = message.indexOf(rollback);
+        if (split > 0) {
+            const reason = message.slice(0, split);
+            const details = message.slice(split + rollback.length);
+            const label = Object.hasOwn(nativeRussianMessages, reason) ? nativeRussianMessages[reason] : reason;
+            return label + '. Ошибка при откате клиента: ' + details;
+        }
         return message;
     }
     if (Object.hasOwn(enMessages, message)) return uiText(message);

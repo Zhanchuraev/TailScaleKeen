@@ -114,3 +114,31 @@ test('English operation previews, health checks and parameterized errors preserv
     const error = await page.evaluate(()=>panelMessage('У сегмента Готово отсутствует IPv4'));
     assert.equal(error,'Segment Готово has no IPv4 address');
 });
+
+test('native update failures in Russian and connection errors in English', async t => {
+    const page = await fixture(t,true);
+    await page.route('**/api/panel-updates?fresh=1', route => route.fulfill({
+        status:502, json:{error:'Invalid GitHub release metadata'},
+    }));
+    await page.goto(origin+'/?lang=ru#system');
+    await page.locator('#check-panel-update').click();
+    await page.waitForFunction(() => document.querySelector('#panel-update-info')?.textContent === 'GitHub вернул некорректные данные о релизе');
+    const russian = await page.evaluate(() => [
+        panelMessage('at least 64 MiB of free space required'),
+        panelMessage('download returned HTTP 503'),
+        panelMessage('Tailscale machine identity changed; client rollback: stderr from service'),
+        panelMessage('syslog: SHA256 checksum mismatch'),
+    ]);
+    assert.deepEqual(russian, [
+        'В Entware требуется не менее 64 МиБ свободного места',
+        'При загрузке сервер вернул HTTP 503',
+        'Изменился идентификатор устройства Tailscale. Ошибка при откате клиента: stderr from service',
+        'syslog: SHA256 checksum mismatch',
+    ]);
+    await page.route('**/api/actions/plan', route => route.fulfill({
+        status:409, json:{error:'Цепочка Пример уже существует без записи владельца'},
+    }));
+    await page.goto(origin+'/?lang=en#native');
+    await page.getByRole('button',{name:'Create Tailscale connection'}).click();
+    await page.getByText('Chain Пример already exists without an ownership record',{exact:true}).waitFor();
+});
