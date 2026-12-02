@@ -14,6 +14,7 @@ const panelLanguage = preferredLanguage();
 const panelLocale = panelLanguages[panelLanguage];
 let panelLanguageReload = false;
 const enMessages = {
+    "К содержимому": "Skip to content",
     "Системный монитор": "System monitor",
     "Выход в интернет": "Internet access",
     "Клиенты": "Devices",
@@ -336,9 +337,9 @@ const enMessages = {
     "Доступно обновление или восстановление клиента до": "Client update or repair available:",
     "Установлен актуальный стабильный клиент": "The current stable client is installed:",
     "Создание учётной записи": "Create an account",
-    "Вход в панель Tailscale": "Sign in to the Tailscale panel",
+    "Вход в TailScaleKeen": "Sign in to TailScaleKeen",
     "Задайте отдельные логин и пароль для TailScaleKeen.": "Choose a separate username and password for TailScaleKeen.",
-    "Войдите в панель управления Tailscale.": "Sign in to manage Tailscale.",
+    "Введите логин и пароль от этой панели.": "Use the username and password for this panel.",
     "Создать учётную запись": "Create account",
     "Войти": "Sign in",
     "Задайте логин и дважды введите пароль — от 6 знаков, в том числе только цифры.": "Choose a username and enter your password twice. Use at least 6 characters. Digits are allowed.",

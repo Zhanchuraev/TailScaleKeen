@@ -16,7 +16,7 @@ async function api(url,body){
 function toast(text,bad=false){const p=document.createElement('div');p.className='toast'+(bad?' bad':'');p.textContent=text;$('#toasts').append(p);setTimeout(()=>p.remove(),6500)}
 function date(t){return t?new Date(t*1000).toLocaleString(panelLocale,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—'}
 function bytes(n){n=Number(n)||0;const a=[uiText("Б"),uiText("КБ"),uiText("МБ"),uiText("ГБ"),uiText("ТБ")];let i=0;while(n>=1000&&i<4){n/=1000;i++}return n.toLocaleString(panelLocale,{maximumSignificantDigits:3})+' '+a[i]}
-function duration(n){return Math.floor(n/86400)+` ${uiText("д")} `+Math.floor(n%86400/3600)+` ${uiText("ч")}`}
+function duration(n){if(!Number.isFinite(n)||n<0)return '—';return Math.floor(n/86400)+` ${uiText("д")} `+Math.floor(n%86400/3600)+` ${uiText("ч")}`}
 function stateLabel(s){return {Running:uiText("Подключён"),Stopped:uiText("Отключён"),NeedsLogin:uiText("Нужен вход"),NeedsMachineAuth:uiText("Нужно одобрение"),Starting:uiText("Подключение"),NoState:uiText("Не настроен"),Unavailable:uiText("Недоступен")}[s]||s}
 function status(){const s=data.tailscale;const good=s.backend_state==='Running'&&s.online;$('#live-state').textContent=stateLabel(s.backend_state);$('#live-state').className='status-badge '+(good?'good':'warn');$('#sidebar-status').textContent=stateLabel(s.backend_state);$('#sidebar-dot').className='live-dot'+(good?'':' off');$('#panel-version').textContent='v'+data.panel_version;$('#last-update').textContent=`${uiText("Обновлено")} `+new Date().toLocaleTimeString(panelLocale);}
 function intro(title,description,buttons=''){return `<div class="page-intro"><div><h1>${E(title)}</h1><p>${E(description)}</p></div>${buttons?`<div class="actions">${buttons}</div>`:''}</div>`}
@@ -49,7 +49,7 @@ async function copyAddress(text,button){
  finally{button.disabled=false}
 }
 
-function peerTable(peers,short=false){return `<div class="table-wrap"><table class="table"><thead><tr><th>${uiText("Клиент")}</th><th>${uiText("Адрес Tailscale")}</th><th>${uiText("Состояние")}</th>${short?'':`<th>${uiText("Соединение")}</th><th>${uiText("Трафик")}</th>`}<th>${uiText("Управление")}</th></tr></thead><tbody>${peers.map(n=>{const card=data.devices?.[n.ID]||{},url=deviceURL(n,card);return `<tr><td><span class="peer-name">${E(n.HostName||n.DNSName||uiText("Устройство"))}<small>${n.is_self?uiText("Этот роутер"):E(n.OS||'—')}${n.ExitNodeOption?' · Exit node':''}</small></span>${card.notes?`<span class="peer-note">${E(card.notes.slice(0,85))}${card.notes.length>85?'…':''}</span>`:''}</td><td class="ip">${addressCell(n)}</td><td>${goodBadge(n.Online)}</td>${short?'':`<td>${n.is_self?uiText("Локально"):n.CurAddr?uiText("Прямое"):n.Relay?uiText("Через DERP"):'—'}</td><td class="peer-traffic"><span aria-label="${uiText("Получено")} ${bytes(n.RxBytes)}"><span class="traffic-direction" aria-hidden="true">↓</span>${bytes(n.RxBytes)}</span><span aria-label="${uiText("Отправлено")} ${bytes(n.TxBytes)}"><span class="traffic-direction" aria-hidden="true">↑</span>${bytes(n.TxBytes)}</span></td>`}<td><div class="peer-actions">${url?`<a class="button" href="${E(url)}" target="_blank" rel="noopener noreferrer" aria-label="${uiText("Веб-интерфейс")} ${E(n.HostName||uiText("устройства"))}" title="${n.is_self&&!card.custom_url?uiText("Панель этого роутера"):uiText("Требуется доступ к устройству; доступность порта не проверена")}">${icon('external')} ${n.is_self&&!card.custom_url?uiText("Панель"):uiText("Веб")}</a>`:''}<button class="text-link" data-device="${E(n.ID)}" aria-label="${uiText("Карточка")} ${E(n.HostName||uiText("устройства"))}">${icon('edit')}</button>${n.is_self?'':`<button class="text-link" data-ping="${E(address(n))}" aria-label="${uiText("Проверить")} ${E(n.HostName||uiText("устройство"))}">${icon('pulse')}</button>`}</div></td></tr>`}).join('')}</tbody></table>${peers.length?'':`<div class="empty">${uiText("В этой сети пока нет доступных клиентов.")}</div>`}</div>`}
+function peerTable(peers,short=false){return `<div class="table-wrap device-table-region"><table class="table peer-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">${uiText("Клиент")}</th><th role="columnheader" scope="col">${uiText("Адрес Tailscale")}</th><th role="columnheader" scope="col">${uiText("Состояние")}</th>${short?'':`<th role="columnheader" scope="col">${uiText("Соединение")}</th><th role="columnheader" scope="col">${uiText("Трафик")}</th>`}<th role="columnheader" scope="col">${uiText("Управление")}</th></tr></thead><tbody role="rowgroup">${peers.map(n=>{const card=data.devices?.[n.ID]||{},url=deviceURL(n,card);const isPanel=n.is_self&&!card.custom_url,linkLabel=isPanel?uiText("Панель"):uiText("Веб");return `<tr role="row"><td role="cell" class="peer-identity"><span class="peer-name">${E(n.HostName||n.DNSName||uiText("Устройство"))}<small>${n.is_self?uiText("Этот роутер"):E(n.OS||'—')}${n.ExitNodeOption?' · Exit node':''}</small></span>${card.notes?`<span class="peer-note">${E(card.notes.slice(0,85))}${card.notes.length>85?'…':''}</span>`:''}</td><td role="cell" class="ip">${addressCell(n)}</td><td role="cell" class="peer-state">${goodBadge(n.Online)}</td>${short?'':`<td role="cell" class="peer-connection"><span class="compact-label" aria-hidden="true">${uiText("Соединение")}</span>${n.is_self?uiText("Локально"):n.CurAddr?uiText("Прямое"):n.Relay?uiText("Через DERP"):'—'}</td><td role="cell" class="peer-traffic"><span class="compact-label" aria-hidden="true">${uiText("Трафик")}</span><span aria-label="${uiText("Получено")} ${bytes(n.RxBytes)}"><span class="traffic-direction" aria-hidden="true">↓</span>${bytes(n.RxBytes)}</span><span aria-label="${uiText("Отправлено")} ${bytes(n.TxBytes)}"><span class="traffic-direction" aria-hidden="true">↑</span>${bytes(n.TxBytes)}</span></td>`}<td role="cell" class="peer-controls"><div class="peer-actions">${url?`<a class="button" href="${E(url)}" target="_blank" rel="noopener noreferrer" aria-label="${linkLabel} — ${E(n.HostName||uiText("Устройство"))}" title="${isPanel?uiText("Панель этого роутера"):uiText("Требуется доступ к устройству; доступность порта не проверена")}">${icon('external')} ${linkLabel}</a>`:''}<button class="text-link" data-device="${E(n.ID)}" aria-label="${uiText("Карточка")} ${E(n.HostName||uiText("устройства"))}">${icon('edit')}</button>${n.is_self?'':`<button class="text-link" data-ping="${E(address(n))}" aria-label="${uiText("Проверить")} ${E(n.HostName||uiText("устройство"))}">${icon('pulse')}</button>`}</div></td></tr>`}).join('')}</tbody></table>${peers.length?'':`<div class="empty">${uiText("В этой сети пока нет доступных клиентов.")}</div>`}</div>`}
 function authLink(){const url=data.tailscale.auth_url;if(!url||!/^https:\/\//.test(url))return '';return `<div class="note warn">${uiText("Подтвердите вход в браузере:")} <a href="${E(url)}" target="_blank" rel="noopener noreferrer">${uiText("Открыть страницу регистрации")}</a></div>`}
 function overview(){const s=data.tailscale,p=s.prefs,exit=selectedExit(),own=s.self;return intro(uiText("Системный монитор"),uiText("Tailscale на роутере: устройства, защищённые маршруты и выход в интернет."),`<button data-action="${s.backend_state==='Running'?'disconnect':'resume'}">${s.backend_state==='Running'?uiText("Отключить"):uiText("Подключить")}</button><button data-action="restart" class="quiet">${uiText("Перезапустить")}</button>`)+health()+authLink()+`<div class="split"><section class="surface"><div class="network-head"><div class="identity">${E(own.HostName||p.Hostname||uiText("Роутер"))}<small>${E(own.DNSName||uiText("Узел Keenetic / Netcraze"))}</small></div><span class="status-badge ${s.online?'good':'warn'}">${stateLabel(s.backend_state)}</span></div><div class="network-path"><div class="path-node"><strong>${uiText("Ваш роутер")}</strong><small>${E(address(own))}</small></div><span class="path-connector">⟷</span><div class="path-node"><strong>${exit?E(exit.HostName):uiText("Сеть Tailscale")}</strong><small>${exit?uiText("Выход через Exit node"):(s.peers.filter(n=>n.Online).length+` ${uiText("устройств в сети")}`)}</small></div><span class="path-connector">⟷</span><div class="path-node"><strong>${exit?uiText("Интернет"):uiText("Другие устройства")}</strong><small>${exit?uiText("Защищённый выход"):uiText("Прямые связи / DERP")}</small></div></div>${pairs([[uiText("Сервер управления"),E(p.ControlURL||'—')],[uiText("Выходной узел"),exit?`<a href="#exit">${E(exit.HostName)}</a>`:`<a href="#exit">${uiText("Не используется")}</a>`],[uiText("Адрес IPv6"),E((own.TailscaleIPs||[]).find(x=>x.includes(':'))||'—')],[uiText("Версия клиента"),E(s.version.split('-')[0]||uiText("Не установлен"))]])}<div class="stat-row"><div><strong>${s.peers.filter(n=>n.Online).length}<span> / ${s.peers.length}</span></strong><span>${uiText("Устройств в сети")}</span></div><div><strong>${bytes(data.metrics?.rx_bytes)}</strong><span>${uiText("Получено")}</span></div><div><strong>${bytes(data.metrics?.tx_bytes)}</strong><span>${uiText("Отправлено")}</span></div></div></section><div class="stack"><section class="surface"><h2>${uiText("Состояние роутера")}</h2>${pairs([[uiText("Работает"),E(duration(data.system.uptime))],[uiText("Интерфейс"),E(data.config.tun)],[uiText("Архитектура"),E(data.system.architecture)],[uiText("Подсети"),E((p.AdvertiseRoutes||[]).filter(x=>!x.endsWith('/0')).length)],[uiText("Выход через роутер"),s.exit_advertised?uiText("Объявлен в сети"):uiText("Выключен")]])}<p class="muted small">${uiText("Одобрение маршрутов и Exit node задаётся на сервере вашей сети.")}</p><a href="#native">${uiText("Подключение в Keenetic")}</a></section><section class="surface"><h2>${uiText("Последние операции")}</h2><ul class="job-list">${jobRows()}</ul></section></div></div><section class="surface"><div class="section-heading"><h2>${uiText("Клиенты в сети")}</h2><a href="#peers">${uiText("Все клиенты")}</a></div>${peerTable(s.peers.filter(n=>n.Online).slice(0,5),true)}</section>`}
 function exitView(){const s=data.tailscale,p=s.prefs,selected=selectedExit(),nodes=s.peers.filter(n=>n.ExitNodeOption);return intro(uiText("Выход в интернет"),uiText("Настройка внешнего Exit node и раздачи интернета через этот роутер."))+`<div class="split"><section class="surface"><div class="section-heading"><h2>${uiText("Выход через другое устройство")}</h2><span class="pill">${nodes.length} ${uiText("доступно")}</span></div><div class="node-choice ${!selected?'selected':''}"><div><h3>${uiText("Прямое подключение")}</h3><p>${uiText("Не использовать другой Exit node")}</p></div><button data-exit="" ${!selected?'disabled':''}>${!selected?uiText("Выбрано"):uiText("Выбрать")}</button></div>${nodes.map(n=>`<div class="node-choice ${n.ID===p.ExitNodeID?'selected':''}"><div><h3>${E(n.HostName)} ${n.ID===p.ExitNodeID?`<span class="pill">${uiText("Текущий")}</span>`:''}</h3><p>${goodBadge(n.Online)} · ${E(address(n))} · ${E(n.OS||uiText("Устройство"))}</p></div><button data-exit="${E(n.ID)}" ${!n.Online||n.ID===p.ExitNodeID?'disabled':''}>${n.ID===p.ExitNodeID?uiText("Выбран"):uiText("Выбрать")}</button></div>`).join('')}${nodes.length?'':`<p class="empty">${uiText("В сети пока нет одобренных Exit nodes. Сначала включите эту роль на одном из устройств и разрешите её в консоли сервера.")}</p>`}<form id="exit-options">${check('allow_lan',uiText("Доступ к своей LAN"),uiText("Исключение для локальной сети при использовании внешнего Exit node. Не управляет объявлением подсетей."),p.ExitNodeAllowLANAccess)}<div class="form-actions"><button type="submit" ${!selected?'disabled':''}>${uiText("Сохранить доступ к LAN")}</button></div></form></section><section class="surface"><h2>${uiText("Этот роутер — Exit node")}</h2><p class="muted">${uiText("Другие устройства смогут использовать интернет-подключение вашего роутера.")}</p><form id="advertise-form">${check('advertise_exit',uiText("Раздавать интернет в Tailscale"),uiText("Объявить этот роутер как выходной узел."),s.exit_advertised)}<div class="note">${uiText("После включения разрешите маршруты")} <code>0.0.0.0/0</code> ${uiText("и")} <code>::/0</code> ${uiText("в консоли Tailscale / Headscale.")}</div><div class="form-actions"><button type="submit" class="primary">${uiText("Проверить и применить")}</button></div></form><div id="egress-section" class="egress-control"><h3>${uiText("Через что раздавать интернет")}</h3><p class="muted">${uiText("Получение политик подключений…")}</p></div><div class="keyline"></div><h3>${uiText("Проверка выхода")}</h3><p class="muted small">${uiText("HTTPS-запрос через интерфейс Tailscale без изменения настроек.")}</p><button data-diag="exit">${uiText("Проверить выход")}</button></section></div>`}
@@ -449,7 +449,7 @@ async function refresh(manual=false,completedJob=null){
   }else if(completedJob){
    const applied=completedJob.savedDraft;
    if(!lanDraft?.changed()||(applied?.editor===lanDraft&&applied.snapshot===lanDraft.snapshot()))await render();
-  }else if(['overview','peers'].includes(page)&&!preparingPlan&&!$('dialog[open]')&&!$('#main form:focus-within, #peer-search:focus'))await render();
+  }else if(['overview','peers'].includes(page)&&!preparingPlan&&!$('dialog[open]')&&!$('#main :focus'))await render();
  }catch(e){
   $('#live-state').textContent=uiText("Нет ответа");
   $('#live-state').className='status-badge warn';
@@ -473,6 +473,8 @@ async function plan(action,params={},revision){
   $('#confirm-title').textContent=uiText("Проверка изменений");
   $('#confirm-description').textContent=panelMessage(preview.message);
   $('#confirm-changes').innerHTML=preview.changes.length?preview.changes.map(c=>`<div class="change-row"><strong>${E(labels[c.name]||uiText(c.name))}</strong><span class="before">${E(formatValue(c.before,c.name))}</span><span class="after">→ ${E(formatValue(c.after,c.name))}</span></div>`).join(''):`<div class="note">${uiText("Изменений не требуется.")}</div>`;
+  $('#confirm-error').textContent='';
+  $('#command-details').open=false;
   $('#confirm-commands').textContent=preview.commands.map(x=>Array.isArray(x)?x.join(' '):x).join('\n');
   $('#command-details').hidden=!preview.commands.length;
   $('#confirm-apply').textContent=preview.changes.length?uiText("Применить"):uiText("Подтвердить проверку");
@@ -514,7 +516,8 @@ async function pollJob(job){
    return;
   }
   $('#job-title').textContent=panelMessage(j.label);
-  $('#job-state').textContent={running:uiText("Выполняется"),done:uiText("Готово"),error:uiText("Ошибка"),interrupted:uiText("Прервано")}[j.state]||j.state;
+  const stateText={running:uiText("Выполняется"),done:uiText("Готово"),error:uiText("Ошибка"),interrupted:uiText("Прервано")}[j.state]||j.state;
+  if($('#job-state').textContent!==stateText)$('#job-state').textContent=stateText;
   $('#job-state').className='status-badge '+(j.state==='done'?'good':j.state==='error'?'bad':'warn');
   $('#job-output').textContent=(j.log||[]).map(x=>new Date(x.at*1000).toLocaleTimeString(panelLocale)+'  '+x.text).join('\n')||uiText("Подготовка…");
   $('#job-result').textContent=panelMessage(j.error||j.result?.message)||'';
@@ -536,7 +539,14 @@ async function pollJob(job){
   }
  }catch(e){
   if(native&&nativeJobId===job.id){nativeJobId=null;void checkNativeConnection();}
-  if(job===activeJob){toast(e.message,true);activeJob=null;}
+  if(job===activeJob){
+   if($('#job-dialog').open){
+    $('#job-state').textContent=uiText("Ошибка");
+    $('#job-state').className='status-badge bad';
+    $('#job-result').textContent=e.message;
+   }else toast(e.message,true);
+   activeJob=null;
+  }
  }
 }
 function fields(form,names){const r={};for(const n of names){const x=form.elements[n];r[n]=x.type==='checkbox'?x.checked:x.value}return r}
@@ -553,7 +563,7 @@ if($('#check-panel-update')){$('#check-panel-update').onclick=checkPanelUpdate;l
 if($('#check-update')){$('#check-update').onclick=checkUpdate;$('#purge-plan').onclick=async()=>{try{const p=await api('/api/uninstall-plan');$('#purge-output').hidden=false;$('#purge-output').textContent=JSON.stringify({...p,scope:uiText(p.scope),server_record:uiText(p.server_record),external_archives:uiText(p.external_archives)},null,2)}catch(e){toast(e.message,true)}}}}
 async function diagnose(kind,target=''){try{const j=await api('/api/diagnostics',{kind,target});await showJob(j.id)}catch(e){toast(e.message,true)}}
 async function loadLogs(){try{const d=await api('/api/logs?kind='+encodeURIComponent($('#log-kind')?.value||'panel'));if($('#logs-output'))$('#logs-output').textContent=d.map(x=>x.name+'\n'+x.text).join('\n\n')}catch(e){toast(e.message,true)}}
-async function loadBackups(){try{const list=await api('/api/backups');const root=$('#backup-list');if(!root)return;root.innerHTML=list.length?`<table class="table"><thead><tr><th>${uiText("Создана")}</th><th>${uiText("Копия настроек")}</th><th>${uiText("Действия")}</th></tr></thead><tbody>${list.map(b=>`<tr><td>${E(date(b.created_at))}</td><td>${E(b.settings.hostname||uiText("Настройки клиента"))}</td><td><div class="actions"><a href="/api/backups/${E(b.id)}" download>${uiText("Скачать")}</a><button class="text-link" data-restore="${E(b.id)}">${uiText("Восстановить")}</button><button class="text-link" data-delete="${E(b.id)}">${uiText("Удалить")}</button></div></td></tr>`).join('')}</tbody></table>`:`<div class="empty">${uiText("Сохранённых копий пока нет.")}</div>`;$$('[data-restore]',root).forEach(b=>b.onclick=()=>plan('restore',{backup:b.dataset.restore}));$$('[data-delete]',root).forEach(b=>b.onclick=async()=>{if(!window.confirm(uiText("Удалить выбранную копию настроек?")))return;try{await api('/api/backups/delete',{backup:b.dataset.delete});await loadBackups()}catch(e){toast(e.message,true)}})}catch(e){toast(e.message,true)}}
+async function loadBackups(){try{const list=await api('/api/backups');const root=$('#backup-list');if(!root)return;root.innerHTML=list.length?`<table class="table backup-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">${uiText("Создана")}</th><th role="columnheader" scope="col">${uiText("Копия настроек")}</th><th role="columnheader" scope="col">${uiText("Действия")}</th></tr></thead><tbody role="rowgroup">${list.map(b=>`<tr role="row"><td role="cell" class="backup-date">${E(date(b.created_at))}</td><td role="cell" class="backup-name">${E(b.settings.hostname||uiText("Настройки клиента"))}</td><td role="cell" class="backup-actions"><div class="actions"><a href="/api/backups/${E(b.id)}" download>${uiText("Скачать")}</a><button class="text-link" data-restore="${E(b.id)}">${uiText("Восстановить")}</button><button class="text-link" data-delete="${E(b.id)}">${uiText("Удалить")}</button></div></td></tr>`).join('')}</tbody></table>`:`<div class="empty">${uiText("Сохранённых копий пока нет.")}</div>`;$$('[data-restore]',root).forEach(b=>b.onclick=()=>plan('restore',{backup:b.dataset.restore}));$$('[data-delete]',root).forEach(b=>b.onclick=async()=>{if(!window.confirm(uiText("Удалить выбранную копию настроек?")))return;try{await api('/api/backups/delete',{backup:b.dataset.delete});await loadBackups()}catch(e){toast(e.message,true)}})}catch(e){toast(e.message,true)}}
 async function checkUpdate(){
  const button=$('#check-update'),note=$('#update-info');
  button.disabled=true;note.textContent=uiText("Проверяю официальный каталог…");
@@ -565,15 +575,53 @@ async function checkUpdate(){
  }catch(e){if(note.isConnected){note.textContent=e.message;toast(e.message,true);}}
  finally{button.disabled=false;}
 }
-function showLogin(){session.authenticated=false;$('#app').hidden=true;$('#login-screen').hidden=false}
+function showLogin(){mobileMenu(false);session.authenticated=false;$('#app').hidden=true;$('#login-screen').hidden=false}
 let booting=null;
 function boot(){if(booting)return booting;booting=loadSession().finally(()=>{booting=null});return booting}
-async function loadSession(){try{session=await api('/api/session');observeLatestUpdate(session.panel_update,session.version);if(session.authenticated){$('#login-screen').hidden=true;$('#app').hidden=false;data=await api('/api/dashboard');status();await render();const trial=new URLSearchParams(location.hash.slice(1)).get('port-confirm');if(trial)await showPortTrial(trial)}else{showLogin();const first=!session.configured,f=$('#login-form');$('#password-confirm-label').hidden=!first;f.elements.password_confirm.required=first;f.elements.password.minLength=first?6:0;f.elements.password.autocomplete=first?'new-password':'current-password';f.elements.username.autocomplete=first?'off':'username';if(first){f.reset();f.elements.username.value='';f.elements.password.value='';f.elements.password_confirm.value=''}$('#login-title').textContent=first?uiText("Создание учётной записи"):uiText("Вход в панель Tailscale");$('#login-description').textContent=first?uiText("Задайте отдельные логин и пароль для TailScaleKeen."):uiText("Войдите в панель управления Tailscale.");$('#login-form button[type=submit]').textContent=first?uiText("Создать учётную запись"):uiText("Войти");$('#login-hint').textContent=first?uiText("Задайте логин и дважды введите пароль — от 6 знаков, в том числе только цифры."):uiText("Забыли пароль? В SSH выполните: tailscalekeen reset-password")}}catch(e){showLogin();$('#login-error').textContent=e.message}}
-$('#login-form').onsubmit=async e=>{e.preventDefault();const b=$('#login-form button[type=submit]');b.disabled=true;$('#login-error').textContent='';try{const f=e.target;if(!session.configured&&f.elements.password.value!==f.elements.password_confirm.value)throw Error(uiText("Пароли не совпадают."));const r=await api(session.configured?'/api/login':'/api/setup',fields(f,session.configured?['username','password']:['username','password','password_confirm']));session={...session,...r,configured:true};f.reset();await boot()}catch(e){$('#login-error').textContent=e.message}finally{b.disabled=false}};
-$('#logout').onclick=async()=>{try{await api('/api/logout',{});$('#appearance').close();await boot()}catch(e){toast(e.message,true)}};
+async function loadSession(){try{session=await api('/api/session');observeLatestUpdate(session.panel_update,session.version);if(session.authenticated){$('#login-screen').hidden=true;$('#app').hidden=false;data=await api('/api/dashboard');status();await render();const trial=new URLSearchParams(location.hash.slice(1)).get('port-confirm');if(trial)await showPortTrial(trial)}else{showLogin();const first=!session.configured,f=$('#login-form');$('#password-confirm-label').hidden=!first;f.elements.password_confirm.required=first;f.elements.password.minLength=first?6:0;f.elements.password.autocomplete=first?'new-password':'current-password';f.elements.username.autocomplete=first?'off':'username';if(first){f.reset();f.elements.username.value='';f.elements.password.value='';f.elements.password_confirm.value=''}$('#login-title').textContent=first?uiText("Создание учётной записи"):uiText("Вход в TailScaleKeen");$('#login-description').textContent=first?uiText("Задайте отдельные логин и пароль для TailScaleKeen."):uiText("Введите логин и пароль от этой панели.");$('#login-form button[type=submit]').textContent=first?uiText("Создать учётную запись"):uiText("Войти");$('#login-hint').textContent=first?uiText("Задайте логин и дважды введите пароль — от 6 знаков, в том числе только цифры."):uiText("Забыли пароль? В SSH выполните: tailscalekeen reset-password")}}catch(e){showLogin();$('#login-error').textContent=e.message}}
+const loginForm=$('#login-form');
+function showPassword(show){
+ loginForm.elements.password.type=show?'text':'password';
+ const button=$('#show-password');
+ button.setAttribute('aria-pressed',String(show));
+ button.title=show?uiText("Скрыть пароль"):uiText("Показать пароль");
+}
+loginForm.oninput=()=>{
+ loginForm.elements.password_confirm.removeAttribute('aria-invalid');
+ loginForm.elements.password_confirm.removeAttribute('aria-describedby');
+ $('#login-error').textContent='';
+};
+loginForm.onsubmit=async event=>{
+ event.preventDefault();
+ const button=loginForm.querySelector('[type=submit]'), error=$('#login-error');
+ const {password,password_confirm:confirmation}=loginForm.elements;
+ error.textContent='';
+ if(!session.configured&&password.value!==confirmation.value){
+  error.textContent=uiText("Пароли не совпадают.");
+  confirmation.setAttribute('aria-invalid','true');
+  confirmation.setAttribute('aria-describedby','login-error');
+  confirmation.focus();
+  return;
+ }
+ button.disabled=true;
+ try{
+  const result=await api(session.configured?'/api/login':'/api/setup',fields(loginForm,session.configured?['username','password']:['username','password','password_confirm']));
+  session={...session,...result,configured:true};
+  loginForm.reset();
+  showPassword(false);
+  await boot();
+ }catch(e){error.textContent=e.message}
+ finally{button.disabled=false}
+};
+$('#logout').onclick=async()=>{
+ $('#appearance-error').textContent='';
+ try{await api('/api/logout',{});$('#appearance').close();await boot()}
+ catch(e){if($('#appearance').open)$('#appearance-error').textContent=e.message;else toast(e.message,true)}
+};
 $('#confirm-apply').onclick=async()=>{
  const button=$('#confirm-apply'), preview=pendingPlan;
  if(!preview||button.disabled)return;
+ $('#confirm-error').textContent='';
  button.disabled=true;
  try{
   if(preview.update){
@@ -587,7 +635,10 @@ $('#confirm-apply').onclick=async()=>{
   pendingPlan=null;
   $('#confirm').close();
   await showJob(job.id,preview.savedDraft,preview.action);
- }catch(e){toast(e.message,true)}finally{button.disabled=false;}
+ }catch(e){
+  if($('#confirm').open)$('#confirm-error').textContent=e.message;
+  else toast(e.message,true);
+ }finally{button.disabled=false;}
 };
 for(const type of ['cancel','submit'])$('#confirm').addEventListener(type,event=>{
  if($('#confirm-apply').disabled)event.preventDefault();
@@ -595,25 +646,92 @@ for(const type of ['cancel','submit'])$('#confirm').addEventListener(type,event=
 $('#confirm').addEventListener('close',()=>{const old=pendingPlan;pendingPlan=null;if(old)api('/api/actions/cancel',{plan_id:old.id}).catch(error=>toast(error.message,true))});
 $('#job-close').onclick=()=>$('#job-dialog').close();
 $('#job-dialog').addEventListener('close',()=>{if(!$('#job-dialog').open)activeJob=null;});
-$('#refresh').onclick=()=>refresh(true);
-function mobileMenu(open){$('.sidebar').classList.toggle('open',open);$('#menu').setAttribute('aria-expanded',String(open));$('#menu-scrim').hidden=!open}
-$('#menu').onclick=()=>mobileMenu(!$('.sidebar').classList.contains('open'));$('#menu-scrim').onclick=()=>mobileMenu(false);
-document.addEventListener('keydown',e=>{if(e.key==='Escape')mobileMenu(false)});
+$('#refresh').onclick=async event=>{
+ const button=event.currentTarget;
+ if(button.getAttribute('aria-busy')==='true')return;
+ button.setAttribute('aria-busy','true');
+ button.setAttribute('aria-disabled','true');
+ try{await refresh(true)}
+ finally{button.removeAttribute('aria-busy');button.removeAttribute('aria-disabled')}
+};
+$('.skip-link').onclick=event=>{
+ event.preventDefault();
+ $('#main').focus();
+};
+const narrowNav=matchMedia('(max-width:760px)');
+const sidebar=$('.sidebar'), menuButton=$('#menu');
+const currentNavLink=()=>$('#nav [aria-current="page"]')||$('#nav a');
+function mobileMenu(open){
+ const active=document.activeElement;
+ const wasOpen=sidebar.classList.contains('open');
+ open=open&&narrowNav.matches;
+ sidebar.classList.toggle('open',open);
+ sidebar.inert=narrowNav.matches&&!open;
+ menuButton.setAttribute('aria-expanded',String(open));
+ menuButton.setAttribute('aria-label',uiText(open?'Закрыть меню':'Открыть меню'));
+ menuButton.innerHTML=icon(open?'close':'menu');
+ $('#menu-scrim').hidden=!open;
+ document.body.classList.toggle('mobile-nav-open',open);
+ for(const region of $$('.skip-link, .topbar > :not(#menu), .workspace > :not(.topbar)')) region.inert=open;
+ if(open) currentNavLink().focus();
+ else if(narrowNav.matches&&(wasOpen||sidebar.contains(active))) menuButton.focus();
+ else if(!narrowNav.matches&&(active===menuButton||wasOpen&&document.documentElement.classList.contains('menu-collapsed'))){
+  const link=currentNavLink();
+  (link.getClientRects().length?link:link.parentElement.querySelector('.rail-group')).focus();
+ }
+}
+narrowNav.addEventListener('change',()=>mobileMenu(false));
+menuButton.onclick=()=>mobileMenu(!sidebar.classList.contains('open'));
+$('#menu-scrim').onclick=()=>mobileMenu(false);
+$('#nav').addEventListener('click',event=>{
+ const link=event.target.closest('a');
+ if(link&&link===currentNavLink()&&sidebar.classList.contains('open')){
+  mobileMenu(false);
+  $('#main').focus();
+ }
+});
+document.addEventListener('keydown',event=>{
+ if(!sidebar.classList.contains('open')||document.querySelector('dialog[open]'))return;
+ if(event.key==='Escape'){event.preventDefault();mobileMenu(false);return}
+ if(event.key!=='Tab')return;
+ const first=$('#nav a'),last=$$('#nav a').at(-1);
+ if((event.shiftKey&&document.activeElement===first)||(!event.shiftKey&&document.activeElement===last)){
+  event.preventDefault();menuButton.focus();
+ }else if(document.activeElement===menuButton){
+  event.preventDefault();(event.shiftKey?last:first).focus();
+ }
+});
+mobileMenu(false);
 const preferredTheme=matchMedia('(prefers-color-scheme: dark)');
 function applyTheme(mode){if(!['auto','light','dark'].includes(mode))mode='auto';document.documentElement.dataset.theme=mode==='auto'?(preferredTheme.matches?'dark':'light'):mode;$('#theme-mode').value=mode;localStorage.setItem('ts-panel-theme',mode)}
 applyTheme(localStorage.getItem('ts-panel-theme')||'auto');preferredTheme.addEventListener('change',()=>{if($('#theme-mode').value==='auto')applyTheme('auto')});
-$('#theme-mode').onchange=e=>applyTheme(e.target.value);$('#theme').onclick=()=>$('#appearance').showModal();$('#appearance-close').onclick=()=>$('#appearance').close();$('#settings-system-link').onclick=()=>$('#appearance').close();
+$('#theme-mode').onchange=e=>applyTheme(e.target.value);$('#theme').onclick=()=>{$('#appearance-error').textContent='';$('#appearance').showModal()};$('#appearance-close').onclick=()=>$('#appearance').close();$('#settings-system-link').onclick=()=>$('#appearance').close();
 $('#native-web-link').href=location.protocol+'//'+location.hostname+'/';
 function collapseMenu(collapsed){document.documentElement.classList.toggle('menu-collapsed',collapsed);$('#collapse-menu').setAttribute('aria-expanded',String(!collapsed));$('#collapse-menu').setAttribute('aria-label',collapsed?uiText("Показывать меню"):uiText("Скрывать меню"));localStorage.setItem('ts-panel-menu-collapsed',String(collapsed))}
 collapseMenu(localStorage.getItem('ts-panel-menu-collapsed')==='true');$('#collapse-menu').onclick=()=>collapseMenu(!document.documentElement.classList.contains('menu-collapsed'));
-$$('.nav-group-title').forEach(title=>{title.title=title.textContent.trim();title.tabIndex=0;title.setAttribute('role','button');const open=()=>{if(document.documentElement.classList.contains('menu-collapsed'))collapseMenu(false)};title.onclick=open;title.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}}});
+$$('.nav-group-title').forEach(title=>{
+ const button=document.createElement('button');
+ button.type='button';
+ button.className='rail-group';
+ button.title=title.textContent.trim();
+ button.setAttribute('aria-label',button.title);
+ button.setAttribute('aria-expanded','false');
+ button.onclick=()=>{
+  collapseMenu(false);
+  const group=title.parentElement;
+  (group.querySelector('a[aria-current="page"]')||group.querySelector('a')).focus();
+ };
+ title.append(button);
+});
 window.addEventListener('hashchange',()=>{
- mobileMenu(false);
  if(lanDraft?.changed()&&location.hash!=='#lan-access'&&!window.confirm(uiText("Покинуть раздел и сбросить несохранённые правила доступа?"))){
   history.replaceState(history.state,'','#lan-access');
   return;
  }
+ const fromNav=sidebar.classList.contains('open')||sidebar.contains(document.activeElement);
+ mobileMenu(false);
  render();
+ if(fromNav&&data) $('#main').focus();
 });
 window.addEventListener('beforeunload',event=>{
  if(!panelLanguageReload&&lanDraft?.changed()){event.preventDefault();event.returnValue=true;}
@@ -623,10 +741,26 @@ boot();
 
 function icon(name){const paths={copy:'<rect x="8" y="6" width="12" height="16" rx="1"/><path d="M16 3H4v15"/>',wifi:'<path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8 16a6 6 0 0 1 8 0"/><circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/>',monitor:'<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',globe:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 6.5h14M5 17.5h14"/>',devices:'<rect x="2" y="4" width="14" height="10" rx="1"/><path d="M7 14v5M4 19h10"/><rect x="18" y="8" width="4" height="12" rx="1"/>',shield:'<path d="M12 2 21 6v6c0 5-5 8-9 10-4-2-9-5-9-10V6Z"/>',settings:'<path d="m9 3-.7 2.3-2 .9-2.2-.5-2 3.5 1.6 1.8v2.2L2.1 15l2 3.5 2.2-.5 2 .9L9 21h4l.7-2.1 2-.9 2.2.5 2-3.5-1.6-1.8V11l1.6-1.8-2-3.5-2.2.5-2-.9L13 3Z"/><circle cx="11" cy="12" r="3"/>',external:'<path d="M14 3h7v7M21 3l-11 11M10 4H4v16h16v-6"/>',edit:'<path d="m15 4 5 5-11 11H4v-5ZM13 6l5 5"/>',pulse:'<path d="M2 15h5l3-10 4 15 3-9 2 4h3"/>',refresh:'<path d="M20 10a8 8 0 1 0 0 6M20 3v7h-7"/>',theme:'<circle cx="12" cy="12" r="9"/><path d="M12 3v18"/>',menu:'<path d="M3 6h18M3 12h18M3 18h18"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',arrow:'<path d="m12 5-7 7 7 7M5 12h15"/>',eye:'<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',route:'<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M5 7v9a3 3 0 0 0 3 3h9M19 17V8a3 3 0 0 0-3-3H7"/>'};return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths[name]||paths.globe}</svg>`}
 async function loadEgress(){try{const value=await api('/api/egress');const root=$('#egress-section');if(!root)return;root.innerHTML=`<h3>${uiText("Через что раздавать интернет")}</h3><p class="muted small">${uiText("Выход для устройств, которые выбрали этот роутер как Exit node.")}</p><form id="egress-form"><label>${uiText("Подключение или политика")}<select name="target" aria-label="${uiText("Выход для клиентов Exit node")}">${value.choices.map(x=>`<option value="${E(x.id)}" ${x.id===value.current.target?'selected':''} ${!x.available?'disabled':''}>${E(['system','xkeen'].includes(x.id)?uiText(x.label):x.label)}${x.available?'':` ${uiText("— нет подключения")}`}</option>`).join('')}</select></label><p class="egress-status">${uiText("Сейчас:")} ${E(['system','xkeen'].includes(value.current.target)?uiText(value.current.label):value.current.label)}.</p><div class="form-actions"><button type="submit" class="primary">${uiText("Проверить и применить")}</button></div></form><div class="note">${uiText("LAN и связь между устройствами Tailscale сохраняются. VPN выбирается через его политику Keenetic. При отказе выбранного выхода другой провайдер не используется. IPv6 без рабочего выхода блокируется.")}</div>`;decorateFields(root);$('#egress-form').onsubmit=e=>{e.preventDefault();plan('egress',{target:e.target.elements.target.value})}}catch(e){if($('#egress-section'))$('#egress-section').textContent=e.message}}
-function openDevice(id){const peer=[data.tailscale.self,...data.tailscale.peers].find(n=>String(n.ID)===id);const card=data.devices?.[id];if(!peer||!card)return;activeDevice={id,revision:card.revision};$('#device-title').textContent=peer.HostName||peer.DNSName||uiText("Устройство");$('#device-addresses').textContent=(peer.TailscaleIPs||[]).join(' · ');const f=$('#device-form');f.elements.notes.value=card.notes||'';f.elements.url.value=card.custom_url||'';f.elements.url.placeholder=card.url||'';$('#device-open').href=deviceURL({...peer,is_self:String(data.tailscale.self.ID)===id},card);$('#device-open').hidden=!$('#device-open').getAttribute('href');$('#device-dialog').showModal()}
-$('#device-form').onsubmit=async e=>{e.preventDefault();if(!activeDevice)return;const f=e.target,b=f.querySelector('[type=submit]');b.disabled=true;try{const card=await api('/api/devices',{...activeDevice,notes:f.elements.notes.value,url:f.elements.url.value.trim()});data.devices[activeDevice.id]=card;$('#device-dialog').close();await render();toast(uiText("Карточка устройства сохранена"))}catch(err){toast(err.message,true)}finally{b.disabled=false}};
+function openDevice(id){const peer=[data.tailscale.self,...data.tailscale.peers].find(n=>String(n.ID)===id);const card=data.devices?.[id];if(!peer||!card)return;activeDevice={id,revision:card.revision};$('#device-title').textContent=peer.HostName||peer.DNSName||uiText("Устройство");$('#device-addresses').textContent=(peer.TailscaleIPs||[]).join(' · ');const f=$('#device-form');f.elements.notes.value=card.notes||'';f.elements.url.value=card.custom_url||'';f.elements.url.placeholder=card.url||'';$('#device-open').href=deviceURL({...peer,is_self:String(data.tailscale.self.ID)===id},card);$('#device-open').hidden=!$('#device-open').getAttribute('href');$('#device-error').textContent='';$('#device-dialog').showModal()}
+$('#device-form').onsubmit=async e=>{
+ e.preventDefault();
+ if(!activeDevice)return;
+ const device=activeDevice,f=e.target,b=f.querySelector('[type=submit]'),dialog=$('#device-dialog');
+ b.disabled=true;
+ $('#device-error').textContent='';
+ try{
+  const card=await api('/api/devices',{...device,notes:f.elements.notes.value,url:f.elements.url.value.trim()});
+  data.devices[device.id]=card;
+  if(activeDevice===device&&dialog.open)dialog.close();
+  if(!dialog.open)await render();
+  toast(uiText("Карточка устройства сохранена"));
+ }catch(err){
+  if(activeDevice===device&&dialog.open)$('#device-error').textContent=err.message;
+  else toast(err.message,true);
+ }finally{b.disabled=false}
+};
 $('#device-close').onclick=()=>$('#device-dialog').close();
-$('#refresh').innerHTML=icon('refresh');$('#theme').innerHTML=icon('settings');$('#menu').innerHTML=icon('menu');$$('[data-nav-icon]').forEach(e=>e.innerHTML=icon(e.dataset.navIcon));
+$('#refresh').innerHTML=icon('refresh');$('#theme').innerHTML=icon('settings');$$('[data-nav-icon]').forEach(e=>e.innerHTML=icon(e.dataset.navIcon));
 
 function deviceURL(peer,card){return peer.is_self&&!card.custom_url?location.origin+'/':card.url||''}
 function decorateFields(root){
@@ -636,7 +770,8 @@ function decorateFields(root){
 decorateFields(document);
 $$('[data-ui-icon]').forEach(e=>e.innerHTML=icon(e.dataset.uiIcon));
 $$('.dialog-head .icon-button').forEach(e=>e.innerHTML=icon('close'));
-$('#show-password').innerHTML=icon('eye');$('#show-password').onclick=()=>{const input=$('#login-form [name=password]'),show=input.type==='password';input.type=show?'text':'password';$('#show-password').setAttribute('aria-pressed',String(show));$('#show-password').setAttribute('aria-label',show?uiText("Скрыть пароль"):uiText("Показать пароль"))};
+$('#show-password').innerHTML=icon('eye');
+$('#show-password').onclick=()=>showPassword(loginForm.elements.password.type==='password');
 
 function panelAccessView(){return `<div class="keyline"></div><div class="split"><section class="surface"><h2>${uiText("Учётная запись панели")}</h2><p class="muted small">${uiText("Отдельные логин и пароль TailScaleKeen. После сохранения другие сеансы будут завершены.")}</p><form id="account-form"><label>${uiText("Логин")}<input name="username" autocomplete="username" required maxlength="64" value="${E(session.user||'')}"></label><label>${uiText("Текущий пароль")}<input name="current_password" type="password" autocomplete="current-password" required maxlength="256"></label><label>${uiText("Новый пароль")}<input name="password" type="password" autocomplete="new-password" required minlength="6" maxlength="256"></label><label>${uiText("Повторите новый пароль")}<input name="password_confirm" type="password" autocomplete="new-password" required minlength="6" maxlength="256"></label><p id="account-error" class="error" role="alert"></p><button type="submit" class="primary">${uiText("Сохранить учётную запись")}</button></form><p class="muted small recovery-hint">${uiText("Если пароль забыт, в SSH:")} <code>tailscalekeen reset-password</code></p></section><section class="surface"><h2>${uiText("Доступ к панели")}</h2><form id="panel-port-form"><label>${uiText("Порт панели")}<input name="port" type="number" min="1024" max="65535" step="1" required value="${E(data.config.port)}"></label><p class="muted small">${uiText("Откройте новый адрес и подтвердите, что панель работает. До подтверждения прежний адрес остаётся доступным. Через две минуты неподтверждённое изменение отменяется.")}</p><p id="panel-port-error" class="error" role="alert"></p><button type="submit">${uiText("Изменить порт")}</button></form><p id="panel-port-status" class="muted small recovery-hint"></p></section></div>`}
 function bindPanelAccess(){

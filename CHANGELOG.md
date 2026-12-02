@@ -1,5 +1,11 @@
 # Изменения
 
+## 1.3.1
+
+**Русский.** В шапке осталось название TailScaleKeen. На телефоне адреса и действия клиентов помещаются на экране, а длинные имена устройств и подсетей переносятся. Улучшены навигация с клавиатуры, вход, диалоги и отображение панели при включённой в системе повышенной контрастности. Светлая и тёмная темы сохраняют оформление Keenetic / Netcraze.
+
+**English.** The header now shows TailScaleKeen. On narrow screens, device addresses and actions fit within the page, and long names wrap. This release improves keyboard navigation, sign-in, dialogs and support for increased system contrast. The light and dark themes retain the Keenetic / Netcraze styling.
+
 ## 1.3.0
 
 **Русский.** Веб-панель, CLI, обновлятор и управление маршрутами перенесены на Go. Новая установка работает без Python. При обновлении из 1.2.0 сохраняются учётная запись панели, привязка Tailscale, порт, заметки и правила доступа. Доступ из LAN, выход через XKeen и интеграция OpkgTun управляются из прежнего интерфейса на русском и английском.

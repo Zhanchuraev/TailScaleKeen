@@ -43,6 +43,39 @@ async function fixture(t, signedIn) {
     return page;
 }
 
+test('header wordmark and controls fit without clipping in both languages', async t => {
+    const page = await fixture(t, true);
+    for (const [width, language] of [[320, 'ru'], [390, 'en'], [1440, 'ru']]) {
+        await page.setViewportSize({width, height: 800});
+        await page.goto(origin + '/?lang=' + language);
+        await page.locator('#main h1').waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        const brand = page.getByRole('link', {name:'TailScaleKeen', exact:true});
+        assert.equal(await brand.textContent(), 'TailScaleKeen');
+        const fits = await brand.evaluate(link => {
+            const range = document.createRange();
+            range.selectNodeContents(link);
+            const word = range.getBoundingClientRect();
+            const buttons = document.querySelector('.top-actions').getBoundingClientRect();
+            return word.left >= 0 && word.right + 3 <= buttons.left && buttons.right <= innerWidth;
+        });
+        assert.ok(fits, 'Header width ' + width);
+    }
+});
+
+test('background refresh retains keyboard focus on a device action', async t => {
+    const page = await fixture(t, true);
+    await page.clock.install();
+    await page.goto(origin + '/#peers');
+    const action = page.locator('#main td button').first();
+    await action.focus();
+    const refreshed = page.waitForResponse(r => r.url().endsWith('/api/dashboard'));
+    await page.clock.fastForward(5100);
+    await refreshed;
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.ok(await action.evaluate(el => el === document.activeElement));
+});
+
 test('RU/EN at login persists after reload and translates server validation', async t => {
     const page = await fixture(t,false);
     await page.setViewportSize({width:360,height:720});
@@ -51,7 +84,7 @@ test('RU/EN at login persists after reload and translates server validation', as
     assert.equal(await page.locator('html').getAttribute('lang'),'ru');
     const english = page.locator('#login-screen [data-language=en]');
     await english.click();
-    await page.getByRole('heading',{name:'Sign in to the Tailscale panel'}).waitFor();
+    await page.getByRole('heading',{name:'Sign in to TailScaleKeen'}).waitFor();
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('lang'),'en');
     assert.equal(await english.getAttribute('aria-pressed'),'true');
@@ -63,6 +96,35 @@ test('RU/EN at login persists after reload and translates server validation', as
     await page.locator('#login-screen [data-language=ru]').click();
     assert.equal(await page.locator('html').getAttribute('lang'),'en');
     assert.equal(await page.locator('#login-form [name=password]').inputValue(),'bad-password');
+});
+
+test('account setup keeps language controls clear and identifies a mismatched password', async t => {
+    const page=await fixture(t,false);
+    await page.route('**/api/session', route=>route.fulfill({json:{configured:false, authenticated:false, version:'1.3.0', csrf:'fixture'}}));
+    await page.setViewportSize({width:900,height:390});
+    await page.goto(origin+'/?lang=en');
+    await page.locator('#password-confirm-label').waitFor();
+    const card=await page.locator('#login-form').boundingBox();
+    const language=await page.locator('#login-screen .language-switch').boundingBox();
+    assert.ok(card.y>=language.y+language.height,'language switch should clear the form on short screens');
+
+    await page.getByLabel('Username',{exact:true}).first().fill('router');
+    const password=page.locator('#login-password'), confirmation=page.locator('#login-form [name=password_confirm]');
+    await password.fill('fixture-one');
+    const visibility=page.locator('#show-password');
+    await visibility.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await password.getAttribute('type'),'text');
+    assert.equal(await visibility.getAttribute('aria-pressed'),'true');
+    await confirmation.fill('fixture-two');
+    await page.locator('#login-form [type=submit]').click();
+    assert.equal(await confirmation.evaluate(node=>document.activeElement===node),true);
+    assert.equal(await confirmation.getAttribute('aria-invalid'),'true');
+    assert.equal(await confirmation.getAttribute('aria-describedby'),'login-error');
+    assert.match(await page.locator('#login-error').innerText(),/passwords do not match/i);
+    await confirmation.fill('fixture-one');
+    assert.equal(await confirmation.getAttribute('aria-invalid'),null);
+    assert.equal(await page.locator('#login-error').innerText(),'');
 });
 
 test('English pages translate controls but preserve hostnames, notes and log output', async t => {
@@ -104,6 +166,11 @@ test('English operation previews, health checks and parameterized errors preserv
     await page.getByRole('button',{name:'Create Tailscale connection'}).click();
     await page.locator('#confirm[open]').waitFor();
     assert.match(await page.locator('#confirm-description').innerText(), /briefly disconnect.*internet priorities/);
+    const review=page.getByRole('dialog',{name:'Review changes'});
+    await review.waitFor();
+    await page.route('**/api/actions/apply', route=>route.fulfill({json:{error:'fixture rejection'},status:409}));
+    await review.locator('#confirm-apply').click();
+    await review.getByRole('alert').filter({hasText:'fixture rejection'}).waitFor();
     assert.equal(await page.locator('.change-row .before').innerText(),'Missing');
     assert.match(await page.locator('.change-row .after').innerText(), /OpkgTun0 \/ Готово/);
     assert.equal(await page.locator('#confirm-commands').textContent(),'interface OpkgTun0');
@@ -141,4 +208,86 @@ test('native update failures in Russian and connection errors in English', async
     await page.goto(origin+'/?lang=en#native');
     await page.getByRole('button',{name:'Create Tailscale connection'}).click();
     await page.getByText('Chain Пример already exists without an ownership record',{exact:true}).waitFor();
+});
+
+test('mobile menu contains keyboard focus and returns it to the destination or trigger', async t => {
+    const page = await fixture(t,true);
+    await page.setViewportSize({width:360,height:720});
+    await page.goto(origin+'/?lang=en#routes');
+    const toggle=page.locator('#menu');
+    const sidebar=page.locator('.sidebar');
+    const focused=()=>page.evaluate(()=>document.activeElement.id||document.activeElement.dataset.page);
+    await page.getByRole('heading',{name:'Subnets and DNS'}).waitFor();
+    assert.equal(await sidebar.evaluate(e=>e.inert),true);
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await focused(),'routes');
+    assert.equal(await toggle.getAttribute('aria-label'),'Close menu');
+    assert.equal(await page.locator('#main').evaluate(e=>e.inert),true);
+    await page.locator('#nav a').last().focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(),'menu');
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(),'overview');
+    await page.keyboard.press('Escape');
+    assert.equal(await focused(),'menu');
+    assert.equal(await sidebar.evaluate(e=>e.inert),true);
+    await toggle.click();
+    await page.locator('#nav [aria-current=page]').click();
+    assert.equal(await focused(),'main');
+    await toggle.click();
+    await page.locator('#nav a[data-page=diagnostics]').click();
+    await page.getByRole('heading',{name:'Diagnostics'}).waitFor();
+    assert.equal(await focused(),'main');
+    assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+    assert.equal(await page.locator('#main').evaluate(e=>e.inert),false);
+});
+
+test('collapsed desktop navigation exposes group controls and opens the relevant link', async t => {
+    const page=await fixture(t,true);
+    await page.setViewportSize({width:1280,height:840});
+    await page.goto(origin+'/?lang=en#lan-access');
+    await page.getByRole('heading',{name:'Device access'}).waitFor();
+    assert.equal(await page.locator('#nav button:visible').count(),0);
+    await page.locator('#collapse-menu').click();
+    const group=page.locator('.nav-group').filter({has:page.locator('[data-page="lan-access"]')});
+    const expand=group.getByRole('button');
+    assert.equal(await expand.isVisible(),true);
+    await expand.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await page.locator('#nav [data-page="lan-access"]').evaluate(link=>link===document.activeElement),true);
+    assert.equal(await page.locator('#nav button:visible').count(),0);
+    await page.locator('#collapse-menu').click();
+    await page.setViewportSize({width:375,height:720});
+    await page.locator('#menu').click();
+    await page.setViewportSize({width:1280,height:840});
+    await page.waitForFunction(()=>document.querySelector('#menu').getAttribute('aria-expanded')==='false');
+    await expand.waitFor();
+    assert.equal(await page.locator('#main').evaluate(e=>e.inert),false);
+    assert.equal(await expand.evaluate(button=>button===document.activeElement),true);
+});
+
+test('device addresses and actions fit their panel on phones and tablets', async t => {
+    const page = await fixture(t, true);
+    const name = 'x'.repeat(60), ip = 'fd7a:115c:a1e0:ab12:ecbe:8f58:a626:4c01';
+    await page.route('**/api/dashboard', route => route.fulfill({json: {
+        config: {}, system: {}, panel_version: '1.3.0', devices: {peer: {revision: 1}},
+        tailscale: {online: true, backend_state: 'Running', prefs: {}, self: {}, version: '1.0',
+            health: [], peers: [{ID: 'peer', HostName: name, Online: true, OS: 'Linux', TailscaleIPs: ['192.0.2.2', ip]}]},
+    }}));
+    await page.goto(origin+'/?lang=en#peers');
+    const address = page.locator('[data-copy-address="'+ip+'"]');
+    await address.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [320, 375, 768, 1024, 1440]) {
+        await page.setViewportSize({width, height: 800});
+        const list = page.locator('.device-table-region');
+        assert.equal(await list.evaluate(e => e.scrollWidth <= e.clientWidth+1), true, 'list width at '+width);
+        assert.equal(await page.getByRole('columnheader').count(), 6);
+        assert.equal(await address.isVisible(), true);
+    }
+    await page.setViewportSize({width: 320, height: 800});
+    await page.locator('[data-device="peer"]').focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('dialog').getByRole('heading', {name}).waitFor();
 });
