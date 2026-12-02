@@ -6,6 +6,12 @@ Manage Tailscale or your own Headscale network from a Keenetic or Netcraze route
 
 One ARM64 Go executable serves the panel and handles the CLI, accounts, routing, installation, updates and removal. Python is not required. Run `tailscalekeen licenses` to read third-party notices. The official `tailscaled` service runs separately. The release contains no personal control server, account or enrollment key. [Releases](https://github.com/Zhanchuraev/TailScaleKeen/releases) · [Changelog](CHANGELOG.md) · [Licenses](THIRD_PARTY.md)
 
+## Panel screenshots
+
+[![TailScaleKeen system monitor showing the router, connected devices and routes](docs/screenshots/en/overview.png)](docs/screenshots/README.md)
+
+See how to choose a Keenetic device, give it access to specific subnets, configure an exit node or review an update. The screenshots use a fictional network. [Browse in English](docs/screenshots/README.md) · [Смотреть на русском](docs/screenshots/README.ru.md)
+
 ## Install
 
 1. On the router, enable the firmware components for Entware and TUN/OpkgTun, install Entware **aarch64-k3.10** and confirm that `/opt` is mounted. In the **Entware root SSH shell**, `uname -m` should return `aarch64`. Allow about 300 MB of free storage for the first install or a client update. The installer uses the existing Entware feed, curl and CA certificates. GitHub and the official Tailscale package site must be reachable over HTTPS.
