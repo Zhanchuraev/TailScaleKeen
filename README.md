@@ -69,6 +69,8 @@ For recognized legacy KGTS installations the installer migrates policy reconcili
 
 ## Upgrade an existing panel
 
+After signing in, open **System monitor**. The panel checks the stable releases of Tailscale and TailScaleKeen in the background. When an update is available, the monitor shows the component, its installed and available versions, and an update button. Select the button, review the change and choose **Apply** to install it. Checking at sign-in does not start an installation. Updating the Tailscale client briefly interrupts the tunnel.
+
 Open **Client and panel → Update TailScaleKeen WebUI**, review the version and click **Apply**. The update checks the release, keeps the previous code, restarts the web panel and probes its HTTP API. The result appears in the update window. Sign back in after restart. The panel account, port and client registration are preserved. Allow at least 64 MB of free space for a panel-only update.
 
 When upgrading with the built-in updater from 1.2.0, keep the old installation and its Python in place until the update succeeds. The old updater starts the transition once. The new service, CLI and all subsequent updates run without Python. To migrate from SSH, run the installer above with `--panel-only` when Tailscale is already installed. The previous code is retained for rollback.

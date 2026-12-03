@@ -17,7 +17,7 @@ import (
 )
 
 func clientReleaseInfo(s *Service) (M, error) {
-	raw, err := getSmall(stableClient+"?mode=json", 1<<20)
+	raw, err := releaseMetadata(stableClient+"?mode=json", 1<<20)
 	if err != nil {
 		return nil, err
 	}
@@ -32,13 +32,33 @@ func clientReleaseInfo(s *Service) (M, error) {
 	if m.Tarballs["arm64"] != expected {
 		return nil, E("Unexpected Tailscale package name")
 	}
-	current, _ := firstVersion(s.ts.bin, "version")
-	daemon, _ := firstVersion("/opt/bin/tailscaled", "--version")
+	current := installedBinaryVersion(s.ts.bin, "version")
+	daemon := installedBinaryVersion(filepath.Join(filepath.Dir(s.ts.bin), "tailscaled"), "--version")
 	running := ""
-	if snap, e := s.ts.snapshot(false); e == nil {
-		running = strings.SplitN(gs(snap, "version"), "-", 2)[0]
+	if current != "" {
+		if r, e := s.ts.run(4*time.Second, true, "status", "--json", "--peers=false"); e == nil {
+			var status struct{ Version string }
+			if json.Unmarshal([]byte(r.Stdout), &status) == nil {
+				running = versionOf(status.Version)
+			}
+		}
 	}
-	return M{"current": current, "latest": m.TarballsVersion, "available": current != m.TarballsVersion || daemon != m.TarballsVersion || (running != "" && running != m.TarballsVersion), "daemon_file": daemon, "daemon_running": running, "archive": expected, "source": stableClient, "checked_at": time.Now().Unix()}, nil
+	return M{"current": current, "latest": m.TarballsVersion, "available": clientNeedsUpdate(m.TarballsVersion, current, daemon, running), "daemon_file": daemon, "daemon_running": running, "archive": expected, "source": stableClient, "checked_at": time.Now().Unix()}, nil
+}
+
+func installedBinaryVersion(exe, flag string) string {
+	r, err := run([]string{exe, flag}, 3*time.Second, true, "")
+	if err != nil {
+		return ""
+	}
+	return versionOf(strings.TrimSpace(firstLine(r.Stdout)))
+}
+
+func clientNeedsUpdate(latest, cli, daemon, running string) bool {
+	if newer(cli, latest) || newer(daemon, latest) || newer(running, latest) {
+		return false
+	}
+	return cli != latest || daemon != latest || (running != "" && running != latest)
 }
 func unpackClient(file, dir string) error {
 	f, e := os.Open(file)
@@ -120,8 +140,9 @@ func updateClient(s *Service, fresh bool) (result M, failure error) {
 	}
 	ver := gs(info, "latest")
 	if !fresh && !gb(info, "available") {
-		return M{"version": ver, "changed": false}, nil
+		return M{"version": gs(info, "current"), "changed": false}, nil
 	}
+	defer s.clientReleases.clear()
 	if err = freeSpace(s.state, 240); err != nil {
 		return nil, err
 	}

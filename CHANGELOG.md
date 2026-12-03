@@ -1,5 +1,11 @@
 # Изменения
 
+## 1.4.0
+
+**Русский.** После входа панель проверяет стабильные версии Tailscale и TailScaleKeen. В системном мониторе для каждого доступного обновления показаны установленная и новая версии. Кнопка открывает просмотр изменений перед установкой. Если источник обновлений недоступен, монитор и проверка второго компонента продолжают работать.
+
+**English.** After sign-in, the panel checks the stable releases of Tailscale and TailScaleKeen. The system monitor shows the installed and available versions for each update. Its button opens a review before installation. If one release source is unavailable, the monitor and the other component's check remain available.
+
 ## 1.3.1
 
 **Русский.** В шапке осталось название TailScaleKeen. На телефоне адреса и действия клиентов помещаются на экране, а длинные имена устройств и подсетей переносятся. Улучшены навигация с клавиатуры, вход, диалоги и отображение панели при включённой в системе повышенной контрастности. Светлая и тёмная темы сохраняют оформление Keenetic / Netcraze.

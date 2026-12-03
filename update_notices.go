@@ -1,0 +1,99 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type clientFileState [2]struct {
+	inode    uint64
+	size     int64
+	modified int64
+}
+
+func installedClientFiles(bin string) (state clientFileState) {
+	for i, path := range []string{bin, filepath.Join(filepath.Dir(bin), "tailscaled")} {
+		if info, err := os.Stat(path); err == nil {
+			state[i].size = info.Size()
+			state[i].modified = info.ModTime().UnixNano()
+			state[i].inode = info.Sys().(*syscall.Stat_t).Ino
+		}
+	}
+	return state
+}
+
+// Each provider has its own lock. Concurrent requests share a bounded check
+// and a failure never replaces a previously verified release.
+type releaseCache struct {
+	mu        sync.Mutex
+	files     clientFileState
+	info      M
+	lastOK    time.Time
+	attempted time.Time
+	err       error
+}
+
+func (c *releaseCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.info, c.attempted, c.err = nil, time.Time{}, nil
+}
+
+func (c *releaseCache) check(files clientFileState, fresh bool, fetch func() (M, error)) (M, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ttl := 15 * time.Minute
+	if c.err != nil {
+		ttl = time.Minute
+	}
+	if fresh {
+		ttl = 5 * time.Second
+	}
+	if c.files != files || time.Since(c.attempted) >= ttl {
+		if c.files != files {
+			c.files, c.info = files, nil
+		}
+		info, err := fetch()
+		c.attempted, c.err = time.Now(), err
+		if err == nil {
+			c.info, c.lastOK = info, c.attempted
+		}
+	}
+	if c.err != nil && time.Since(c.lastOK) > 24*time.Hour {
+		return nil, c.err
+	}
+	return c.info, c.err
+}
+
+func releaseNotice(info M, err error) M {
+	status := "ok"
+	if info == nil || gs(info, "current") == "" {
+		status = "error"
+	} else if err != nil {
+		status = "stale"
+	}
+	checkedAt := info["checked_at"]
+	if checkedAt == nil {
+		checkedAt = int64(0)
+	}
+	return M{"status": status, "current": gs(info, "current"), "latest": gs(info, "latest"),
+		"available": status == "ok" && gb(info, "available"), "checked_at": checkedAt}
+}
+
+func (s *Service) clientInfo(fresh bool) (M, error) {
+	return s.clientReleases.check(installedClientFiles(s.ts.bin), fresh, func() (M, error) {
+		return clientReleaseInfo(s)
+	})
+}
+
+func (s *Service) updateNotices(fresh bool) M {
+	client := make(chan M, 1)
+	go func() {
+		client <- releaseNotice(s.clientInfo(fresh))
+	}()
+	panel := releaseNotice(s.releaseInfo(fresh))
+	return M{"client": <-client, "panel": panel}
+}

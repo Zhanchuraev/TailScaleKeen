@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -39,7 +40,11 @@ var nativeHTTP = &http.Client{Timeout: 3 * time.Minute, CheckRedirect: func(req 
 }}
 
 func downloadTo(url string, w io.Writer, limit int64) error {
-	req, err := http.NewRequest("GET", url, nil)
+	return downloadWithin(context.Background(), url, w, limit)
+}
+
+func downloadWithin(ctx context.Context, url string, w io.Writer, limit int64) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
@@ -61,9 +66,11 @@ func downloadTo(url string, w io.Writer, limit int64) error {
 	}
 	return err
 }
-func getSmall(url string, limit int64) (string, error) {
+func releaseMetadata(url string, limit int64) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
 	var b strings.Builder
-	err := downloadTo(url, &b, limit)
+	err := downloadWithin(ctx, url, &b, limit)
 	return b.String(), err
 }
 func checksumValue(value, name string) (string, error) {
@@ -90,11 +97,11 @@ func digestFile(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), e
 }
 func downloadChecked(url, name, target string, max int64) error {
-	raw, err := getSmall(url+".sha256", 8192)
-	if err != nil {
+	var raw strings.Builder
+	if err := downloadTo(url+".sha256", &raw, 8192); err != nil {
 		return err
 	}
-	digest, err := checksumValue(raw, name)
+	digest, err := checksumValue(raw.String(), name)
 	if err != nil {
 		return err
 	}
@@ -147,7 +154,7 @@ func newer(a, b string) bool {
 	return false
 }
 func panelReleaseInfo() (M, error) {
-	raw, err := getSmall("https://api.github.com/repos/"+releaseRepo+"/releases/latest", 512<<10)
+	raw, err := releaseMetadata("https://api.github.com/repos/"+releaseRepo+"/releases/latest", 512<<10)
 	if err != nil {
 		return nil, err
 	}
@@ -417,7 +424,7 @@ func lifecycleOp(s *Service, op string, p M) (any, error) {
 	case "panel-updates":
 		return panelReleaseInfo()
 	case "updates":
-		return clientReleaseInfo(s)
+		return s.clientInfo(true)
 	case "uninstall-plan":
 		return purgePlan(s)
 	case "panel-update-apply":

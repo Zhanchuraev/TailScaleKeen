@@ -459,6 +459,8 @@ func (a *App) doGet(r *http.Request) reply {
 	switch {
 	case path == "/api/dashboard":
 		data, err = svc.dashboard()
+	case path == "/api/update-notices":
+		data = svc.updateNotices(query.Get("fresh") == "1")
 	case path == "/api/health":
 		data = svc.healthReport()
 	case path == "/api/support-report":

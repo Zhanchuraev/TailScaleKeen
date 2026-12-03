@@ -32,14 +32,13 @@ type Service struct {
 	plansMu sync.Mutex
 	plans   map[string]*Plan
 
-	auditMu       sync.Mutex
-	audit         string
-	updatesMu     sync.Mutex
-	panelUpdate   M
-	panelUpdateAt time.Time
-	healthMu      sync.Mutex
-	health        M
-	healthAt      time.Time
+	auditMu        sync.Mutex
+	audit          string
+	panelReleases  releaseCache
+	clientReleases releaseCache
+	healthMu       sync.Mutex
+	health         M
+	healthAt       time.Time
 }
 
 func NewService(state string) *Service {
@@ -438,22 +437,5 @@ func (s *Service) logs(kind string) ([]M, error) {
 	return found, nil
 }
 func (s *Service) releaseInfo(fresh bool) (M, error) {
-	s.updatesMu.Lock()
-	defer s.updatesMu.Unlock()
-	if !fresh && s.panelUpdate != nil && time.Since(s.panelUpdateAt) < 5*time.Minute {
-		return s.panelUpdate, nil
-	}
-	res, err := lifecycleOp(s, "panel-updates", M{"fresh": fresh})
-	if err != nil {
-		return nil, err
-	}
-	info, ok := res.(M)
-	if !ok {
-		return nil, E("Неверный ответ обновления панели", 502)
-	}
-	if err == nil {
-		s.panelUpdate = info
-		s.panelUpdateAt = time.Now()
-	}
-	return info, err
+	return s.panelReleases.check(clientFileState{}, fresh, panelReleaseInfo)
 }

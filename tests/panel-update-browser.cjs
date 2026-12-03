@@ -23,15 +23,16 @@ async function until(check, message) {
     }
 }
 
-async function fixture(t, { completedWithoutMarker = false, holdApply = false, section = 'system' } = {}) {
+async function fixture(t, { completedWithoutMarker = false, holdApply = false, section = 'system',
+                            notices, signedIn = true, language = 'ru' } = {}) {
     const page = await browser.newPage();
     t.after(() => page.context().close());
     page.setDefaultTimeout(10000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     t.after(() => assert.deepEqual(errors, []));
-    const state = { authenticated: !completedWithoutMarker, version: completedWithoutMarker ? latest : previous,
-                    result: {}, fault: '', apply: 0, polls: 0, loads: 0 };
+    const state = { authenticated: signedIn && !completedWithoutMarker, version: completedWithoutMarker ? latest : previous,
+                    result: {}, fault: '', apply: 0, polls: 0, loads: 0, checks: 0, plans: [] };
     let releaseApply;
     const applyGate = new Promise(resolve => { releaseApply = resolve; });
     const now = () => Math.floor(Date.now() / 1000);
@@ -61,6 +62,15 @@ async function fixture(t, { completedWithoutMarker = false, holdApply = false, s
             return json({ authenticated: state.authenticated, configured: true, version: state.version,
                           user: state.authenticated ? 'test' : '', csrf: 'fixture', panel_update: state.result });
         }
+        if (p === '/api/login' && notices) {
+            state.authenticated = true;
+            return json({ok: true});
+        }
+        if (p === '/api/update-notices') {
+            assert.ok(state.authenticated, 'Only check after sign-in');
+            state.checks++;
+            return json(notices || {});
+        }
         if (!state.authenticated) return json({ error: 'Требуется вход' }, 401);
         if (p === '/api/dashboard') return json({
             panel_version: state.version, config: { auth_source: 'local', port: 8092 },
@@ -71,8 +81,10 @@ async function fixture(t, { completedWithoutMarker = false, holdApply = false, s
         if (p === '/api/panel-update-status') return json(state.journal || state.result);
         if (p === '/api/panel-updates') return json({ current: previous, latest, available: true });
         if (p === '/api/actions/plan') {
-            assert.equal(route.request().postDataJSON().action, 'update_panel');
-            return json({ id: 'preview', action: 'update_panel', transaction, version: latest, commands: [],
+            const action = route.request().postDataJSON().action;
+            state.plans.push(action);
+            assert.ok(action === 'update_panel' || (notices && action === 'update_client'));
+            return json({ id: 'preview', action, transaction, version: latest, commands: [],
                           message: 'Проверка обновления', changes: [{ name: 'Версия', before: previous, after: latest }] });
         }
         if (p === '/api/actions/apply') {
@@ -87,9 +99,9 @@ async function fixture(t, { completedWithoutMarker = false, holdApply = false, s
         if (p === '/api/jobs/' + transaction) return json(state.job || { id: transaction, state: 'running', log: [] });
         return json({ error: 'Unknown fixture endpoint ' + p }, 404);
     });
-    await page.goto(origin + '/#' + section);
+    await page.goto(origin + '/?lang=' + language + '#' + section);
     const dialog = page.locator('#panel-update-dialog');
-    if (!completedWithoutMarker) {
+    if (!completedWithoutMarker && !notices) {
         await page.getByRole('button', { name: 'Обновить WebUI TailScaleKeen' }).click();
         await page.locator('#confirm-apply').click();
         await dialog.waitFor({ state: 'visible' });
@@ -102,6 +114,64 @@ async function fixture(t, { completedWithoutMarker = false, holdApply = false, s
     }
     return { page, state, dialog, report, nextPoll, releaseApply };
 }
+
+test('sign-in checks both components and each update button opens its own preview', async t => {
+    const notices = {
+        client: {status:'ok', current:'1.92.0', latest:'1.94.0', available:true},
+        panel: {status:'ok', current:previous, latest, available:true},
+    };
+    const {page, state} = await fixture(t, {section:'overview', language:'en', signedIn:false, notices});
+    const form = page.locator('#login-form');
+    await form.waitFor();
+    assert.equal(state.checks, 0);
+    await form.locator('[name=username]').fill('fixture');
+    await form.locator('[name=password]').fill('fixture-only');
+    await form.locator('[type=submit]').click();
+    for (const [component, versions] of Object.entries(notices)) {
+        const row = page.locator('[data-update-component="' + component + '"]');
+        await row.waitFor();
+        assert.ok((await row.innerText()).includes(versions.current));
+        assert.ok((await row.innerText()).includes(versions.latest));
+        const action = 'update_' + component;
+        await row.locator('[data-update-action="' + action + '"]').click();
+        await page.locator('#confirm').waitFor();
+        assert.equal(state.plans.at(-1), action);
+        assert.equal(state.apply, 0);
+        await page.locator('#confirm button[value=cancel]').last().click();
+        await page.locator('#confirm').waitFor({state:'hidden'});
+    }
+    assert.equal(state.checks, 1);
+    assert.deepEqual(state.plans, ['update_client', 'update_panel']);
+    assert.equal(state.apply, 0);
+});
+
+test('a failed source leaves the other update available on the overview', async t => {
+    const notices = {
+        client: {status:'error', current:'1.92.0', latest:'', available:false},
+        panel: {status:'ok', current:previous, latest, available:true},
+    };
+    const {page, state} = await fixture(t, {section:'overview', notices});
+    await page.locator('[data-update-action=update_panel]').waitFor();
+    assert.equal(await page.locator('[data-update-action=update_client]').count(), 0);
+    assert.equal(state.apply, 0);
+});
+
+test('retry clears a stale notice when both components are current', async t => {
+    const notices = {
+        client: {status:'stale', current:'1.92.0', latest:'1.94.0', available:false},
+        panel: {status:'ok', current:latest, latest, available:false},
+    };
+    const {page, state} = await fixture(t, {section:'overview', language:'en', notices});
+    const retry = page.locator('#update-notices [data-retry-updates]');
+    await retry.waitFor();
+    assert.equal(await page.locator('[data-update-action]').count(), 0);
+    notices.client = {status:'ok', current:'1.94.0', latest:'1.94.0', available:false};
+    await retry.click();
+    await retry.waitFor({state:'hidden'});
+    assert.equal((await page.locator('#update-notices').textContent()).trim(), '');
+    assert.equal(state.checks, 2);
+    assert.equal(state.apply, 0);
+});
 
 test('browser follows the same update across download, loss of session, restart and reload', async t => {
     const { page, state, dialog, report, nextPoll, releaseApply } = await fixture(t, { holdApply: true });
