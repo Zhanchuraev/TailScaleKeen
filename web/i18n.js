@@ -695,7 +695,7 @@ const enMessages = {
     "Один IP-адрес должен соответствовать одному устройству": "Each IP address must correspond to one device only",
     "Укажите LAN-интерфейс, например br0": "Specify a LAN interface such as br0",
     "Сначала подключите роутер к сети Tailscale": "Connect the router to Tailscale first",
-    "Отключите внешний Exit Node перед настройкой доступа к подсетям": "Disconnect the external exit node before configuring subnet access",
+    "Включите «Доступ к своей LAN» для выбранного Exit Node": "Enable local network access for the selected exit node",
     "Обновите страницу и проверьте выбранные сегменты": "Refresh the page and check the selected segments",
     "Обновите страницу и проверьте индивидуальные разрешения": "Refresh the page and review per-device permissions",
     "Имя цепочки доступа уже используется": "The access chain name is already in use",

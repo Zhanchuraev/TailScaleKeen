@@ -12,6 +12,8 @@ var lanBridgeRE = regexp.MustCompile("^br[0-9]{1,3}$")
 var lanMAC = regexp.MustCompile("^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")
 var lanZT = regexp.MustCompile("^zt[a-zA-Z0-9]+$")
 
+const lanExitAccessRequired = "Включите «Доступ к своей LAN» для выбранного Exit Node"
+
 func lanOff() M {
 	return M{"mode": "off", "bridge": "br0", "devices": []string{}, "subnets": []string{}}
 }
@@ -320,8 +322,8 @@ func (n *networkRuntime) lanWanted(params, snap, prior M) (M, error) {
 		return nil, E("Сначала подключите роутер к сети Tailscale")
 	}
 	prefs := gm(snap, "prefs")
-	if gs(prefs, "ExitNodeID") != "" {
-		return nil, E("Отключите внешний Exit Node перед настройкой доступа к подсетям")
+	if gs(prefs, "ExitNodeID") != "" && !gb(prefs, "ExitNodeAllowLANAccess") {
+		return nil, E(lanExitAccessRequired, 409)
 	}
 	addresses, e := n.addresses()
 	if e != nil {

@@ -109,3 +109,20 @@ func TestRouteSettingsValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestLANAccessAllowsExternalExitNode(t *testing.T) {
+	app := testPanel(t)
+	writeTestJSON(t, filepath.Join(app.state, "lan-access.json"), M{"mode": "selected"})
+	if err := app.svc.checkLANSettings(M{"exit_node": "100.64.0.42"}, M{}); err != nil {
+		t.Fatal("selecting an exit node with its default LAN access", err)
+	}
+	snap := M{"prefs": M{"ExitNodeID": "exit-1", "ExitNodeAllowLANAccess": true}}
+	for _, p := range []M{{"accept_routes": false}, {"allow_lan": false}, {"exit_node": "100.64.0.42", "allow_lan": false}} {
+		if err := app.svc.checkLANSettings(p, snap); err == nil {
+			t.Fatalf("allowed incompatible settings: %v", p)
+		}
+	}
+	if err := app.svc.checkLANSettings(M{"exit_node": "", "allow_lan": false}, snap); err != nil {
+		t.Fatal("clearing the exit node", err)
+	}
+}

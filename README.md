@@ -53,6 +53,8 @@ LAN access rules apply on the router to devices behind the selected interfaces. 
 
 **Use a remote exit node.** Open **Internet access → Internet through another device** and select an available peer. Enable local network access there if the router client should retain access to its nearby LAN while using that exit.
 
+With a LAN access policy enabled, keep local network access enabled for the selected exit node. Device and segment permissions control access to the configured IPv4 subnets. If a subnet route disappears, access to that subnet pauses until the route returns.
+
 **Offer this router as an exit node.** Open **Internet access**, enable **Share internet with Tailscale devices**, click **Review and apply**, approve it on the controller and select the router on a second device. The router can either use another exit node or advertise itself as one. The preview shows any related changes. For incoming exit traffic, select system routing, an available WAN, a Keenetic policy or an existing compatible XKeen configuration. With an explicit exit selected, the panel blocks that traffic if the exit becomes unavailable. LAN and private destinations are excluded from this selection.
 
 The supported Entware client layout uses `/opt/bin/tailscale`, `/opt/bin/tailscaled`, `S06tailscaled` and `opkgtun0` through `opkgtun15`. Existing supported policy integrations retain ownership of their routing. Fresh installations use dedicated hooks and chains. Conflicts with existing routing rules require review.

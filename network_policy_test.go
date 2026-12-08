@@ -41,7 +41,8 @@ func nativeLANFixture() M {
 }
 func TestNativeLANDestinationAndSegmentIsolation(t *testing.T) {
 	n := testNet(t)
-	wanted, e := n.lanWanted(nativeLANFixture(), M{"backend_state": "Running", "online": true, "prefs": M{}}, lanOff())
+	snap := M{"backend_state": "Running", "online": true, "prefs": M{"ExitNodeID": "exit-1", "ExitNodeAllowLANAccess": true}}
+	wanted, e := n.lanWanted(nativeLANFixture(), snap, lanOff())
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -52,7 +53,9 @@ func TestNativeLANDestinationAndSegmentIsolation(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if !slices.Equal(changes[0].add, []string{"from 198.51.100.1 lookup main"}) || !slices.Equal(changes[1].add, []string{"from 192.0.2.2 to 203.0.113.16/28 iif br0 lookup 52"}) {
+	if !slices.Equal(changes[0].add, []string{"from 198.51.100.1 lookup main"}) ||
+		!slices.Equal(changes[1].add, []string{"from 192.0.2.2 to 203.0.113.16/28 iif br0 lookup 52 suppress_prefixlength 0"}) ||
+		!slices.Equal(changes[2].add, []string{"from 192.0.2.2 to 203.0.113.16/28 iif br0 unreachable"}) {
 		t.Fatal(changes)
 	}
 	body, e := n.lanPayload(wanted, lanOff())
@@ -234,7 +237,11 @@ func TestNativeLANPacketNamespace(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = n.syncLAN(c, lanOff(), false); e != nil {
+	// Migrate the rule installed by older versions without touching adjacent rules.
+	if e = n.writeRule("add", "67", "from 192.0.2.2 to "+host+" iif br0 lookup 52"); e != nil {
+		t.Fatal(e)
+	}
+	if e = n.syncLAN(c, c, false); e != nil {
 		t.Fatal(e)
 	}
 	if e = writeJSON(n.path("lan-access.json"), c); e != nil {

@@ -14,6 +14,11 @@ type lanTable struct{ name, base, head, guard string }
 
 var lanTables = []lanTable{{"mangle", "PREROUTING", "TSKL_PRE", "TSKL_PRE_ACCESS"}, {"filter", "FORWARD", "TSKL_FWD", "TSKL_FWD_ACCESS"}, {"nat", "POSTROUTING", "TSKL_NAT", ""}}
 
+// Keep the Exit Node default route out of subnet lookups. The following
+// unreachable rule stops a missing subnet route from falling through to WAN
+// or to the general Tailscale rule. Priority 68 can be used for return traffic.
+const lanSubnetLookup = " lookup 52 suppress_prefixlength 0"
+
 type lanSource struct {
 	bridge, address, mac string
 	routes               []string
@@ -54,13 +59,17 @@ func lanDesiredRules(c M, priority string) map[string]bool {
 		}
 		return rules
 	}
+	action := lanSubnetLookup
+	if priority == "69" {
+		action = " unreachable"
+	}
 	for _, row := range lanSources(c) {
 		src := row.address
 		if gs(c, "mode") == "all" {
 			src = "all"
 		}
 		for _, dst := range row.routes {
-			rules["from "+src+" to "+dst+" iif "+row.bridge+" lookup 52"] = true
+			rules["from "+src+" to "+dst+" iif "+row.bridge+action] = true
 		}
 	}
 	return rules
@@ -77,7 +86,7 @@ func (n *networkRuntime) ruleChanges(c, prior M) ([]lanChange, error) {
 		return nil, e
 	}
 	var changes []lanChange
-	for _, prio := range []string{"66", "67"} {
+	for _, prio := range []string{"66", "67", "69"} {
 		desired, owned, live := lanDesiredRules(c, prio), lanDesiredRules(prior, prio), map[string]bool{}
 		for _, line := range strings.Split(text, "\n") {
 			f := strings.Fields(line)
@@ -95,7 +104,8 @@ func (n *networkRuntime) ruleChanges(c, prior M) ([]lanChange, error) {
 		ch := lanChange{priority: prio, live: netSorted(live)}
 		for _, r := range ch.live {
 			if !desired[r] {
-				if !owned[r] {
+				legacy := prio == "67" && strings.HasSuffix(r, " lookup 52") && owned[r+" suppress_prefixlength 0"]
+				if !owned[r] && !legacy {
 					return nil, E("Приоритет маршрутизации " + prio + " уже занят")
 				}
 				ch.del = append(ch.del, r)

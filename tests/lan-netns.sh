@@ -38,17 +38,26 @@ ip -n remote addr add 203.0.113.2/30 dev eth0
 ip -n remote link set eth0 up
 ip -n remote link set lo up
 ip -n remote addr add 198.51.100.37/32 dev lo
+ip -n remote addr add 198.51.100.38/32 dev lo
 ip -n remote route add default via 203.0.113.1
 for table in main 52; do
     ip route add 198.51.100.37/32 via 203.0.113.2 dev opkgtun0 onlink table "$table"
 done
 
-probe() { ip netns exec "$1" ping -n -c 1 -W 2 198.51.100.37; }
+probe() { ip netns exec "$1" ping -n -c 1 -W 2 "${2:-198.51.100.37}"; }
 probe home
 probe guest
 mkdir /run/tailscalekeen-test
 touch /run/tailscalekeen-test/.packet-namespace
 TSK_PACKET_NAMESPACE=1 "$TSK_PACKET_TEST" -test.run '^TestNativeLANPacketNamespace$'
+
+# Simulate Tailscale adding an external exit node to the same route table.
+ip route add default via 203.0.113.2 dev opkgtun0 onlink table 52
+ip route add throw 192.0.2.0/26 table 52
+ip route add throw 192.0.2.64/26 table 52
+ip rule add pref 5270 lookup 52
+probe home 198.51.100.38
+probe guest 198.51.100.38
 probe home
 if probe guest; then
     echo 'Unexpected access from excluded br1' >&2
@@ -56,4 +65,13 @@ if probe guest; then
 fi
 # A filter counter proves the negative result came from the intended rule.
 iptables -t filter -L TSKL_FWD -nvx | awk '$3 == "DROP" && $1 > 0 { matched=1 } END { exit !matched }'
+
+# The allowed LAN device cannot reach the managed destination through the
+# exit node or the old main-table route when the subnet announcement goes away.
+ip route del 198.51.100.37/32 table 52
+if probe home; then
+    echo 'Managed subnet fell back to the exit node or main table' >&2
+    exit 1
+fi
+probe home 198.51.100.38
 ROUTER

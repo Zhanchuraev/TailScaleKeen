@@ -34,9 +34,19 @@ func (s *Service) readOperation(op string, p M) (any, error) {
 	}
 }
 
-func (s *Service) checkLANSettings(p M) error {
-	if gs(s.lanCurrent(), "mode") != "off" && (p["accept_routes"] == false || truthy(p["exit_node"])) {
+func (s *Service) checkLANSettings(p, snap M) error {
+	if gs(s.lanCurrent(), "mode") == "off" {
+		return nil
+	}
+	if p["accept_routes"] == false {
 		return E("Сначала отключите политику доступа из LAN", 409)
+	}
+	exit, changed := p["exit_node"]
+	if !changed {
+		exit = gm(snap, "prefs")["ExitNodeID"]
+	}
+	if truthy(exit) && p["allow_lan"] == false && !truthy(p["advertise_exit"]) {
+		return E(lanExitAccessRequired, 409)
 	}
 	return nil
 }
@@ -101,7 +111,7 @@ func (s *Service) plan(fields M) (M, error) {
 				settings = gm(b, "settings")
 				record["backup_revision"] = policyRevision(settings)
 			}
-			if err := s.checkLANSettings(settings); err != nil {
+			if err := s.checkLANSettings(settings, snap); err != nil {
 				return nil, err
 			}
 			args, changes, err := setArgs(settings, snap)
@@ -319,11 +329,11 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 					return nil, E("Резервная копия изменилась", 409)
 				}
 			}
-			if err = s.checkLANSettings(p); err != nil {
-				return nil, err
-			}
 			snap, err = s.ts.snapshot(true)
 			if err != nil {
+				return nil, err
+			}
+			if err = s.checkLANSettings(p, snap); err != nil {
 				return nil, err
 			}
 			args, delta, err := setArgs(p, snap)
@@ -332,6 +342,11 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 			}
 			changes = delta
 			if len(args) > 0 {
+				if truthy(p["exit_node"]) && gs(s.lanCurrent(), "mode") != "off" {
+					if _, err = networkOp(s, "lan-recover", M{}); err != nil {
+						return nil, err
+					}
+				}
 				if _, err = s.ts.run(40*time.Second, true, append([]string{"set"}, args...)...); err != nil {
 					return nil, err
 				}
