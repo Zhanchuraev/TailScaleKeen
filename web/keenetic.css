@@ -331,13 +331,7 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 .language-switch button { min-width: 32px; height: 28px; padding: 0 5px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .language-switch button[aria-pressed="true"] { background: var(--blue); color: #fff; }
 .language-switch button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-.login-column {
-  display: grid;
-  grid-template: minmax(70px, 1fr) auto minmax(24px, 1fr) / minmax(0, 1fr);
-  justify-items: center;
-  padding: 0 24px;
-}
-.login-column > .language-switch { align-self: start; justify-self: end; margin-top: 16px; }
+.login-box #login-language { margin-bottom: 16px; }
 @media (max-width: 600px) {
   .top-actions { gap: 3px; }
   .top-actions .status-badge { display: none; }

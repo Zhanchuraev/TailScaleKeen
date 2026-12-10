@@ -39,6 +39,72 @@ func nativeLANFixture() M {
 	return M{"mode": "selected", "bridges": []string{"br0", "br1"}, "devices": []string{testHostA, testHostB},
 		"subnets": []string{"203.0.113.16/28", "203.0.113.40/32"}, "grants": M{testHostA: []string{"203.0.113.16/28"}, testHostB: []string{}}}
 }
+
+func TestNativeLANRevokesAccessWithMissingSubnet(t *testing.T) {
+	n := testNet(t)
+	fakeReadClient(t, n.Service)
+	writeTestJSON(t, filepath.Join(filepath.Dir(n.ts.bin), "prefs"), M{"RouteAll": true})
+	subnet := "203.0.113.16/28"
+	settings := nativeLANFixture()
+	settings["grants"] = M{testHostA: []string{subnet}, testHostB: []string{subnet}}
+	snap, err := n.ts.snapshot(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := n.lanWanted(settings, snap, lanOff())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestJSON(t, n.path("lan-access.json"), before)
+
+	read := n.exec
+	n.exec = func(args []string, timeout time.Duration, check bool, input string) (*RunResult, error) {
+		command := strings.Join(args, " ")
+		switch {
+		case command == "ip -4 route show table 52":
+			t.Fatal("revoking a permission should not query unavailable routes")
+		case args[0] == "iptables-restore", strings.HasPrefix(command, "ip -4 rule add "):
+			return &RunResult{}, nil
+		}
+		return read(args, timeout, check, input)
+	}
+	settings["devices"] = []string{testHostA}
+	settings["grants"] = M{testHostA: []string{subnet}}
+	if _, err := n.changeLAN(settings); err != nil {
+		t.Fatal(err)
+	}
+	saved := lanGrants(n.lanCurrent())
+	if len(saved) != 1 || !slices.Equal(strList(saved[testHostA]), []string{subnet}) {
+		t.Fatalf("unexpected saved grants: %v", saved)
+	}
+}
+
+func TestNativeLANVerifiesExpandedPermissions(t *testing.T) {
+	n := testNet(t)
+	snap := M{"backend_state": "Running", "online": true, "prefs": M{}}
+	settings := nativeLANFixture()
+	before, err := n.lanWanted(settings, snap, lanOff())
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := "203.0.113.40/32"
+	settings["grants"] = M{testHostA: []string{"203.0.113.16/28"}, testHostB: []string{route}}
+	after, err := n.lanWanted(settings, snap, before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lanNewRoutes(after, before); !slices.Equal(got, []string{route}) {
+		t.Fatalf("route check should cover only the new grant: %v", got)
+	}
+	all, err := n.lanWanted(M{"mode": "all", "bridges": []string{"br0", "br1"}, "devices": []string{}, "subnets": settings["subnets"]}, snap, before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lanNewRoutes(after, all); len(got) != 0 {
+		t.Fatalf("narrowing segment access should not need route checks: %v", got)
+	}
+}
+
 func TestNativeLANDestinationAndSegmentIsolation(t *testing.T) {
 	n := testNet(t)
 	snap := M{"backend_state": "Running", "online": true, "prefs": M{"ExitNodeID": "exit-1", "ExitNodeAllowLANAccess": true}}

@@ -48,6 +48,35 @@ func lanSources(c M) []lanSource {
 	}
 	return out
 }
+
+// Verify new access against the live routes. Existing permissions can be
+// retained or revoked while a subnet router is temporarily unavailable.
+func lanNewRoutes(wanted, prior M) []string {
+	previous := lanSources(prior)
+	required := map[string]bool{}
+	for _, source := range lanSources(wanted) {
+		address, _ := netPrefix(source.address)
+		covered := map[string]bool{}
+		for _, old := range previous {
+			if old.bridge != source.bridge || (old.mac != "" && old.mac != source.mac) {
+				continue
+			}
+			oldAddress, err := netPrefix(old.address)
+			if err == nil && oldAddress.Bits() <= address.Bits() && oldAddress.Contains(address.Addr()) {
+				for _, route := range old.routes {
+					covered[route] = true
+				}
+			}
+		}
+		for _, route := range source.routes {
+			if !covered[route] {
+				required[route] = true
+			}
+		}
+	}
+	return netSorted(required)
+}
+
 func lanDesiredRules(c M, priority string) map[string]bool {
 	rules := map[string]bool{}
 	if gs(c, "mode") == "off" {
@@ -338,6 +367,9 @@ func (n *networkRuntime) pendingLAN() error {
 	return netUnlink(path)
 }
 func (n *networkRuntime) checkLANRoutes(nets []string) error {
+	if len(nets) == 0 {
+		return nil
+	}
 	var missing []string
 	for i := 0; i < 12; i++ {
 		dump, e := n.output(false, "ip", "-4", "route", "show", "table", "52")
@@ -425,7 +457,7 @@ func (n *networkRuntime) changeLAN(p M) (M, error) {
 			}
 		}
 		if on {
-			if e := n.checkLANRoutes(strList(c["subnets"])); e != nil {
+			if e := n.checkLANRoutes(lanNewRoutes(c, old)); e != nil {
 				return e
 			}
 			if e := n.hook(lanHook, lanHookScript, true); e != nil {

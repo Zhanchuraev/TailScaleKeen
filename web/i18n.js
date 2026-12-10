@@ -960,27 +960,35 @@ if (panelLanguage === 'en') {
     }
 }
 const editedForms = new WeakSet();
+const loginLanguage = document.getElementById('login-language');
 document.addEventListener('input', event => {
     const field = event.target;
-    if (field.form && field.type !== 'search') editedForms.add(field.form);
+    if (field !== loginLanguage && field.form && field.type !== 'search') editedForms.add(field.form);
+});
+function switchLanguage(lang) {
+    if (lang === panelLanguage || !Object.hasOwn(panelLanguages, lang)) return false;
+    const dirty = [...document.forms].some(f => f.getClientRects().length && editedForms.has(f)) ||
+        (typeof lanDraft !== 'undefined' && lanDraft?.changed());
+    if (dirty && !window.confirm(uiText('Сменить язык и сбросить несохранённые изменения на экране?'))) return false;
+    const url = new URL(location.href);
+    try {
+        localStorage.setItem(languageKey, lang);
+        url.searchParams.delete('lang');
+    } catch { url.searchParams.set('lang', lang); }
+    panelLanguageReload = true;
+    if (url.href === location.href) location.reload();
+    else location.replace(url.href);
+    return true;
+}
+for (const option of loginLanguage.options) option.defaultSelected = option.value === panelLanguage;
+loginLanguage.value = panelLanguage;
+loginLanguage.addEventListener('change', () => {
+    if (!switchLanguage(loginLanguage.value)) loginLanguage.value = panelLanguage;
 });
 for (const button of document.querySelectorAll('[data-language]')) {
     const lang = button.dataset.language;
     button.setAttribute('aria-pressed', String(lang === panelLanguage));
-    button.addEventListener('click', () => {
-        if (lang === panelLanguage) return;
-        const dirty = [...document.forms].some(f => f.getClientRects().length && editedForms.has(f)) ||
-            (typeof lanDraft !== 'undefined' && lanDraft?.changed());
-        if (dirty && !window.confirm(uiText('Сменить язык и сбросить несохранённые изменения на экране?'))) return;
-        const url = new URL(location.href);
-        try {
-            localStorage.setItem(languageKey, lang);
-            url.searchParams.delete('lang');
-        } catch { url.searchParams.set('lang', lang); }
-        panelLanguageReload = true;
-        if (url.href === location.href) location.reload();
-        else location.replace(url.href);
-    });
+    button.addEventListener('click', () => switchLanguage(lang));
 }
 
 // Use complete, anchored templates for the few backend messages that contain

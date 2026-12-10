@@ -2,7 +2,28 @@
 <html lang="ru" data-theme="dark">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>TailScaleKeen — Keenetic / Netcraze</title><link rel="icon" href="/static/favicon.svg"><link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/keenetic.css"><script defer src="/static/i18n.js"></script><script defer src="/static/app.js"></script></head>
 <body>
-<div id="login-screen" class="login-screen" hidden><div class="login-column"><div class="language-switch" role="group" aria-label="Язык"><button type="button" data-language="ru" lang="ru" aria-label="RU — Русский" title="Русский">RU</button><button type="button" data-language="en" lang="en" aria-label="EN — English" title="English">EN</button></div><form id="login-form" class="login-box"><h1 id="login-title">Вход в TailScaleKeen</h1><p id="login-description">Введите логин и пароль от этой панели.</p><label>Имя пользователя<input name="username" autocomplete="username" required maxlength="64"></label><div class="password-field"><label>Пароль<input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="256"></label><button type="button" id="show-password" class="icon-button" aria-controls="login-password" aria-label="Показать пароль" aria-pressed="false"></button></div><label id="password-confirm-label" hidden>Повторите пароль<input name="password_confirm" type="password" autocomplete="new-password" maxlength="256"></label><p id="login-error" role="alert" class="error"></p><button type="submit" class="primary">Войти</button><p class="muted small" id="login-hint">Ваши настройки сети сохраняются на роутере.</p></form></div><div class="login-brand" aria-hidden="true"><div class="tailmark"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><strong>TailScaleKeen</strong><span>KEENETIC / NETCRAZE</span><small>Локальное управление вашей сетью</small></div></div>
+<div id="login-screen" class="login-screen" hidden>
+  <div class="login-column">
+    <form id="login-form" class="login-box">
+      <h1 id="login-title">Вход в TailScaleKeen</h1>
+      <p id="login-description">Введите логин и пароль от этой панели.</p>
+      <label>Имя пользователя<input name="username" autocomplete="username" required maxlength="64"></label>
+      <div class="password-field">
+        <label>Пароль<input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+        <button type="button" id="show-password" class="icon-button" aria-controls="login-password" aria-label="Показать пароль" aria-pressed="false"></button>
+      </div>
+      <label id="password-confirm-label" hidden>Повторите пароль<input name="password_confirm" type="password" autocomplete="new-password" maxlength="256"></label>
+      <p id="login-error" role="alert" class="error"></p>
+      <button type="submit" class="primary">Войти</button>
+      <select id="login-language" aria-label="Язык">
+        <option value="ru" lang="ru">Русский</option>
+        <option value="en" lang="en">English</option>
+      </select>
+      <p class="muted small" id="login-hint">Ваши настройки сети сохраняются на роутере.</p>
+    </form>
+  </div>
+  <div class="login-brand" aria-hidden="true"><div class="tailmark"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><strong>TailScaleKeen</strong><span>KEENETIC / NETCRAZE</span><small>Локальное управление вашей сетью</small></div>
+</div>
 <div id="app" class="shell" hidden>
 <a class="skip-link" href="#main">К содержимому</a>
 <aside class="sidebar"><nav aria-label="Основные разделы" id="nav">
