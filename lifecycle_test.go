@@ -3,9 +3,13 @@ package main
 import (
 	"archive/tar"
 	"compress/gzip"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -71,6 +75,118 @@ func TestActivationRollbackRestoresLegacyPanel(t *testing.T) {
 	j := readJSON(filepath.Join(state, "panel-update", "transaction.json"))
 	if gs(j, "state") != "rolled_back" || j["token"] != nil {
 		t.Fatalf("bad receipt %v", j)
+	}
+}
+
+func TestActivationKeepsBothInstallationsWhenRollbackStopFails(t *testing.T) {
+	root := t.TempDir()
+	at := func(path string) string { return filepath.Join(root, strings.TrimPrefix(path, "/")) }
+	app := at(appPath)
+	previous := filepath.Join(filepath.Dir(app), ".tailscale-panel-previous")
+	candidate := filepath.Join(root, "candidate")
+	newBinary := "#!/bin/sh\necho " + Version + "\n"
+	for path, data := range map[string]string{
+		at(panelInit):                               "old service\n",
+		filepath.Join(app, serverFile):              "old server\n",
+		filepath.Join(app, "VERSION"):               "1.2.0\n",
+		filepath.Join(at(liveState), "config.json"): "{\"port\":8155}\n",
+		candidate: newBinary,
+	} {
+		if err := putFile(path, []byte(data), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stopErr := errors.New("shutdown still in progress")
+	var calls []string
+	err := activatePanelAt(root, candidate, M{"port": 8155}, nil,
+		func(_ string, action string, _ time.Duration) error {
+			calls = append(calls, action)
+			if action == "stop" && len(calls) == 3 {
+				return stopErr
+			}
+			return nil
+		},
+		func(M, string, bool) bool { return false },
+		func(*Service, M) (any, error) { t.Fatal("integration after bad health"); return nil, nil })
+	if !errors.Is(err, stopErr) || !reflect.DeepEqual(calls, []string{"stop", "start", "stop"}) {
+		t.Fatalf("rollback continued after a stop failure: calls=%v err=%v", calls, err)
+	}
+	for path, expected := range map[string]string{
+		filepath.Join(app, serverFile):      newBinary,
+		filepath.Join(previous, serverFile): "old server\n",
+		at(panelInit):                       string(panelServiceScript),
+	} {
+		current, err := os.ReadFile(path)
+		if err != nil || string(current) != expected {
+			t.Fatalf("file changed while panel could still be active: %s (%v)", path, err)
+		}
+	}
+}
+
+func TestPanelServiceKeepsPIDAfterExecutableIsReplaced(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux /proc")
+	}
+	const fixtureEnv = "TAILSCALEKEEN_TEST_PANEL_PROCESS"
+	if os.Getenv(fixtureEnv) == "1" {
+		time.Sleep(40 * time.Second)
+		return
+	}
+	root := t.TempDir()
+	at := func(path string) string { return filepath.Join(root, strings.TrimPrefix(path, "/")) }
+	server := filepath.Join(at(appPath), serverFile)
+	if err := os.MkdirAll(filepath.Dir(server), 0755); err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = copyAtomic(fixture, server, 0755); err != nil {
+		t.Fatal(err)
+	}
+	process := exec.Command(server, "-test.run=^TestPanelServiceKeepsPIDAfterExecutableIsReplaced$")
+	process.Env = append(os.Environ(), fixtureEnv+"=1")
+	if err = process.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = process.Process.Kill()
+		_ = process.Wait()
+	})
+	init, pidFile := at(panelInit), at("/opt/var/run/tailscale-panel.pid")
+	pid := strconv.Itoa(process.Process.Pid) + "\n"
+	paths := strings.NewReplacer(
+		"/opt/share/", filepath.ToSlash(at("/opt/share"))+"/",
+		"/opt/var/", filepath.ToSlash(at("/opt/var"))+"/",
+		"/opt/etc/", filepath.ToSlash(at("/opt/etc"))+"/",
+	)
+	script := paths.Replace(string(panelServiceScript))
+	if err = putFile(init, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err = putFile(pidFile, []byte(pid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("sh", init, "status").CombinedOutput(); err != nil {
+		t.Fatalf("initial status: %v %s", err, output)
+	}
+	if err = copyAtomic(fixture, server, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"stop", "start", "restart"} {
+		output, err := exec.Command("sh", init, action).CombinedOutput()
+		if err == nil || !strings.Contains(string(output), "different executable inode") {
+			t.Fatalf("%s accepted a second executable: %v %s", action, err, output)
+		}
+		current, err := os.ReadFile(pidFile)
+		if err != nil || string(current) != pid {
+			t.Fatalf("%s lost the panel PID: %q %v", action, current, err)
+		}
+	}
+	running, err := os.ReadFile(filepath.Join("/proc", strings.TrimSpace(pid), "cmdline"))
+	if err != nil || !strings.HasPrefix(string(running), server+"\x00") {
+		t.Fatalf("original panel process was lost: %v", err)
 	}
 }
 

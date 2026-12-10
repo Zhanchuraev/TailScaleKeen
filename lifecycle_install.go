@@ -147,12 +147,15 @@ func activatePanelAt(root, binary string, cfg M, rec M,
 	}
 	wasConfigured := gs(readJSON(filepath.Join(state, "auth.json")), "password_hash") != ""
 	defer func() {
-		if failure == nil {
+		if failure == nil || (!stopped && !swapped) {
 			return
 		}
 		var errs []error
 		if swapped {
-			_ = control(init, "stop", 250*time.Second)
+			if e := control(init, "stop", 250*time.Second); e != nil {
+				failure = errors.Join(failure, fmt.Errorf("stop new panel for rollback: %w", e))
+				return
+			}
 			if e := os.RemoveAll(appDir); e != nil {
 				errs = append(errs, e)
 			}

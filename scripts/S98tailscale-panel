@@ -5,15 +5,26 @@ APP=/opt/share/tailscale-panel
 SERVER="$APP/tailscalekeen-server"
 PID=/opt/var/run/tailscale-panel.pid
 LOG=/opt/var/log/tailscale-panel.log
-alive() {
+read_panel_pid() {
     [ -f "$PID" ] && [ ! -L "$PID" ] || return 1
     read -r panel_pid < "$PID"
     case "$panel_pid" in ''|*[!0-9]*) return 1;; esac
+}
+alive() {
+    read_panel_pid || return 1
     [ "$SERVER" -ef "/proc/$panel_pid/exe" ] || return 1
     kill -0 "$panel_pid" 2>/dev/null
 }
+guard_running_panel() {
+    read_panel_pid || return 0
+    # The executable inode check in alive gates signals.
+    [ "$(tr '\000' '\n' 2>/dev/null < "/proc/$panel_pid/cmdline" | sed -n '1p')" = "$SERVER" ] || return 0
+    echo "TailScaleKeen is still running with a different executable inode. The service PID was preserved." >&2
+    return 1
+}
 start() {
     alive && return 0
+    guard_running_panel || return 1
     mkdir -p /opt/var/run /opt/var/log
     umask 077
     [ -L "$PID" ] && return 1
@@ -28,11 +39,19 @@ start() {
     panel_pid=$!
     printf '%s\n' "$panel_pid" > "$PID"
     sleep 1
-    alive || { rm -f "$PID"; return 1; }
+    if ! alive; then
+        guard_running_panel || return 1
+        rm -f "$PID"
+        return 1
+    fi
     echo "TailScaleKeen started"
 }
 stop() {
-    if ! alive; then rm -f "$PID"; return 0; fi
+    if ! alive; then
+        guard_running_panel || return 1
+        rm -f "$PID"
+        return 0
+    fi
     kill -TERM "$panel_pid" || return 1
     count=0
     while kill -0 "$panel_pid" 2>/dev/null; do
@@ -46,6 +65,8 @@ case "${1:-status}" in
     start) start;;
     stop) stop;;
     restart) stop && start;;
-    status) if alive; then echo "running $panel_pid"; else echo stopped; exit 1; fi;;
+    status)
+        if alive; then echo "running $panel_pid"; else guard_running_panel && echo stopped; exit 1; fi
+        ;;
     *) echo "Usage: $0 {start|stop|restart|status}"; exit 1;;
 esac

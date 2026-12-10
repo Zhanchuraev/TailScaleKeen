@@ -1,5 +1,11 @@
 # Изменения
 
+## 1.4.4
+
+**Русский.** Перед откатом обновлятор проверяет, что новая служба остановилась. При сбое остановки сохраняются обе версии панели. Если исполняемый файл заменили при работающей службе, сценарий управления сохраняет PID процесса и сообщает причину ошибки.
+
+**English.** The updater verifies that the new service has stopped before rolling back. If it cannot stop the service, it keeps both installations. The service script preserves the running process ID and reports an error if its executable was replaced while it was running.
+
 ## 1.4.3
 
 **Русский.** Язык выбирается на странице входа. Ссылка на проект GitHub доступна внизу панели. В уведомлениях об обновлениях появились ссылки на список изменений.
