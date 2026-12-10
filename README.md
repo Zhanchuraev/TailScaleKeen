@@ -34,6 +34,19 @@ On a fresh install the panel listens on all IPv4 interfaces on port 8092. Router
 - **Firewall integration** selects how Tailscale uses netfilter. With `on`, Tailscale creates its chains and hooks them into the packet path. With `nodivert`, it creates chains and leaves the hooks to the administrator. With `off`, existing router rules handle the traffic. Account for Keenetic, XKeen and other VPN rules before applying a change.
 - Choose **Review settings** to see the proposed changes and commands. Apply the preview after checking it. If someone changes the settings in the meantime, refresh the page and prepare a new preview. Open **System monitor → Recent operations** to see a job’s result and its original command output.
 
+## AmneziaWG 3.1 inside Tailscale
+
+Open **Client and panel → Tailscale transport**. WireGuard is the default. The optional AWG transport shares the existing daemon and UDP port. It needs no separate VPN service, tunnel or new Headscale port.
+
+1. Keep a LAN connection or an independent management path. A client replacement or transport change restarts Tailscale. Update one router at a time.
+2. If prompted, install the compatible client. This is an unofficial [LiuTangLei release for Linux ARM64](https://github.com/LiuTangLei/tailscale/releases/tag/v1.106.4-r2). The installer downloads a pinned pair of files and verifies sizes and SHA-256 hashes. It backs up the previous binaries and private state under `/opt/etc/tailscale-panel/client-update/before-awg`. Keep this directory private. The equivalent root SSH command is `tailscalekeen install-awg-client`.
+3. Select AmneziaWG, generate a v3.1 profile and download the JSON before applying it. Import that same file on every communicating device. Use the transport settings in your compatible mobile app. A standalone VPN `.conf` is a different format.
+4. Review and apply the change. Check an actual subnet connection or file transfer. Confirm within 120 seconds or the panel will attempt to restore the previous transport. To turn off AWG, select WireGuard on both ends.
+
+The setting applies to the whole node. Ordinary clients and mismatched profiles may lose connectivity even if the control server shows them online. The shared profile contains a header protection key. This fork allows other compatible peers known to the router to request it through `awg sync`. Use a trusted network and secure transfer. Never enter device private keys or Headscale administrator credentials.
+
+The compatible build is pinned separately. The panel prevents a normal Tailscale update from silently replacing it. Keep the panel updated to receive compatible client revisions.
+
 ## Routes, DNS and LAN access
 
 | Task | How to configure it |

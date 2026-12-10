@@ -87,6 +87,9 @@ func manageCLI(args []string) error {
 		return nil
 	}
 	s := NewService(panelState)
+	if name == "awg-status" {
+		return json.NewEncoder(os.Stdout).Encode(s.awgInfo())
+	}
 	if name == "lan-access-plan" || name == "lan-access-apply" {
 		result, err := s.lanCLI(os.Stdin, name == "lan-access-apply")
 		if err != nil {
@@ -116,6 +119,14 @@ func manageCLI(args []string) error {
 		var result any
 		var err error
 		switch name {
+		case "install-awg-client":
+			s.event("action_started", M{"action": "install_awg", "source": "cli"})
+			result, err = installAWGClient(s)
+			event := "action_done"
+			if err != nil {
+				event = "action_failed"
+			}
+			s.event(event, M{"action": "install_awg", "source": "cli"})
 		case "reset-password":
 			err = NewAccounts(s.state).reset()
 			if err == nil {

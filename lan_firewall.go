@@ -184,11 +184,18 @@ func (t lanTable) body(c M, tun string) []string {
 	}
 	// New wildcard-only destinations are scoped to their subscribers.
 	// Do not take over an unrelated device's existing path to the same IP.
+	// Higher-priority router policies may have already selected another
+	// interface (e.g. ZeroTier). The wildcard must not filter that traffic.
+	// The scoped lookup and unreachable rule still prevent WAN fallback.
+	via := ""
+	if t.name == "filter" {
+		via = " -o " + tun
+	}
 	for _, s := range sources {
 		if s.mac != "" && lanDeviceMode(c, s.address+" "+s.mac) == "all" {
 			for _, d := range s.routes {
 				if !slices.Contains(managed, d) {
-					v = append(v, "-A "+t.head+" -i "+s.bridge+" -s "+s.address+" -d "+d+" -j "+t.guard)
+					v = append(v, "-A "+t.head+" -i "+s.bridge+via+" -s "+s.address+" -d "+d+" -j "+t.guard)
 				}
 			}
 		}

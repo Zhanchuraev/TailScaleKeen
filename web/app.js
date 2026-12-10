@@ -18,7 +18,7 @@ function date(t){return t?new Date(t*1000).toLocaleString(panelLocale,{day:'2-di
 function bytes(n){n=Number(n)||0;const a=[uiText("Б"),uiText("КБ"),uiText("МБ"),uiText("ГБ"),uiText("ТБ")];let i=0;while(n>=1000&&i<4){n/=1000;i++}return n.toLocaleString(panelLocale,{maximumSignificantDigits:3})+' '+a[i]}
 function duration(n){if(!Number.isFinite(n)||n<0)return '—';return Math.floor(n/86400)+` ${uiText("д")} `+Math.floor(n%86400/3600)+` ${uiText("ч")}`}
 function stateLabel(s){return {Running:uiText("Подключён"),Stopped:uiText("Отключён"),NeedsLogin:uiText("Нужен вход"),NeedsMachineAuth:uiText("Нужно одобрение"),Starting:uiText("Подключение"),NoState:uiText("Не настроен"),Unavailable:uiText("Недоступен")}[s]||s}
-function status(){const s=data.tailscale;const good=s.backend_state==='Running'&&s.online;$('#live-state').textContent=stateLabel(s.backend_state);$('#live-state').className='status-badge '+(good?'good':'warn');$('#sidebar-status').textContent=stateLabel(s.backend_state);$('#sidebar-dot').className='live-dot'+(good?'':' off');$('#panel-version').textContent='v'+data.panel_version;$('#last-update').textContent=`${uiText("Обновлено")} `+new Date().toLocaleTimeString(panelLocale);}
+function status(){renderAWGTrial(data.awg_trial);const s=data.tailscale;const good=s.backend_state==='Running'&&s.online;$('#live-state').textContent=stateLabel(s.backend_state);$('#live-state').className='status-badge '+(good?'good':'warn');$('#sidebar-status').textContent=stateLabel(s.backend_state);$('#sidebar-dot').className='live-dot'+(good?'':' off');$('#panel-version').textContent='v'+data.panel_version;$('#last-update').textContent=`${uiText("Обновлено")} `+new Date().toLocaleTimeString(panelLocale);}
 function intro(title,description,buttons=''){return `<div class="page-intro"><div><h1>${E(title)}</h1><p>${E(description)}</p></div>${buttons?`<div class="actions">${buttons}</div>`:''}</div>`}
 function check(key,title,description,value){return `<label class="check-row"><span>${E(title)}<small>${E(description)}</small></span><input type="checkbox" name="${E(key)}" ${value?'checked':''}></label>`}
 function pairs(items){return '<dl class="definition">'+items.map(([k,v])=>`<dt>${E(k)}</dt><dd>${v}</dd>`).join('')+'</dl>'}
@@ -201,13 +201,151 @@ async function loadHealth(){
 }
 function logsView(){return intro(uiText("Журналы"),uiText("События панели и доступные журналы клиента. Ключи и секреты скрываются."))+`<section class="surface"><div class="section-heading"><h2>${uiText("События")}</h2><div class="actions"><select id="log-kind" aria-label="${uiText("Выбрать журнал")}"><option value="panel">${uiText("Панель")}</option><option value="client">Tailscale</option></select><button id="load-logs">${uiText("Обновить")}</button></div></div><pre id="logs-output" class="console">${uiText("Загрузка…")}</pre></section>`}
 function backupsView(){return intro(uiText("Резервные копии"),uiText("Сохранение настроек клиента без переноса секретного ключа устройства."),`<button class="primary" id="create-backup">${uiText("Создать копию")}</button><button id="import-backup">${uiText("Импортировать")}</button><input type="file" id="backup-file" accept="application/json,.json" hidden>`)+`<section class="surface"><h2>${uiText("Сохранённые настройки")}</h2><div id="backup-list" class="muted">${uiText("Загрузка…")}</div><div class="note">${uiText("Копия содержит настройки клиента и подсетей. Выбор Exit node, его объявление и ключ устройства не восстанавливаются автоматически: они управляются отдельно.")}</div></section>`}
+// Generate the shared transport profile locally. No node private keys,
+// external clipboard readers, analytics, URLs or browser storage are involved.
+function generateAWGProfile(){
+ const key=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('');
+ const rand=(lo,hi)=>lo+Math.floor((crypto.getRandomValues(new Uint32Array(1))[0]/4294967296)*(hi-lo+1));
+ const profile={jc:rand(3,6),jmin:rand(500,700),jmax:rand(800,1000),header_protection_key:key,random_trailers:true,disable_cookies:false};
+ for(let i=0;i<4;i++){
+  profile['s'+(i+1)]=rand(15,32);
+  const min=rand(i*1000000000+100000,i*1000000000+899999900);
+  profile['h'+(i+1)]={min,max:min+rand(16,96)};
+ }
+ return JSON.stringify({...profile,content_padding_addition:{min:5,max:31},rekey_after_time:{min:120,max:180},
+  rekey_timeout:{min:5,max:7},reject_after_time:{min:180,max:240},keepalive_timeout:{min:10,max:15},max_handshake_attempts:{min:8,max:12}});
+}
+
+async function loadAWG(){
+ const root=$('#awg-section');
+ if(!root)return;
+ const title=uiText("Транспорт Tailscale");
+ let info;
+ try{info=await api('/api/awg');}catch(e){if(root.isConnected)$('p',root).textContent=e.message;return;}
+ if(!root.isConnected)return;
+ const current={wireguard:'WireGuard',awg2:'AWG v2',awg3:'AWG v3',awg31:'AWG v3.1',external:uiText("Внешнее управление")};
+ root.innerHTML=`<div class="section-heading"><h2>${title}</h2><span class="pill">${E(current[info.mode]||uiText("Нет ответа"))}</span></div>`;
+ if(info.installed===false){
+  root.innerHTML+=`<p>${uiText("Стандартный клиент использует WireGuard. Для AWG нужна совместимая сборка Tailscale от LiuTangLei.")}</p>`+
+   `<div class="actions"><button type="button" id="awg-install">${uiText("Установить совместимый клиент")}</button></div>`;
+  $('#awg-install').onclick=()=>plan('install_awg');
+  return;
+ }
+ if(info.installed){
+  const description=$('.updates-grid .surface p');
+  if(description)description.textContent=uiText("Установлен совместимый клиент Tailscale + AWG. Обновление из обычного канала отключено.");
+  const checkButton=$('#check-update'),status=$('#update-info');
+  if(checkButton)checkButton.hidden=true;
+  if(status)status.hidden=true;
+ }
+ if(!info.editable||info.trial){
+  const text=info.trial?uiText("Подтвердите новый транспорт или дождитесь возврата прежнего режима."):
+   info.available?uiText("Транспорт управляется вне панели или ожидает перезапуска. Параметры сохранены без изменений."):uiText("Не удалось проверить транспорт локального клиента Tailscale.");
+  root.innerHTML+=`<p class="muted">${E(text)}</p><button type="button" id="awg-refresh">${uiText("Проверить ещё раз")}</button>`;
+  $('#awg-refresh').onclick=loadAWG;
+  return;
+ }
+ root.innerHTML+=`<div class="awg-layout"><form id="awg-form" autocomplete="off"><label>${uiText("Режим подключения")}<select id="awg-mode"><option value="wireguard">WireGuard</option><option value="awg">AmneziaWG v3 / v3.1</option></select></label>`+
+  `<div id="awg-editor"><label>${uiText("Общий профиль AWG")}<input id="awg-json" type="password" autocomplete="off" spellcheck="false" maxlength="61440" placeholder="${uiText("Вставьте JSON профиля")}"></label>`+
+  `<input id="awg-file" type="file" accept=".json,application/json" hidden><div class="actions"><button type="button" id="awg-open">${uiText("Открыть JSON")}</button><button type="button" id="awg-generate">${uiText("Создать профиль v3.1")}</button><button type="button" id="awg-save" disabled>${uiText("Скачать JSON")}</button></div>`+
+  `<p class="muted small">${uiText("Сохранённый профиль скрыт. Скачайте новый JSON для других устройств до применения.")}</p></div>`+
+  `<p class="error" role="alert" id="awg-error"></p><div class="form-actions"><button type="submit" class="primary">${uiText("Проверить и применить")}</button></div></form>`+
+  `<div><p>${uiText("Для прямой связи всем устройствам нужен одинаковый профиль. На обычных клиентах связь может прерваться.")}</p>`+
+  `<p class="muted small">${uiText("Через awg sync совместимые узлы, известные роутеру, могут получить общий профиль с ключом защиты заголовков. Используйте AWG только в доверенной сети.")}</p>`+
+  `<p class="muted small">${uiText("Не вставляйте приватные ключи WireGuard. Передавайте JSON через защищённое соединение.")}</p></div></div>`;
+ const mode=$('#awg-mode'),input=$('#awg-json'),file=$('#awg-file'),save=$('#awg-save'),form=$('#awg-form'),error=$('#awg-error');
+ mode.value=info.mode==='wireguard'?'wireguard':'awg';
+ const update=()=>{
+  $('#awg-editor').hidden=mode.value!=='awg';
+  save.disabled=!input.value.trim();
+  $('[type="submit"]',form).disabled=mode.value==='wireguard'?info.mode==='wireguard':save.disabled;
+  error.textContent='';
+ };
+ mode.onchange=update;input.oninput=update;update();
+ $('#awg-open').onclick=()=>file.click();
+ file.onchange=async()=>{
+  const f=file.files[0];file.value='';
+  if(!f)return;
+  try{
+   if(f.size>61440)throw Error();
+   const raw=await f.text();
+   JSON.parse(raw);
+   input.value=raw;
+   update();
+  }catch{input.value='';update();error.textContent=uiText("Выберите файл JSON размером до 60 КиБ.");}
+ };
+ $('#awg-generate').onclick=()=>{
+  if(input.value&&!window.confirm(uiText("Заменить введённый профиль новым?")))return;
+  input.value=generateAWGProfile();update();
+ };
+ save.onclick=()=>{
+  try{
+   JSON.parse(input.value);
+   const url=URL.createObjectURL(new Blob([input.value],{type:'application/json'}));
+   const a=document.createElement('a');a.href=url;a.download='tailscale-awg-profile.json';a.click();
+   setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch{error.textContent=uiText("Проверьте формат JSON.");}
+ };
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const params={mode:mode.value};
+  if(mode.value==='awg')params.profile=input.value.trim();
+  await plan('awg',params);
+  if(pendingPlan?.action==='awg'&&root.isConnected){input.value='';update();}
+ };
+}
+
+let awgTrialTimer=null;
+function renderAWGTrial(trial){
+ const root=$('#awg-trial');
+ clearInterval(awgTrialTimer);
+ if(!trial){
+  const wasOpen=!root.hidden;
+  root.hidden=true;root.replaceChildren();delete root.dataset.key;
+  if(wasOpen&&$('#awg-section'))void loadAWG();
+  return;
+ }
+ const pending=trial.phase==='pending',key=trial.id+'-'+trial.phase;
+ if(root.dataset.key!==key){
+  root.hidden=false;root.dataset.key=key;
+  root.innerHTML=`<strong>${pending?uiText("Проверьте связь с другим устройством и подтвердите сохранение транспорта."):uiText("Не удалось подтвердить возврат прежнего транспорта. Проверьте службу Tailscale и повторите откат.")}</strong>`+
+   '<span id="awg-remaining" class="small" aria-live="off"></span><div class="actions"></div>';
+  const action=(name,label)=>{
+   const b=document.createElement('button');b.type='button';b.textContent=label;b.id='awg-'+name;
+   if(name==='confirm')b.className='primary';
+   b.onclick=async()=>{
+    for(const item of $$('button',root))item.disabled=true;
+    try{
+     const result=await api('/api/awg/'+name,{id:trial.id});
+     if(name==='confirm'){renderAWGTrial(null);toast(panelMessage(result.message));await refresh(false);}
+     else await showJob(result.id,null,'awg_rollback');
+    }catch(e){toast(e.message,true);for(const item of $$('button',root))item.disabled=false;}
+   };
+   $('.actions',root).append(b);
+  };
+  if(pending&&trial.id)action('confirm',uiText("Связь работает, сохранить"));
+  if(trial.id)action('rollback',uiText("Вернуть прежний режим"));
+ }
+ if(pending){
+  const until=Date.now()+trial.remaining*1000;
+  const tick=()=>{
+   const left=Math.max(0,Math.ceil((until-Date.now())/1000));
+   $('#awg-remaining').textContent=uiText("До автоматического возврата")+ ' · '+left+' '+uiText("сек.");
+   if(!left){clearInterval(awgTrialTimer);for(const b of $$('button',root))b.disabled=true;}
+  };
+  awgTrialTimer=setInterval(tick,1000);tick();
+ }
+}
+
 function systemView(){
  const p=data.tailscale.prefs;
  return intro(uiText("Клиент и панель"),uiText("Отдельное обновление WebUI и клиента Tailscale. Установка выполняется после подтверждения."))+`
  <div class="split updates-grid">
   <section class="surface"><div class="section-heading"><h2>${uiText("Клиент Tailscale")}</h2><span class="pill">${E(data.tailscale.version.split('-')[0])}</span></div><p class="muted small">${uiText("Официальный стабильный ARM64-клиент. Проверка SHA256 и сохранение ключей устройства.")}</p><div id="update-info" class="note">${uiText("Кнопка проверит версию и предложит установку, если есть обновление.")}</div><div class="actions"><button class="primary" id="check-update">${uiText("Обновить клиент Tailscale")}</button></div></section>
   <section class="surface"><div class="section-heading"><h2>WebUI TailScaleKeen</h2><span class="pill">${E(data.panel_version)}</span></div><p class="muted small">${uiText("Панель из GitHub Releases. Сохранение учётной записи, порта и настроек; откат при ошибке запуска.")}</p><div id="panel-update-info" class="note">${uiText("Кнопка проверит версию и предложит установку, если есть обновление.")}</div><div class="actions"><button class="primary" id="check-panel-update">${uiText("Обновить WebUI TailScaleKeen")}</button></div></section>
- </div><div class="keyline"></div><div class="split"><div class="stack">
+ </div><div class="keyline"></div>
+ <section class="surface" id="awg-section"><h2>${uiText("Транспорт Tailscale")}</h2><p class="muted small">${uiText("Загрузка…")}</p></section>
+ <div class="keyline"></div><div class="split"><div class="stack">
  <section class="surface"><h2>${uiText("Дополнительные параметры")}</h2><form id="advanced-form"><label>${uiText("Имя устройства")}<input name="hostname" value="${E(p.Hostname||data.tailscale.self.HostName||'keenetic')}" maxlength="63"></label><label>${uiText("Интеграция firewall")}<select name="netfilter">${['on','nodivert','off'].map(x=>`<option value="${x}" ${x===({0:'off',1:'nodivert',2:'on'}[p.NetfilterMode])?'selected':''}>${x}${x==='nodivert'?` ${uiText("— собственные правила Keenetic")}`:''}</option>`).join('')}</select></label>${check('ssh','Tailscale SSH',uiText("Доступ по правилам SSH вашей сети; это отдельный SSH-сервер Tailscale."),p.RunSSH)}${check('webclient',uiText("Встроенный веб-клиент Tailscale"),uiText("Просмотр сведений на порту 5252 через сеть Tailscale. Управление требует поддержки авторизации сервером."),p.RunWebClient)}<div class="form-actions"><button type="submit">${uiText("Проверить параметры")}</button></div></form></section>
  <section class="surface"><h2>${uiText("Управление панелью")}</h2>${pairs([[uiText("Вход"),E(uiText(data.config.auth_source))],[uiText("Порт"),E(data.config.port)],[uiText("Среда"),E(data.system.architecture)+' / Entware']])}<div class="keyline"></div><h3>${uiText("Полное удаление")}</h3><p class="muted small">${uiText("Удаление панели, клиента, его ключей и интеграции выполняется одной SSH-командой.")}</p><pre class="console">tailscalekeen uninstall --purge</pre><button id="purge-plan">${uiText("Посмотреть список удаления")}</button><pre id="purge-output" hidden></pre></section></div>
  <div class="stack"><section class="surface"><h2>${uiText("Подключение к сети")}</h2><form id="connect-form"><label>${uiText("Сервер управления")}<input type="url" name="server" value="${E(p.ControlURL||'https://controlplane.tailscale.com')}" required></label><label>${uiText("Имя устройства")}<input name="hostname" value="${E(p.Hostname||data.tailscale.self.HostName||'keenetic')}" required maxlength="63"></label><label>${uiText("Ключ регистрации")} <span class="small">${uiText("необязательно")}</span><input name="auth_key" type="password" autocomplete="off" placeholder="${uiText("Оставьте пустым для входа в браузере")}"></label><p class="muted small">${uiText("Для Headscale укажите URL своего сервера. Ключ передаётся клиенту через защищённый файл и сразу удаляется.")}</p><button type="submit" class="primary">${uiText("Подключить")}</button></form>${authLink()}<div class="keyline"></div><button class="danger" data-action="logout">${uiText("Выйти из сети Tailscale")}</button></section></div></div>`
@@ -708,14 +846,14 @@ async function plan(action,params={},revision){
   $('#command-details').open=false;
   $('#confirm-commands').textContent=preview.commands.map(x=>Array.isArray(x)?x.join(' '):x).join('\n');
   $('#command-details').hidden=!preview.commands.length;
-  $('#confirm-apply').textContent=preview.changes.length?uiText("Применить"):uiText("Подтвердить проверку");
+  $('#confirm-apply').textContent=['install_awg','awg'].includes(action)?uiText("Применить и перезапустить"):preview.changes.length?uiText("Применить"):uiText("Подтвердить проверку");
   pendingPlan={id:preview.id,savedDraft,action};
   if(action==='update_panel')pendingPlan.update={version:preview.version||preview.changes[0].after,transaction:preview.transaction||null};
   $('#confirm').showModal();
  }catch(e){toast(e.message,true)}finally{preparingPlan=false;}
 }
 function formatValue(x,field){
- if(typeof x==='string'&&['Действие','Доступ из LAN','Через Tailscale из остальных сегментов','Exit node прежней сети'].includes(field))return panelMessage(x);
+ if(typeof x==='string'&&(['Действие','Доступ из LAN','Через Tailscale из остальных сегментов','Exit node прежней сети','Общий профиль AWG'].includes(field)||field.startsWith('Режим доступа · ')))return panelMessage(x);
  if(field==='Подключение Keenetic'&&x==='Отсутствует')return uiText(x);
  return Array.isArray(x)?x.join(', ')||uiText("Нет"):typeof x==='boolean'?x?uiText("Включено"):uiText("Выключено"):x??uiText("Нет")}
 async function showJob(id,savedDraft=null,action=null){
@@ -735,7 +873,7 @@ async function showJob(id,savedDraft=null,action=null){
 }
 async function pollJob(job){
  const native=job.action==='native_create';
- const clientUpdate=job.action==='update_client'&&session.authenticated;
+ const clientUpdate=['update_client','install_awg','awg','awg_rollback'].includes(job.action)&&session.authenticated;
  if(job!==activeJob&&!native&&!clientUpdate)return;
  try{
   const j=await api('/api/jobs/'+job.id);
@@ -746,7 +884,7 @@ async function pollJob(job){
     else await checkNativeConnection();
    }else if(clientUpdate&&session.authenticated){
     if(j.state==='running')setTimeout(()=>pollJob(job),1200);
-    else{resetUpdateNotices();void loadUpdateNotices();}
+    else{resetUpdateNotices();void loadUpdateNotices();if(job.action!=='update_client')void refresh(false,{updatedClient:true});}
    }
    return;
   }
@@ -770,6 +908,11 @@ async function pollJob(job){
   }else if(j.state==='running')setTimeout(()=>pollJob(job),1200);
   else{
    activeJob=null;
+   if(j.state==='done'&&j.result?.awg_trial){
+    $('#job-dialog').close();
+    renderAWGTrial(j.result.awg_trial);
+    $('#awg-trial').scrollIntoView({block:'center'});
+   }
    await refresh(false,{savedDraft:j.state==='done'?job.savedDraft:null,updatedClient:clientUpdate});
   }
  }catch(e){
@@ -794,6 +937,7 @@ if($('#peer-search'))$('#peer-search').oninput=e=>{query=e.target.value;const cu
 if($('#load-logs')){$('#load-logs').onclick=loadLogs;$('#log-kind').onchange=loadLogs}
 if($('#create-backup')){$('#create-backup').onclick=async()=>{try{await api('/api/backups',{});await loadBackups();toast(uiText("Настройки сохранены"))}catch(e){toast(e.message,true)}};$('#import-backup').onclick=()=>$('#backup-file').click();$('#backup-file').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>1024*1024)throw Error(uiText("Файл слишком большой"));await api('/api/backups/import',{backup:JSON.parse(await file.text())});await loadBackups();toast(uiText("Копия импортирована. Для применения выберите «Восстановить»."))}catch(e){toast(e.message,true)}}}
 if($('#check-health'))$('#check-health').onclick=loadHealth;
+if($('#awg-section'))void loadAWG();
 if($('#check-panel-update')){$('#check-panel-update').onclick=checkPanelUpdate;loadPanelUpdateStatus()}
 if($('#check-update')){$('#check-update').onclick=checkUpdate;$('#purge-plan').onclick=async()=>{try{const p=await api('/api/uninstall-plan');$('#purge-output').hidden=false;$('#purge-output').textContent=JSON.stringify({...p,scope:uiText(p.scope),server_record:uiText(p.server_record),external_archives:uiText(p.external_archives)},null,2)}catch(e){toast(e.message,true)}}}}
 async function diagnose(kind,target=''){try{const j=await api('/api/diagnostics',{kind,target});await showJob(j.id)}catch(e){toast(e.message,true)}}

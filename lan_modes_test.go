@@ -78,7 +78,7 @@ func TestLANModesAllCurrentFutureAndRealm(t *testing.T) {
 		t.Fatal("offline route retained")
 	}
 	body := strings.Join(lanTables[1].body(moved, "opkgtun0"), "\n")
-	if !strings.Contains(body, "-i br0 -s 192.0.2.2 -d "+a+" -j TSKL_FWD_ACCESS") || strings.Contains(body, "-i br+ -o opkgtun0 -d ") || strings.Contains(body, "-i br0 -d "+a+" ") {
+	if !strings.Contains(body, "-i br0 -o opkgtun0 -s 192.0.2.2 -d "+a+" -j TSKL_FWD_ACCESS") || strings.Contains(body, "-i br+ -o opkgtun0 -d ") || strings.Contains(body, "-i br0 -d "+a+" ") || strings.Contains(body, "-i br0 -s 192.0.2.2 -d "+a+" -j TSKL_FWD_ACCESS") {
 		t.Fatal("took over another client's path", body)
 	}
 	gm(snap, "self")["ID"] = "different"

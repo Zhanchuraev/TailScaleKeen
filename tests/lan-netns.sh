@@ -89,6 +89,19 @@ device_mode() {
 device_mode all
 probe home 198.51.100.38
 probe guest 198.51.100.38
+# A preferred ZeroTier route must still reach an overlapping destination.
+ip link add zt0 type veth peer name ztremote netns remote
+ip addr add 203.0.113.5/30 dev zt0
+ip link set zt0 up
+ip -n remote addr add 203.0.113.6/30 dev ztremote
+ip -n remote link set ztremote up
+ip route add 198.51.100.38/32 via 203.0.113.6 dev zt0 table 1515
+ip rule add pref 6 to 198.51.100.38/32 lookup 1515
+ip -n remote route add 192.0.2.2/32 via 203.0.113.5 dev ztremote
+ip route get 198.51.100.38 from 192.0.2.2 iif br0 | grep -q 'dev zt0'
+probe home 198.51.100.38
+ip rule del pref 6 to 198.51.100.38/32 lookup 1515
+ip -n remote route del 192.0.2.2/32 via 203.0.113.5 dev ztremote
 # Older installations can have early routing and allow rules outside the panel.
 ip rule add pref 8 from 192.0.2.2 to 198.51.100.38 iif br0 lookup 52
 iptables -I FORWARD 1 -i br0 -o opkgtun0 -j ACCEPT

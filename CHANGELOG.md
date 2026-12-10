@@ -1,5 +1,15 @@
 # Изменения
 
+## 1.7.0
+
+**Русский.** В разделе «Клиент и панель» появился транспорт AmneziaWG 3.1 внутри Tailscale. Для ARM64 доступна отдельная установка совместимого клиента LiuTangLei. Панель проверяет контрольные суммы, сохраняет предыдущий клиент и проверяет регистрацию после замены. WireGuard остаётся включённым до отдельного подтверждения. Для AWG можно создать или импортировать общий JSON. Если не подтвердить связь за 120 секунд, панель попытается вернуть прежний режим.
+
+В режиме «Все подсети Tailscale» фильтр учитывает выходной интерфейс. Если более приоритетное правило уже выбрало ZeroTier для того же адреса, панель сохраняет этот путь.
+
+**English.** Client and panel now supports AmneziaWG 3.1 inside Tailscale. The optional LiuTangLei ARM64 client installer verifies pinned checksums, backs up the previous client and checks its registration after replacement. WireGuard remains active until you explicitly switch. Generate or import a shared JSON profile for AWG. The panel attempts to restore the previous transport if you do not confirm within 120 seconds.
+
+All subnets now respects an earlier routing decision that sends overlapping addresses through another interface such as ZeroTier.
+
 ## 1.6.0
 
 **Русский.** В «Доступе устройств» для каждого клиента можно выбрать все текущие и будущие подсети Tailscale, сети определённых узлов или отдельные подсети вручную. Можно также закрыть клиенту доступ через Tailscale. Режим «Все подсети» следует за одобренными маршрутами IPv4 и исключает локальные сети роутера и маршрут по умолчанию. При обновлении сохраняются прежние разрешения, в том числе сочетания ручных подсетей и выбранных узлов.

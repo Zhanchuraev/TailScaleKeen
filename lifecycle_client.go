@@ -17,6 +17,9 @@ import (
 )
 
 func clientReleaseInfo(s *Service) (M, error) {
+	if awgClientInstalled(s) {
+		return awgReleaseInfo(), nil
+	}
 	raw, err := releaseMetadata(stableClient+"?mode=json", 1<<20)
 	if err != nil {
 		return nil, err
@@ -131,12 +134,31 @@ func clientReady(s *Service, before M) (M, error) {
 	return nil, E("Tailscale client did not return online")
 }
 func updateClient(s *Service, fresh bool) (result M, failure error) {
+	return installClientPair(s, fresh, false)
+}
+
+func installClientPair(s *Service, fresh, awg bool) (result M, failure error) {
 	if runtime.GOARCH != "arm64" {
 		return nil, E("Tailscale ARM64 package requires aarch64")
 	}
-	info, err := clientReleaseInfo(s)
-	if err != nil {
-		return nil, err
+	var info M
+	var err error
+	if awg {
+		if fresh || s.ts.bin != "/opt/bin/tailscale" {
+			return nil, E("Сначала установите стандартный клиент Tailscale")
+		}
+		if awgClientInstalled(s) {
+			return M{"version": awgTag, "changed": false}, nil
+		}
+		if err = checkAWGBase(s); err != nil {
+			return nil, err
+		}
+		info = M{"latest": awgBase, "available": true}
+	} else {
+		info, err = clientReleaseInfo(s)
+		if err != nil {
+			return nil, err
+		}
 	}
 	ver := gs(info, "latest")
 	if !fresh && !gb(info, "available") {
@@ -155,17 +177,24 @@ func updateClient(s *Service, fresh bool) (result M, failure error) {
 		return nil, err
 	}
 	defer os.RemoveAll(stage)
-	file := filepath.Join(stage, "client.tgz")
-	name := gs(info, "archive")
-	if err = downloadChecked(stableClient+name, name, file, 128<<20); err != nil {
-		return nil, err
-	}
-	hash, err := digestFile(file)
-	if err != nil {
-		return nil, err
-	}
-	if err = unpackClient(file, stage); err != nil {
-		return nil, err
+	var hash string
+	if awg {
+		if err = stageAWGClient(stage, downloadHash); err != nil {
+			return nil, err
+		}
+	} else {
+		file := filepath.Join(stage, "client.tgz")
+		name := gs(info, "archive")
+		if err = downloadChecked(stableClient+name, name, file, 128<<20); err != nil {
+			return nil, err
+		}
+		hash, err = digestFile(file)
+		if err != nil {
+			return nil, err
+		}
+		if err = unpackClient(file, stage); err != nil {
+			return nil, err
+		}
 	}
 	for _, b := range []struct{ name, flag string }{{"tailscale", "version"}, {"tailscaled", "--version"}} {
 		v, e := firstVersion(filepath.Join(stage, b.name), b.flag)
@@ -208,6 +237,9 @@ func updateClient(s *Service, fresh bool) (result M, failure error) {
 	}
 	bins := []string{"tailscale", "tailscaled"}
 	previous := filepath.Join(root, "previous")
+	if awg {
+		previous = filepath.Join(root, "before-awg")
+	}
 	if err = os.MkdirAll(previous, 0700); err != nil {
 		return nil, err
 	}
@@ -235,7 +267,13 @@ func updateClient(s *Service, fresh bool) (result M, failure error) {
 		}
 	}
 	if !fresh {
+		if awg && s.awgPending() {
+			return nil, E("Дождитесь подтверждения или отката нового транспорта", 409)
+		}
 		if err = localService(clientInit, "stop", 65*time.Second); err != nil {
+			if active, probeErr := verifiedRunningTUN("/"); probeErr == nil && active == "" {
+				_ = localService(clientInit, "start", 65*time.Second)
+			}
 			return nil, err
 		}
 		active, e := verifiedRunningTUN("/")
@@ -295,6 +333,15 @@ func updateClient(s *Service, fresh bool) (result M, failure error) {
 		if strings.SplitN(gs(after, "version"), "-", 2)[0] != ver {
 			return nil, E("Running daemon version differs from downloaded version")
 		}
+		if awg && (!awgClientInstalled(s) || gs(after, "version") != awgLong) {
+			return nil, E("Запущена другая сборка Tailscale, восстановление прежнего клиента")
+		}
+		if awg {
+			state, probeErr := s.readAWG()
+			if probeErr != nil || !state.editable || len(state.profile) != 0 {
+				return nil, E("Не подтверждён стандартный транспорт WireGuard после установки")
+			}
+		}
 		proc, e := run([]string{"pidof", "tailscaled"}, 5*time.Second, true, "")
 		if e != nil {
 			return nil, e
@@ -325,6 +372,11 @@ func updateClient(s *Service, fresh bool) (result M, failure error) {
 		}
 	}
 	rec := M{"changed": true, "version": ver, "archive_sha256": hash, "installed_at": time.Now().Unix()}
+	if awg {
+		delete(rec, "archive_sha256")
+		rec["channel"], rec["version"] = "awg", awgTag
+		rec["cli_sha256"], rec["daemon_sha256"] = awgCLISHA, awgDaemonSHA
+	}
 	if err = writeJSON(filepath.Join(root, "receipt.json"), rec); err != nil {
 		return nil, err
 	}

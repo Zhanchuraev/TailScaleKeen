@@ -192,6 +192,7 @@ func (s *Service) dashboard() (M, error) {
 		"devices":             devs,
 		"lan_access":          lan,
 		"lan_access_revision": lanRevision(lan),
+		"awg_trial":           s.awgPublicTrial(),
 		"jobs":                jobs,
 		"metrics":             s.metrics(snap),
 		"system":              M{"architecture": machineName(), "kernel": kernel, "uptime": s.uptime()},

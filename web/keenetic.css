@@ -135,6 +135,19 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
   flex-wrap: wrap;
   gap: 12px 18px;
 }
+.awg-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 48px; }
+.awg-layout form, .awg-layout input, .awg-layout select { min-width: 0; max-width: 100%; }
+.awg-layout .actions, #awg-trial .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.awg-layout p, #awg-trial strong { line-height: 1.55; }
+.awg-layout p:first-child { margin-top: 0; }
+#awg-section .section-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#awg-trial { margin: 16px 24px 0; padding: 16px; border-left: 3px solid var(--blue); }
+#awg-remaining { display: block; margin: 6px 0 12px; }
+@media(max-width: 900px) {
+ .awg-layout { grid-template-columns: minmax(0,1fr); gap: 16px; }
+ #awg-trial { margin: 12px 12px 0; }
+ .awg-layout button, #awg-trial button, #awg-install { max-width: 100%; white-space: normal; height: auto; min-height: 36px; }
+}
 .lan-editor-head { margin-bottom: 14px; }
 .lan-editor-head h2, .lan-device-list h2 { margin: 0; }
 .lan-editor-head p { margin: 5px 0 0; }
