@@ -37,11 +37,17 @@ function updateNoticeRows(){
   const info=updateNotices[component];
   const client=component==='client';
   const name=client?uiText("Клиент Tailscale"):uiText("Панель TailScaleKeen");
-  let description,button='';
+  let description,button='',notes='';
   if(info?.status==='ok'){
    if(!info.available||!info.latest)continue;
    const repair=client&&info.current===info.latest;
    if(!repair)updates++;
+   if(!repair && /^\d{1,4}(?:\.\d{1,4}){2}$/.test(info.latest)){
+    const url=client?'https://tailscale.com/changelog':
+     'https://github.com/Zhanchuraev/TailScaleKeen/releases/tag/v'+info.latest;
+    const label=uiText("Список изменений");
+    notes=`<a data-update-notes="${component}" href="${url}" target="_blank" rel="noopener noreferrer" aria-label="${E(label+' · '+name+' '+info.latest)}">${label}</a>`;
+   }
    description=repair?`${E(info.latest)} · ${uiText("Требуется восстановление клиента")}`:
     info.current?`${E(info.current)} → ${E(info.latest)}`:`${uiText("Доступная версия")} ${E(info.latest)}`;
    const label=client?(repair?uiText("Восстановить клиент"):info.current?uiText("Обновить клиент"):uiText("Установить клиент")):uiText("Обновить панель");
@@ -51,7 +57,7 @@ function updateNoticeRows(){
    description=uiText("Не удалось проверить версию");
    if(info?.status==='stale'&&info.checked_at)description+=` · ${uiText("Последняя проверка")} ${E(date(info.checked_at))}`;
   }
-  rows.push(`<li data-update-component="${component}"><div><strong>${name}</strong><span>${description}</span></div>${button}</li>`);
+  rows.push(`<li data-update-component="${component}"><div><strong>${name}</strong><span>${description}</span>${notes}</div>${button}</li>`);
  }
  if(!rows.length)return '';
  const title=updates>1?uiText("Доступны обновления"):updates===1?uiText("Доступно обновление"):uiText("Проверка обновлений");
@@ -81,7 +87,9 @@ async function loadUpdateNotices(fresh=false){
   const active=host.contains(document.activeElement)?document.activeElement:null;
   host.innerHTML=updateNoticeRows();
   if(active){
-   const next=$$('button',host).find(button=>button.dataset.updateAction===active.dataset.updateAction);
+   const next=active.hasAttribute('data-update-notes')?
+    $$('[data-update-notes]',host).find(link=>link.dataset.updateNotes===active.dataset.updateNotes):
+    $$('button',host).find(button=>button.dataset.updateAction===active.dataset.updateAction);
    (next||$('button',host)||$('#refresh')).focus({preventScroll:true});
   }
  }
@@ -201,7 +209,7 @@ function systemView(){
   <section class="surface"><div class="section-heading"><h2>WebUI TailScaleKeen</h2><span class="pill">${E(data.panel_version)}</span></div><p class="muted small">${uiText("Панель из GitHub Releases. Сохранение учётной записи, порта и настроек; откат при ошибке запуска.")}</p><div id="panel-update-info" class="note">${uiText("Кнопка проверит версию и предложит установку, если есть обновление.")}</div><div class="actions"><button class="primary" id="check-panel-update">${uiText("Обновить WebUI TailScaleKeen")}</button></div></section>
  </div><div class="keyline"></div><div class="split"><div class="stack">
  <section class="surface"><h2>${uiText("Дополнительные параметры")}</h2><form id="advanced-form"><label>${uiText("Имя устройства")}<input name="hostname" value="${E(p.Hostname||data.tailscale.self.HostName||'keenetic')}" maxlength="63"></label><label>${uiText("Интеграция firewall")}<select name="netfilter">${['on','nodivert','off'].map(x=>`<option value="${x}" ${x===({0:'off',1:'nodivert',2:'on'}[p.NetfilterMode])?'selected':''}>${x}${x==='nodivert'?` ${uiText("— собственные правила Keenetic")}`:''}</option>`).join('')}</select></label>${check('ssh','Tailscale SSH',uiText("Доступ по правилам SSH вашей сети; это отдельный SSH-сервер Tailscale."),p.RunSSH)}${check('webclient',uiText("Встроенный веб-клиент Tailscale"),uiText("Просмотр сведений на порту 5252 через сеть Tailscale. Управление требует поддержки авторизации сервером."),p.RunWebClient)}<div class="form-actions"><button type="submit">${uiText("Проверить параметры")}</button></div></form></section>
- <section class="surface"><h2>${uiText("Управление панелью")}</h2>${pairs([[uiText("Вход"),E(uiText(data.config.auth_source))],[uiText("Порт"),E(data.config.port)],[uiText("Среда"),E(data.system.architecture)+' / Entware']])}<p class="muted small"><a href="https://github.com/Zhanchuraev/TailScaleKeen" target="_blank" rel="noopener noreferrer">${uiText("TailScaleKeen на GitHub")}</a></p><div class="keyline"></div><h3>${uiText("Полное удаление")}</h3><p class="muted small">${uiText("Удаление панели, клиента, его ключей и интеграции выполняется одной SSH-командой.")}</p><pre class="console">tailscalekeen uninstall --purge</pre><button id="purge-plan">${uiText("Посмотреть список удаления")}</button><pre id="purge-output" hidden></pre></section></div>
+ <section class="surface"><h2>${uiText("Управление панелью")}</h2>${pairs([[uiText("Вход"),E(uiText(data.config.auth_source))],[uiText("Порт"),E(data.config.port)],[uiText("Среда"),E(data.system.architecture)+' / Entware']])}<div class="keyline"></div><h3>${uiText("Полное удаление")}</h3><p class="muted small">${uiText("Удаление панели, клиента, его ключей и интеграции выполняется одной SSH-командой.")}</p><pre class="console">tailscalekeen uninstall --purge</pre><button id="purge-plan">${uiText("Посмотреть список удаления")}</button><pre id="purge-output" hidden></pre></section></div>
  <div class="stack"><section class="surface"><h2>${uiText("Подключение к сети")}</h2><form id="connect-form"><label>${uiText("Сервер управления")}<input type="url" name="server" value="${E(p.ControlURL||'https://controlplane.tailscale.com')}" required></label><label>${uiText("Имя устройства")}<input name="hostname" value="${E(p.Hostname||data.tailscale.self.HostName||'keenetic')}" required maxlength="63"></label><label>${uiText("Ключ регистрации")} <span class="small">${uiText("необязательно")}</span><input name="auth_key" type="password" autocomplete="off" placeholder="${uiText("Оставьте пустым для входа в браузере")}"></label><p class="muted small">${uiText("Для Headscale укажите URL своего сервера. Ключ передаётся клиенту через защищённый файл и сразу удаляется.")}</p><button type="submit" class="primary">${uiText("Подключить")}</button></form>${authLink()}<div class="keyline"></div><button class="danger" data-action="logout">${uiText("Выйти из сети Tailscale")}</button></section></div></div>`
 }
 function lanAccessView(){

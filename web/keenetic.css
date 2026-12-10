@@ -325,12 +325,10 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 .update-notice li > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .update-notice li strong { font-weight: 500; }
 .update-notice li span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.update-notice a { white-space: nowrap; }
 .update-notice [data-retry-updates] { margin-top: 8px; }
 
-.language-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; }
-.language-switch button { min-width: 32px; height: 28px; padding: 0 5px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
-.language-switch button[aria-pressed="true"] { background: var(--blue); color: #fff; }
-.language-switch button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.footer-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .login-box #login-language { margin-bottom: 16px; }
 @media (max-width: 600px) {
   .top-actions { gap: 3px; }
@@ -343,7 +341,7 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 @media (prefers-contrast: more) {
   :root { --blue: #4ebee7; --muted: var(--text); --input-line: var(--text); }
   :root[data-theme=light] { --blue: #0077b5; --muted: var(--text); --input-line: var(--text); }
-  button.primary, .button.primary, .language-switch button[aria-pressed="true"] { color: var(--bg); background: var(--blue); }
+  button.primary, .button.primary { color: var(--bg); background: var(--blue); }
   .status-badge, .status-badge:is(.good, .warn, .bad), .pill, button.danger { color: var(--text); }
 }
 
@@ -351,5 +349,5 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 @media (forced-colors: active) {
   input[type=checkbox] { appearance: auto; }
   input[type=checkbox]::after { content: none; }
-  .language-switch button[aria-pressed="true"], #nav a[aria-current="page"] { border-inline-start: 3px solid Highlight; }
+  #nav a[aria-current="page"] { border-inline-start: 3px solid Highlight; }
 }

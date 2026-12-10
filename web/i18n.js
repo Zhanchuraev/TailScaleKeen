@@ -336,6 +336,7 @@ const enMessages = {
     "Проверяю официальный каталог…": "Checking the official catalog…",
     "Доступны обновления": "Updates available",
     "Доступно обновление": "Update available",
+    "Список изменений": "Release notes",
     "Проверка обновлений": "Update check",
     "Панель TailScaleKeen": "TailScaleKeen panel",
     "Требуется восстановление клиента": "Client repair needed",
@@ -959,16 +960,15 @@ if (panelLanguage === 'en') {
         }
     }
 }
-const editedForms = new WeakSet();
 const loginLanguage = document.getElementById('login-language');
-document.addEventListener('input', event => {
-    const field = event.target;
-    if (field !== loginLanguage && field.form && field.type !== 'search') editedForms.add(field.form);
+let loginEdited = false;
+loginLanguage.form.addEventListener('input', event => {
+    if (event.target !== loginLanguage) loginEdited = true;
 });
+loginLanguage.form.addEventListener('reset', () => { loginEdited = false; });
 function switchLanguage(lang) {
     if (lang === panelLanguage || !Object.hasOwn(panelLanguages, lang)) return false;
-    const dirty = [...document.forms].some(f => f.getClientRects().length && editedForms.has(f)) ||
-        (typeof lanDraft !== 'undefined' && lanDraft?.changed());
+    const dirty = loginEdited || (typeof lanDraft !== 'undefined' && lanDraft?.changed());
     if (dirty && !window.confirm(uiText('Сменить язык и сбросить несохранённые изменения на экране?'))) return false;
     const url = new URL(location.href);
     try {
@@ -985,11 +985,6 @@ loginLanguage.value = panelLanguage;
 loginLanguage.addEventListener('change', () => {
     if (!switchLanguage(loginLanguage.value)) loginLanguage.value = panelLanguage;
 });
-for (const button of document.querySelectorAll('[data-language]')) {
-    const lang = button.dataset.language;
-    button.setAttribute('aria-pressed', String(lang === panelLanguage));
-    button.addEventListener('click', () => switchLanguage(lang));
-}
 
 // Use complete, anchored templates for the few backend messages that contain
 // arguments. Never translate the argument itself (a policy, interface or IP).

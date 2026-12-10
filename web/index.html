@@ -34,7 +34,26 @@
 <div class="nav-group"><div class="nav-group-title"><span data-nav-icon="settings"></span>Управление</div><a href="#system" data-page="system">Клиент и панель</a><a href="#logs" data-page="logs">Журналы</a><a href="#backups" data-page="backups">Резервные копии</a><a href="#diagnostics" data-page="diagnostics">Диагностика</a></div>
 </nav><div class="sidebar-bottom"><span class="live-dot" id="sidebar-dot"></span><span id="sidebar-status">Соединение…</span><span class="small muted" id="panel-version"></span></div><button id="collapse-menu" class="menu-collapse" aria-label="Скрывать меню" aria-expanded="true"><span data-ui-icon="arrow"></span><span>Скрывать меню</span></button></aside>
 <div id="menu-scrim" class="menu-scrim" aria-hidden="true" hidden></div>
-<div class="workspace"><header class="topbar"><button id="menu" class="icon-button mobile" aria-label="Открыть меню" aria-expanded="false" aria-controls="nav"></button><a class="brand" href="#overview"><strong>TailScaleKeen</strong></a><div class="breadcrumb">Ваша сеть<span>/</span><strong id="page-title">Обзор</strong></div><div class="top-actions"><div class="language-switch" role="group" aria-label="Язык"><button type="button" data-language="ru" lang="ru" aria-label="RU — Русский" title="Русский">RU</button><button type="button" data-language="en" lang="en" aria-label="EN — English" title="English">EN</button></div><span class="status-badge" id="live-state">Загрузка</span><button class="icon-button" id="refresh" aria-label="Обновить данные" title="Обновить данные"></button><button class="icon-button" id="theme" aria-label="Настройки интерфейса" aria-haspopup="dialog" title="Настройки интерфейса"></button></div></header><main id="main" tabindex="-1"></main><footer><span id="last-update">Получение состояния…</span><span>TailScaleKeen · Entware</span></footer></div>
+<div class="workspace">
+  <header class="topbar">
+    <button id="menu" class="icon-button mobile" aria-label="Открыть меню" aria-expanded="false" aria-controls="nav"></button>
+    <a class="brand" href="#overview"><strong>TailScaleKeen</strong></a>
+    <div class="breadcrumb">Ваша сеть<span>/</span><strong id="page-title">Обзор</strong></div>
+    <div class="top-actions">
+      <span class="status-badge" id="live-state">Загрузка</span>
+      <button class="icon-button" id="refresh" aria-label="Обновить данные" title="Обновить данные"></button>
+      <button class="icon-button" id="theme" aria-label="Настройки интерфейса" aria-haspopup="dialog" title="Настройки интерфейса"></button>
+    </div>
+  </header>
+  <main id="main" tabindex="-1"></main>
+  <footer>
+    <span id="last-update">Получение состояния…</span>
+    <div class="footer-meta">
+      <span>TailScaleKeen · Entware</span>
+      <a href="https://github.com/Zhanchuraev/TailScaleKeen" target="_blank" rel="noopener noreferrer" aria-label="TailScaleKeen на GitHub">GitHub</a>
+    </div>
+  </footer>
+</div>
 </div>
 <dialog id="appearance" class="settings-drawer" aria-labelledby="appearance-title"><div class="dialog-head"><h2 id="appearance-title">Настройки интерфейса</h2><button type="button" id="appearance-close" class="icon-button" aria-label="Закрыть настройки"></button></div><label>Стиль оформления<select id="theme-mode"><option value="auto">Автоматический</option><option value="light">Светлый</option><option value="dark">Тёмный</option></select></label><p class="muted small">Автоматический режим использует оформление вашей системы.</p><div class="keyline"></div><a id="native-web-link" target="_blank" rel="noopener noreferrer">Веб-конфигуратор роутера</a><a href="#system" id="settings-system-link">Клиент и панель</a><div class="settings-bottom"><p id="appearance-error" class="dialog-error error" role="alert"></p><p class="muted small">Оформление сохраняется в этом браузере.</p><button type="button" id="logout" class="primary">Выйти</button></div></dialog>
 <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-description"><form method="dialog"><div class="dialog-head"><h2 id="confirm-title">Проверка изменений</h2><button value="cancel" class="icon-button" aria-label="Закрыть">×</button></div><p id="confirm-description"></p><div id="confirm-changes"></div><details id="command-details"><summary>Технические подробности</summary><pre id="confirm-commands"></pre></details><p id="confirm-error" class="dialog-error error" role="alert"></p><div class="dialog-actions"><button type="button" class="primary" id="confirm-apply">Применить</button><button value="cancel">Отмена</button></div></form></dialog>
