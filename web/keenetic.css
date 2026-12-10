@@ -138,6 +138,13 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 .lan-editor-head { margin-bottom: 14px; }
 .lan-editor-head h2, .lan-device-list h2 { margin: 0; }
 .lan-editor-head p { margin: 5px 0 0; }
+.lan-access-mode { display: grid; gap: 5px; margin: 0 0 16px; color: var(--muted); font-size: 12px; }
+.lan-access-mode select { min-width: 0; width: 100%; text-overflow: ellipsis; }
+.lan-mode-info { margin: 0; padding: 12px 14px; background: var(--raised); border-left: 3px solid var(--blue); line-height: 1.5; overflow-wrap: anywhere; }
+.lan-mode-info p { margin: 0 0 12px; }
+.lan-mode-info p:last-child { margin: 4px 0 0; }
+.lan-combine { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; cursor: pointer; }
+.lan-combine input { flex: none; margin: 0; }
 .lan-peer-section { border-block: 1px solid var(--line); padding: 14px 0 16px; margin-bottom: 14px; }
 .lan-peer-section h3, .lan-fixed-head h3 { margin: 0; font-weight: 600; }
 .lan-peer-section p { margin: 4px 0 0; line-height: 1.5; }

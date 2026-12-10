@@ -259,6 +259,12 @@ function bindLanAccess(){
  const openPicker=$('[data-lan-open]',form);
  const grants=new Map((state.devices||[]).map(device=>[device,new Set(state.grants?.[device]??state.subnets)]));
  const peerGrants=new Map((state.devices||[]).map(device=>[device,new Set(state.peer_grants?.[device]||[])]));
+ const deviceModes=new Map((state.devices||[]).map(device=>[device,state.device_modes?.[device]||
+  (peerGrants.get(device).size?(grants.get(device).size?'mixed':'peers'):'manual')]));
+ const modeLabels={all:uiText("Все подсети Tailscale"),peers:uiText("Выбранные устройства Tailscale"),
+  manual:uiText("Подсети вручную"),deny:uiText("Запретить доступ")};
+ const hasPeers=device=>['peers','mixed'].includes(deviceModes.get(device));
+ const hasManual=device=>['manual','mixed'].includes(deviceModes.get(device));
  const bridges=new Set(state.bridges||[state.bridge]);
  const deviceBridges=new Map((state.devices||[]).map(device=>[device,state.device_bridges?.[device]||state.bridge]));
  const segmentList=$('[data-lan-segments]',form), segmentStatus=$('[data-lan-segment-status]',form);
@@ -287,6 +293,7 @@ function bindLanAccess(){
   if(last&&!window.confirm(uiText("Удалить последнее правило? После применения панель снимет ограничения доступа для всех устройств. Другие правила роутера останутся в силе.")))return;
   grants.delete(active);
   peerGrants.delete(active);
+  deviceModes.delete(active);
   deviceBridges.delete(active);
   active=visibleDevices()[0];
   if(last)mode.value='off';
@@ -337,6 +344,7 @@ function bindLanAccess(){
     return;
    }
    peerGrants.get(active).delete(button.dataset.lanPeerRemove);
+   if(!peerGrants.get(active).size&&deviceModes.get(active)==='mixed')deviceModes.set(active,'manual');
    render();
    focusPeer();
   });
@@ -370,22 +378,53 @@ function bindLanAccess(){
   }
  }
 
+ function automaticDetail(){
+  if(state.device_modes?.[active]!=='all')return uiText("Подсети будут проверены перед применением.");
+  const live=data.lan_access?.peer_routes?.['*']||[];
+  return live.length?live.join(' · '):uiText("Нет активных подсетей");
+ }
+
  function renderEditor(){
   if(!active){
    editor.innerHTML=`<div class="lan-empty"><h2>${uiText("Куда разрешить доступ?")}</h2><p class="muted">${uiText("Сначала добавьте устройство из Keenetic.")}</p></div>`;
    return;
   }
-  const available=routes(), current=grants.get(active);
+  const available=routes(), current=grants.get(active), access=deviceModes.get(active);
+  const selectedMode=access==='mixed'?'peers':access;
   const markup=available.map(route=>'<label class="lan-route-option"><input type="checkbox" data-lan-fixed value="'+E(route)+'" '+
    (current.has(route)?'checked':'')+'><span class="lan-route-name">'+
    (sources.has(route)?'<strong>'+E(sources.get(route))+'</strong>':'')+'<code>'+E(route)+'</code></span></label>').join('');
   editor.innerHTML=`<div class="lan-editor-head"><div><h2>${uiText("Куда разрешить доступ?")}</h2><p class="muted small">${uiText("Устройство")} <strong data-lan-editor-name>`+E(name(active))+'</strong></p></div>'+
    `<button type="button" class="quiet" data-lan-remove>${uiText("Удалить правило")}</button></div>`+
-   peerRows()+
+   `<label class="lan-access-mode">${uiText("Доступ этого устройства")}<select data-lan-mode>`+
+   Object.entries(modeLabels).map(([value,label])=>`<option value="${value}" ${selectedMode===value?'selected':''}>${E(label)}</option>`).join('')+
+   '</select></label>'+
+   (access==='all'?`<section class="lan-mode-info"><p>${uiText("Все подходящие IPv4-подсети этой сети Tailscale, включая новые. Локальные сети и маршрут выхода в интернет исключены.")}</p>`+
+    `<strong>${uiText("Активные подсети")}</strong><p class="muted small" data-lan-automatic>${E(automaticDetail())}</p></section>`:'')+
+   (access==='deny'?`<p class="lan-mode-info">${uiText("Роутер заблокирует IPv4-трафик этого устройства через Tailscale, включая Exit Node. Обычный выход через WAN сохранится.")}</p>`:'')+
+   (hasPeers(active)?peerRows()+
+    `<label class="lan-combine"><input type="checkbox" data-lan-combine ${access==='mixed'?'checked':''}>${uiText("Дополнительно разрешить подсети вручную")}</label>`:'')+
+   (hasManual(active)?
    `<div class="lan-inline lan-fixed-head"><h3>${uiText("Подсети вручную")} <small class="muted" data-lan-chosen role="status"></small></h3><div class="actions" ${markup?'':'hidden'}>`+
    `<button type="button" data-lan-select>${uiText("Разрешить все")}</button><button type="button" data-lan-clear>${uiText("Снять все отметки")}</button></div></div>`+
-   (markup?'<div class="lan-route-grid">'+markup+'</div>':`<button type="button" class="quiet" data-lan-setup-fixed>${uiText("Добавить подсети вручную")}</button>`);
-  bindPeers();
+   (markup?'<div class="lan-route-grid">'+markup+'</div>':`<button type="button" class="quiet" data-lan-setup-fixed>${uiText("Добавить подсети вручную")}</button>`):'');
+  $('[data-lan-remove]',editor).onclick=removeDevice;
+  const choose=$('[data-lan-mode]',editor);
+  choose.onchange=()=>{
+   deviceModes.set(active,choose.value);
+   render();
+   $('[data-lan-mode]',editor).focus();
+  };
+  if(hasPeers(active)){
+   bindPeers();
+   const combine=$('[data-lan-combine]',editor);
+   combine.onchange=()=>{
+    deviceModes.set(active,combine.checked?'mixed':'peers');
+    render();
+    $('[data-lan-combine]',editor).focus();
+   };
+  }
+  if(!hasManual(active))return;
   const setup=$('[data-lan-setup-fixed]',editor);
   if(setup)setup.onclick=()=>{$('.lan-advanced',form).open=true;subnets.focus();};
   const counter=$('[data-lan-chosen]',editor);
@@ -393,7 +432,6 @@ function bindLanAccess(){
    counter.textContent=available.length?available.filter(route=>current.has(route)).length+` ${uiText("из")} `+available.length:'';
   }
   updateCount();
-  $('[data-lan-remove]',editor).onclick=removeDevice;
   $('[data-lan-select]',editor).onclick=()=>{grants.set(active,new Set(available));render();$('[data-lan-select]',editor).focus();};
   $('[data-lan-clear]',editor).onclick=()=>{grants.set(active,new Set());render();$('[data-lan-clear]',editor).focus();};
   $$('[data-lan-fixed]',editor).forEach(box=>box.onchange=()=>{
@@ -409,8 +447,10 @@ function bindLanAccess(){
   devices.innerHTML=visible.map((device,index)=>
    '<button type="button" class="lan-device" aria-pressed="'+(device===active)+'" data-lan-index="'+index+'">'+
    '<span><strong>'+E(name(device))+'</strong><small>'+E(device.split(' ')[0]+' · '+segmentName(deviceBridges.get(device)))+'</small></span>'+
-   '<span class="lan-device-count">'+(available.length?available.filter(route=>grants.get(device).has(route)).length+` ${uiText("из")} `+available.length:'')+
-   (peerGrants.get(device).size?`<small>${uiText("Авто")} · ${peerGrants.get(device).size}</small>`:'')+'</span></button>').join('');
+   '<span class="lan-device-count">'+(hasManual(device)?available.filter(route=>grants.get(device).has(route)).length+` ${uiText("из")} `+available.length:'')+
+   (hasPeers(device)?`<small>${uiText("Источники")} · ${peerGrants.get(device).size}</small>`:'')+
+   (deviceModes.get(device)==='all'?`<small>${uiText("Все сети")}</small>`:'')+
+   (deviceModes.get(device)==='deny'?uiText("Запрещено"):'')+'</span></button>').join('');
   $$('[data-lan-index]',devices).forEach(button=>button.onclick=()=>{
    active=visible[Number(button.dataset.lanIndex)];
    render();
@@ -502,6 +542,7 @@ function bindLanAccess(){
   if(grants.size>=16&&!grants.has(device)){toast(uiText("Можно добавить до 16 устройств."),true);return;}
   if(!grants.has(device))grants.set(device,new Set());
   if(!peerGrants.has(device))peerGrants.set(device,new Set());
+  if(!deviceModes.has(device))deviceModes.set(device,routes().length?'manual':'peers');
   deviceBridges.set(device,bridge);
   active=device;
   render();
@@ -556,9 +597,11 @@ function bindLanAccess(){
   const params={mode:mode.value,bridges:[...bridges].sort(),subnets:available,devices:[]};
   if(mode.value==='selected'){
    params.devices=visibleDevices().sort();
-   params.grants=Object.fromEntries(params.devices.map(device=>[device,available.filter(route=>grants.get(device).has(route))]));
-   if(state.peer_grants||params.devices.some(device=>peerGrants.get(device).size)){
-    params.peer_grants=Object.fromEntries(params.devices.map(device=>[device,[...peerGrants.get(device)].sort()]));
+   params.grants=Object.fromEntries(params.devices.map(device=>[device,hasManual(device)?available.filter(route=>grants.get(device).has(route)):[]]));
+   params.device_modes=Object.fromEntries(params.devices.map(device=>[device,
+    deviceModes.get(device)==='mixed'&&!params.grants[device].length?'peers':deviceModes.get(device)]));
+   if(state.peer_grants||params.devices.some(hasPeers)){
+    params.peer_grants=Object.fromEntries(params.devices.map(device=>[device,hasPeers(device)?[...peerGrants.get(device)].sort():[]]));
    }
   }
   return params;
@@ -570,6 +613,8 @@ function bindLanAccess(){
   peers.clear();
   for(const peer of data.tailscale.peers)if(peer.ID)peers.set(String(peer.ID),peer);
   // Refresh live prefixes independently of unsaved grants and keyboard focus.
+  const automatic=$('[data-lan-automatic]',editor);
+  if(automatic)automatic.textContent=automaticDetail();
   for(const info of $$('[data-lan-peer-info]',editor)){
    const id=info.dataset.lanPeerInfo;
    info.innerHTML=peerDetails(id);
@@ -587,12 +632,16 @@ function bindLanAccess(){
   e.preventDefault();
   if(picker.open)return;
   const params=paramsForPlan();
-  if(params.mode==='selected'&&!params.subnets.length&&!Object.values(params.peer_grants||{}).some(ids=>ids.length)){
-   if(state.mode==='selected'&&state.peer_grants&&grants.size===1&&params.devices.length===1){
-    removeDevice();
-    if(mode.value==='off')plan('lan_access',paramsForPlan(),revision);
-   }else toast(uiText("Добавьте источник или укажите подсеть вручную."),true);
-   return;
+  if(params.mode==='selected'){
+   const missing=params.devices.find(device=>(hasPeers(device)&&!peerGrants.get(device).size)||
+    (deviceModes.get(device)==='manual'&&!params.subnets.length));
+   if(missing){
+    active=missing;
+    render();
+    ($('[data-lan-peer]',editor)||$('[data-lan-setup-fixed]',editor))?.focus();
+    toast(hasPeers(missing)?uiText("Выберите устройство Tailscale"):uiText("Добавьте источник или укажите подсеть вручную."),true);
+    return;
+   }
   }
   plan('lan_access',params,revision);
  };

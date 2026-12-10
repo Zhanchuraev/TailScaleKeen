@@ -1,5 +1,11 @@
 # Изменения
 
+## 1.6.0
+
+**Русский.** В «Доступе устройств» для каждого клиента можно выбрать все текущие и будущие подсети Tailscale, сети определённых узлов или отдельные подсети вручную. Можно также закрыть клиенту доступ через Tailscale. Режим «Все подсети» следует за одобренными маршрутами IPv4 и исключает локальные сети роутера и маршрут по умолчанию. При обновлении сохраняются прежние разрешения, в том числе сочетания ручных подсетей и выбранных узлов.
+
+**English.** Device access now lets each client follow all current and future Tailscale subnets, follow specific peers, or use a manual subnet list. You can also block a client's access through Tailscale. All subnets follows approved IPv4 routes and excludes the router's local networks and the default route. Existing rules keep their permissions on upgrade, including combinations of manual subnets and peer grants.
+
 ## 1.5.0
 
 **Русский.** В разделе «Доступ устройств» теперь можно выбрать телефон или другой узел Tailscale как источник подсетей для конкретного клиента Keenetic. Панель показывает активные IPv4-сети, подхватывает новые маршруты и снимает автоматические разрешения при их отзыве. Ручные правила сохраняются отдельно. Добавлены предварительный просмотр изменений, удаление последнего правила с подтверждением и команды SSH для проверки и применения.

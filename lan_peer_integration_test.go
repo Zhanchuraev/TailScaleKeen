@@ -53,6 +53,22 @@ func TestLANPeerPacketNamespace(t *testing.T) {
 		writeTestJSON(t, filepath.Join(dir, "status"), M{"BackendState": "Running", "Self": snap["self"], "Peer": M{"phone": peersOf(snap)[0]}})
 	}
 	const host = "198.51.100.38/32"
+	if mode := os.Getenv("TSK_PACKET_MODE"); mode != "" {
+		if mode != "all" && mode != "deny" {
+			t.Fatal("unexpected device mode")
+		}
+		set(host)
+		if _, err := n.changeLAN(deviceLANParams(mode)); err != nil {
+			t.Fatal(err)
+		}
+		if err := n.reconcileLAN(true); err != nil {
+			t.Fatal(err)
+		}
+		if lanDeviceMode(n.lanCurrent(), testHostA) != mode {
+			t.Fatal("mode was not preserved")
+		}
+		return
+	}
 	set()
 	if _, err := n.changeLAN(peerLANParams("phone")); err != nil {
 		t.Fatal(err)

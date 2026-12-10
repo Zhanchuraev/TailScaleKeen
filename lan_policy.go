@@ -55,7 +55,7 @@ func lanNormalize(p M) (M, error) {
 		bkey = "bridges"
 	}
 	for key := range p {
-		if key != bkey && key != "mode" && key != "devices" && key != "subnets" && key != "grants" && key != "peer_grants" {
+		if key != bkey && key != "mode" && key != "devices" && key != "subnets" && key != "grants" && key != "peer_grants" && key != "device_modes" {
 			return nil, E("Укажите режим, сегменты LAN, устройства и подсети")
 		}
 	}
@@ -133,9 +133,6 @@ func lanNormalize(p M) (M, error) {
 			m["peer_grants"] = g
 		}
 	}
-	if len(nets) == 0 && m["peer_grants"] == nil {
-		return nil, E("Допустимо до 16 устройств и от 1 до 64 подсетей")
-	}
 	if bkey == "bridges" {
 		m[bkey] = bridges
 	} else {
@@ -167,6 +164,14 @@ func lanNormalize(p M) (M, error) {
 			saved[row] = netUnique(v)
 		}
 		m["grants"] = saved
+	}
+	if raw, present := p["device_modes"]; present {
+		if err := lanModes(m, raw); err != nil {
+			return nil, err
+		}
+	}
+	if len(nets) == 0 && !lanDynamic(m) && !lanDenyOnly(m) {
+		return nil, E("Допустимо до 16 устройств и от 1 до 64 подсетей")
 	}
 	return m, nil
 }
@@ -336,11 +341,14 @@ func (n *networkRuntime) lanWanted(params, snap, prior M) (M, error) {
 	if _, present := params["peer_grants"]; !present && gs(c, "mode") == "selected" && len(gm(prior, "peer_grants")) > 0 {
 		return nil, E("Обновите страницу и проверьте автоматические правила", 409)
 	}
+	if gs(c, "mode") == "selected" && prior["device_modes"] != nil && c["device_modes"] == nil {
+		return nil, E("Обновите страницу и проверьте режимы доступа", 409)
+	}
 	if gs(snap, "backend_state") != "Running" || !gb(snap, "online") {
 		return nil, E("Сначала подключите роутер к сети Tailscale")
 	}
 	prefs := gm(snap, "prefs")
-	if gs(prefs, "ExitNodeID") != "" && !gb(prefs, "ExitNodeAllowLANAccess") {
+	if !lanDenyOnly(c) && gs(prefs, "ExitNodeID") != "" && !gb(prefs, "ExitNodeAllowLANAccess") {
 		return nil, E(lanExitAccessRequired, 409)
 	}
 	addresses, e := n.addresses()
@@ -358,7 +366,7 @@ func (n *networkRuntime) lanWanted(params, snap, prior M) (M, error) {
 		}
 	}
 	local = lanWithAdvertised(local, prefs)
-	if len(gm(c, "peer_grants")) > 0 {
+	if lanDynamic(c) {
 		if e := lanBindPeers(c, snap, prior, local); e != nil {
 			return nil, e
 		}
@@ -426,7 +434,7 @@ func (n *networkRuntime) lanWanted(params, snap, prior M) (M, error) {
 	}
 	// A source-only subscription on a router already accepting routes doesn't
 	// need to change how the router itself reaches its ZeroTier peers.
-	if len(strList(c["subnets"])) == 0 && gb(prefs, "RouteAll") && len(strList(prior["zero_tier_sources"])) == 0 {
+	if lanDenyOnly(c) || (len(strList(c["subnets"])) == 0 && gb(prefs, "RouteAll") && len(strList(prior["zero_tier_sources"])) == 0) {
 		zt = nil
 	}
 	c["zero_tier_sources"] = netUnique(zt)
@@ -464,11 +472,12 @@ func (n *networkRuntime) lanPreview(params M) (M, error) {
 	}
 	add("Сегменты LAN", shown(prior), shown(wanted))
 	add("Подсети", prior["subnets"], wanted["subnets"])
-	if wanted["bridges"] != nil && prior["bridges"] == nil {
+	if wanted["bridges"] != nil && prior["bridges"] == nil && len(lanManagedSubnets(wanted)) > 0 {
 		add("Через Tailscale из остальных сегментов", "По системным правилам", "Закрыто к указанным подсетям")
 	}
 	before, after := lanGrants(prior), lanGrants(wanted)
 	for _, row := range netUnique(append(netSorted(before), netSorted(after)...)) {
+		add("Режим доступа · "+row, lanModeName(prior, row), lanModeName(wanted, row))
 		a, z := before[row], after[row]
 		if a == nil {
 			a = []string{}

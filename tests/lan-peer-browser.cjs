@@ -50,7 +50,7 @@ test('automatic only from a clean policy with explicit selection',async t=>{
  await page.locator('[data-lan-choice]').first().click();
  await page.locator('[data-lan-peer]').selectOption(peer.ID);
  await page.locator('[data-lan-peer-add]').click();
- assert.deepEqual(await plan(), {mode:'selected',bridges:['br0'],subnets:[],devices:[a],grants:{[a]:[]},peer_grants:{[a]:[peer.ID]}});
+ assert.deepEqual(await plan(), {mode:'selected',bridges:['br0'],subnets:[],devices:[a],grants:{[a]:[]},peer_grants:{[a]:[peer.ID]},device_modes:{[a]:'peers'}});
  assert.match(await page.locator('#confirm-changes').innerText(),/Subnet sources/);
 });
 test('existing source, pending source and missing source remain editable without granting a manual route',async t=>{
@@ -109,6 +109,7 @@ test('a route change refreshes the active prefixes and preserves unsaved edits a
  const lan={...saved,peer_routes:{[peer.ID]:[]},subnets:['203.0.113.0/24']};
  const {page,plan}=await fixture(t,lan,'en');
  assert.match(await page.locator('[data-lan-peer-rows]').innerText(),/No active subnets/);
+ await page.locator('[data-lan-combine]').check();
  await page.locator('[data-lan-fixed]').check();
  const select=page.locator('[data-lan-peer]');
  await select.selectOption(extra.ID);
@@ -144,4 +145,61 @@ test('a concurrent edit leaves the open draft and its original revision intact',
  await page.evaluate(()=>refresh(false));
  assert.equal(await page.locator('[data-lan-peer-remove]').count(),2);
  assert.deepEqual((await plan()).peer_grants,{[a]:[peer.ID,extra.ID]});
+});
+test('one card can switch to all while another keeps its static grants',async t=>{
+ const fixed=['203.0.113.0/24'];
+ const {page,plan}=await fixture(t,{...saved,devices:[a,b],device_bridges:{[a]:'br0',[b]:'br0'},subnets:fixed,grants:{[a]:fixed,[b]:fixed}},'en');
+ const mode=page.locator('[data-lan-mode]');
+ assert.equal(await mode.inputValue(),'peers');
+ assert.equal(await page.locator('[data-lan-combine]').isChecked(),true);
+ assert.deepEqual(await mode.locator('option').allTextContents(),['All Tailscale subnets','Selected Tailscale devices','Manual subnets','Block access']);
+ await mode.selectOption('all');
+ assert.match(await page.locator('[data-lan-automatic]').innerText(),/before applying/);
+ assert.equal(await page.locator('[data-lan-peer], [data-lan-fixed]').count(),0);
+ await page.locator('[data-lan-index="1"]').click();
+ assert.equal(await mode.inputValue(),'manual');
+ assert.equal(await page.locator('[data-lan-fixed]').isChecked(),true);
+ const params=await plan();
+ assert.deepEqual(params.device_modes,{[a]:'all',[b]:'manual'});
+ assert.deepEqual(params.grants,{[a]:[],[b]:fixed});
+ assert.deepEqual(params.peer_grants,{[a]:[],[b]:[]});
+ assert.deepEqual(params.subnets,fixed);
+});
+test('active automatic routes refresh without rewriting an open draft',async t=>{
+ const lan={...saved,peer_grants:{},device_modes:{[a]:'all'},peer_routes:{'*':['198.51.100.0/24']}};
+ const {page,plan}=await fixture(t,lan);
+ const live=page.locator('[data-lan-automatic]');
+ assert.equal(await live.innerText(),'198.51.100.0/24');
+ lan.peer_routes['*']=['203.0.113.9/32'];
+ await page.evaluate(()=>refresh(false));
+ assert.equal(await live.innerText(),'203.0.113.9/32');
+ await page.locator('[data-lan-mode]').selectOption('deny');
+ await page.evaluate(()=>refresh(false));
+ assert.match(await page.locator('.lan-mode-info').innerText(),/заблокирует IPv4/);
+ const params=await plan();
+ assert.deepEqual(params.device_modes,{[a]:'deny'});
+ assert.deepEqual(params.grants,{[a]:[]});
+ assert.equal(params.peer_routes,undefined);
+ assert.deepEqual(params.subnets,[]);
+});
+test('switching off the duplicate fixed grant keeps only the selected source',async t=>{
+ const fixed=['198.51.100.0/24'];
+ const {page,plan}=await fixture(t,{...saved,grants:{[a]:fixed},subnets:fixed});
+ await page.locator('[data-lan-combine]').uncheck();
+ assert.equal(await page.locator('[data-lan-fixed]').count(),0);
+ const params=await plan();
+ assert.deepEqual(params.device_modes,{[a]:'peers'});
+ assert.deepEqual(params.grants,{[a]:[]});
+ assert.deepEqual(params.peer_grants,saved.peer_grants);
+});
+test('blocked device remains blocked when manually selecting another device',async t=>{
+ const lan={...saved,device_modes:{[a]:'deny'},peer_grants:{},peer_routes:{},subnets:['203.0.113.0/24']};
+ const {page,plan}=await fixture(t,lan,'en');
+ assert.equal(await page.locator('[data-lan-mode]').inputValue(),'deny');
+ await page.locator('[data-lan-open]').click();
+ await page.locator('[data-lan-choice]').nth(1).click();
+ await page.locator('[data-lan-fixed]').check();
+ const params=await plan();
+ assert.deepEqual(params.device_modes,{[a]:'deny',[b]:'manual'});
+ assert.deepEqual(params.grants,{[a]:[],[b]:lan.subnets});
 });

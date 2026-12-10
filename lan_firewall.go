@@ -156,6 +156,15 @@ func (t lanTable) body(c M, tun string) []string {
 	nets := lanActiveSubnets(c)
 	scoped := c["bridges"] != nil
 	v := []string{}
+	if t.name == "filter" {
+		// This jump precedes existing LAN forwarding rules. Block the MAC
+		// even if a legacy policy routes this host into the tunnel first.
+		for _, s := range sources {
+			if s.mac != "" && lanDeviceMode(c, s.address+" "+s.mac) == "deny" {
+				v = append(v, "-A "+t.head+" -i "+s.bridge+" -o "+tun+" -m mac --mac-source "+s.mac+" -j DROP")
+			}
+		}
+	}
 	if len(nets) == 0 {
 		return v
 	}
@@ -167,14 +176,26 @@ func (t lanTable) body(c M, tun string) []string {
 		}
 		return v
 	}
+	managed := lanManagedSubnets(c)
 	for _, b := range bridges {
-		for _, d := range nets {
+		for _, d := range managed {
 			v = append(v, "-A "+t.head+" -i "+b+" -d "+d+" -j "+t.guard)
+		}
+	}
+	// New wildcard-only destinations are scoped to their subscribers.
+	// Do not take over an unrelated device's existing path to the same IP.
+	for _, s := range sources {
+		if s.mac != "" && lanDeviceMode(c, s.address+" "+s.mac) == "all" {
+			for _, d := range s.routes {
+				if !slices.Contains(managed, d) {
+					v = append(v, "-A "+t.head+" -i "+s.bridge+" -s "+s.address+" -d "+d+" -j "+t.guard)
+				}
+			}
 		}
 	}
 	if t.name == "filter" {
 		if scoped {
-			for _, d := range nets {
+			for _, d := range managed {
 				v = append(v, "-A "+t.head+" -i br+ -o "+tun+" -d "+d+" -j DROP")
 			}
 		}
@@ -435,7 +456,7 @@ func (n *networkRuntime) changeLAN(p M) (M, error) {
 	}
 	accepted := gb(gm(snap, "prefs"), "RouteAll")
 	restore, ok := old["restore_accept_routes"].(bool)
-	if !ok {
+	if !ok || lanDenyOnly(old) {
 		restore = accepted
 	}
 	on := gs(c, "mode") != "off"
@@ -445,7 +466,7 @@ func (n *networkRuntime) changeLAN(p M) (M, error) {
 	if e = n.syncLAN(c, old, true); e != nil {
 		return nil, e
 	}
-	next := on || restore
+	next := (on && !lanDenyOnly(c)) || restore
 	if e = writeJSON(n.path("lan-access-pending.json"), M{"prior": old, "wanted": c, "accepted": accepted, "new_accept": next, "had_hook": hadHook}); e != nil {
 		return nil, e
 	}
@@ -489,7 +510,7 @@ func (n *networkRuntime) reconcileLAN(recoverOnly bool) error {
 	if gs(c, "mode") == "off" {
 		return nil
 	}
-	if len(gm(c, "peer_grants")) > 0 {
+	if lanDynamic(c) {
 		var err error
 		c, err = n.refreshLANPeers(c)
 		if err != nil {

@@ -85,7 +85,7 @@ func (r *keenRouter) prefixes(snap M, family string) ([]string, error) {
 	allowed := map[netip.Prefix]bool{}
 	set := map[string]bool{}
 	lan := readJSON(filepath.Join(r.s.state, "lan-access.json"))
-	restrict := (gs(lan, "mode") == "selected" || gs(lan, "mode") == "all") && !gb(lan, "restore_accept_routes")
+	restrict := (gs(lan, "mode") == "selected" || gs(lan, "mode") == "all") && !lanDenyOnly(lan) && !gb(lan, "restore_accept_routes")
 	peers := append([]M{gm(snap, "self")}, nativeMaps(snap["peers"])...)
 	for _, p := range peers {
 		values := strList(p["TailscaleIPs"])

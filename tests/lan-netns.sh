@@ -81,4 +81,24 @@ if probe guest 198.51.100.38; then
     echo 'Automatic subnet leaked to the unselected segment' >&2
     exit 1
 fi
+# Switching to all removes the previous single-source policy. The guest's
+# pre-existing exit-node path must not be claimed by this one-client rule.
+device_mode() {
+    TSK_PACKET_NAMESPACE=1 TSK_PACKET_MODE="$1" "$TSK_PACKET_TEST" -test.run '^TestLANPeerPacketNamespace$'
+}
+device_mode all
+probe home 198.51.100.38
+probe guest 198.51.100.38
+# Older installations can have early routing and allow rules outside the panel.
+ip rule add pref 8 from 192.0.2.2 to 198.51.100.38 iif br0 lookup 52
+iptables -I FORWARD 1 -i br0 -o opkgtun0 -j ACCEPT
+device_mode deny
+if probe home 198.51.100.38; then
+    echo 'Blocked device reached tunnel through legacy rules' >&2
+    exit 1
+fi
+iptables -t filter -L TSKL_FWD -nvx | awk '$3 == "DROP" && $1 > 0 { matched=1 } END { exit !matched }'
+probe guest 198.51.100.38
+device_mode all
+probe home 198.51.100.38
 ROUTER

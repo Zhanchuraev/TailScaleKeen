@@ -40,7 +40,7 @@ On a fresh install the panel listens on all IPv4 interfaces on port 8092. Router
 | --- | --- |
 | Advertise a local network | Open **Subnets and DNS → Subnets behind this router**. Enter one local CIDR per line, for example `192.168.10.0/24`. Click **Review routes**, apply the changes, then approve the advertised routes on your Tailscale or Headscale controller. |
 | Reach networks advertised by other routers | In **Subnets and DNS**, enable **Accept routes from other devices** and click **Save settings**. The advertising peer must be online, its route approved and the tailnet policy must allow the traffic. |
-| Give one LAN device access | Open **Network rules → Device access**. Under **Keenetic segments**, select the LAN segment. Choose **Per device** as the **Access mode**, then click **+ Add from Keenetic**. Search by name, IP or MAC, choose the device and tick its destination subnets. Click **Review and save**, then **Apply**. Reserve its IP in Keenetic for a persistent rule. |
+| Give one LAN device access | Open **Network rules → Device access**. Under **Keenetic segments**, select the LAN segment. Choose **Per device** as the **Access mode**, then click **+ Add from Keenetic**. Search by name, IP or MAC, choose the device and set **Access for this device**. Click **Review and save**, then **Apply**. Reserve its IP in Keenetic for a persistent rule. |
 | Give different clients different networks | Add a separate client card for each device and tick its permitted subnets. Selecting all destinations on one card applies only to that client. Open **Advanced settings → Remote subnets** to add missing IPv4 networks, or click **Add networks from Tailscale**. |
 | Allow an entire segment | Under **Keenetic segments**, select the segments. Under **Advanced settings → Access mode**, choose **All devices on selected segments**. Review the destination list before applying. Removing a prefix from the managed list also removes this section's restriction for that prefix. Turning off the feature restores the previous route-acceptance setting. |
 | Configure DNS and subnet forwarding | **Use DNS settings from the server** applies tailnet DNS to the router client. SNAT rewrites the source for subnet traffic and usually simplifies the return path. The stateful filtering and incoming-connection options control different aspects of forwarding and peer access. Review their effect on your topology before applying. |
@@ -49,10 +49,23 @@ LAN access rules apply on the router to devices behind the selected interfaces. 
 
 You can revoke existing permissions while a subnet route is unavailable. The panel checks routes for newly granted access.
 
+### Choose access for each device
+
+Open a client card in **Device access**. The **Access for this device** menu applies only to that card.
+
+| Choice | Effect |
+|---|---|
+| **All Tailscale subnets** | Automatically follows eligible current and future IPv4 networks from all online primary subnet routers in this tailnet. The card shows active prefixes after you apply the rule. New destinations unique to this mode leave other clients' existing paths alone. |
+| **Selected Tailscale devices** | Follows the chosen sources, including a phone that changes Wi-Fi. Select **Also allow manual subnets** to keep fixed exceptions. |
+| **Manual subnets** | Tick specific networks. **Allow all** selects today's list. Add destinations under **Advanced settings → Remote subnets**. |
+| **Block access** | Blocks IPv4 forwarding from this device's MAC and LAN segment to the router's Tailscale tunnel, including exit nodes. Ordinary WAN traffic stays unchanged. This does not block an independent VPN running on the device. |
+
+The upgrade preserves existing permissions. A card with both fixed and automatic grants opens with **Also allow manual subnets** selected. Clear that box to follow the source alone. A fixed grant survives a source going offline. Removing a card removes its rule, including any explicit block. The shared managed list remains editable under **Advanced settings**.
+
 ### Follow a phone's advertised networks
 
 1. Open **Network rules → Device access** in **Per device** mode. Select the LAN segment and the computer's card, or use **+ Add from Keenetic**.
-2. Under **Subnets from Tailscale devices**, choose the phone by name and address and click **Add**. You can leave **Manual subnets** empty.
+2. Choose **Selected Tailscale devices**. Under **Subnets from Tailscale devices**, choose the phone by name and address and click **Add**. Leave **Also allow manual subnets** clear to follow that phone alone.
 3. Click **Review and save**, verify the client, source and active networks, then click **Apply**. A source with no active routes stays configured until a route appears.
 4. To replace a source, add its replacement first, then click **Remove** next to the old source. **Remove rule** removes the client card. Review and apply your changes. Deleting the last rule restores normal router policy.
 
@@ -61,6 +74,8 @@ The panel checks primary routes about every 20 seconds. When a phone changes Wi-
 Choose trusted sources only. Future subnets are included and per-device rules restrict other clients' access to managed destinations. Use manual subnets for a fixed list. Up to 64 IPv4 prefixes in total are supported, including /32 hosts. Default routes, reserved ranges, local networks and conflicting routes are excluded. Exit node selection is independent. Configure subnet advertising, route approval and tailnet permissions separately.
 
 For root automation, `tailscalekeen lan-access-plan` and `tailscalekeen lan-access-apply` read up to 64 KiB of JSON from stdin. Send the complete policy in `params`. To apply, include the top-level `revision` returned by the plan. If another operator has edited the rules, review a fresh plan.
+
+In `selected` mode send `bridges`, and use each exact `"IPv4 MAC"` row from `devices` as a key in `device_modes`, `grants` and `peer_grants`. Values for `device_modes` are `all`, `peers`, `manual`, `deny` or `mixed` (manual and selected sources). Both grant arrays must be empty for `all` and `deny`. Use stable peer IDs for `peer_grants` and prefixes from `subnets` for `grants`. The router calculates `peer_routes`, including the shared `*` entry for automatic access. Do not send this derived field.
 
 ## Keenetic integration and internet exit
 

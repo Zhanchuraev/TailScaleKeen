@@ -35,7 +35,8 @@ func (s *Service) readOperation(op string, p M) (any, error) {
 }
 
 func (s *Service) checkLANSettings(p, snap M) error {
-	if gs(s.lanCurrent(), "mode") == "off" {
+	lan := s.lanCurrent()
+	if gs(lan, "mode") == "off" || lanDenyOnly(lan) {
 		return nil
 	}
 	if p["accept_routes"] == false {
