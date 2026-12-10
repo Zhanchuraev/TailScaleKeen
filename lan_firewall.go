@@ -42,7 +42,8 @@ func lanSources(c M) []lanSource {
 		for _, row := range netSorted(g) {
 			p := strings.Fields(row)
 			if len(p) == 2 {
-				out = append(out, lanSource{lanDevBridge(c, row), p[0], p[1], strList(g[row])})
+				routes := append(slices.Clone(strList(g[row])), lanPeerDestinations(c, row)...)
+				out = append(out, lanSource{lanDevBridge(c, row), p[0], p[1], netUnique(routes)})
 			}
 		}
 	}
@@ -152,9 +153,12 @@ func (n *networkRuntime) ruleChanges(c, prior M) ([]lanChange, error) {
 func (t lanTable) body(c M, tun string) []string {
 	bridges := lanBridges(c)
 	sources := lanSources(c)
-	nets := strList(c["subnets"])
+	nets := lanActiveSubnets(c)
 	scoped := c["bridges"] != nil
 	v := []string{}
+	if len(nets) == 0 {
+		return v
+	}
 	if t.name == "nat" {
 		for _, s := range sources {
 			for _, dst := range s.routes {
@@ -179,6 +183,9 @@ func (t lanTable) body(c M, tun string) []string {
 		}
 	}
 	for _, s := range sources {
+		if len(s.routes) == 0 {
+			continue
+		}
 		base := "-A " + t.guard
 		if scoped {
 			base += " -i " + s.bridge
@@ -481,6 +488,13 @@ func (n *networkRuntime) reconcileLAN(recoverOnly bool) error {
 	c := n.lanCurrent()
 	if gs(c, "mode") == "off" {
 		return nil
+	}
+	if len(gm(c, "peer_grants")) > 0 {
+		var err error
+		c, err = n.refreshLANPeers(c)
+		if err != nil {
+			return err
+		}
 	}
 	if recoverOnly {
 		if e := n.hook(lanHook, lanHookScript, true); e != nil {

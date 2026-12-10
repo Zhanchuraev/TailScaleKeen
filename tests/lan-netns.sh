@@ -74,4 +74,11 @@ if probe home; then
     exit 1
 fi
 probe home 198.51.100.38
+ip route add 198.51.100.38/32 via 203.0.113.2 dev opkgtun0 onlink table 52
+TSK_PACKET_NAMESPACE=1 "$TSK_PACKET_TEST" -test.run '^TestLANPeerPacketNamespace$'
+probe home 198.51.100.38
+if probe guest 198.51.100.38; then
+    echo 'Automatic subnet leaked to the unselected segment' >&2
+    exit 1
+fi
 ROUTER

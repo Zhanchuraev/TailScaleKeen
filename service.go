@@ -191,7 +191,7 @@ func (s *Service) dashboard() (M, error) {
 		"tailscale":           snap,
 		"devices":             devs,
 		"lan_access":          lan,
-		"lan_access_revision": policyRevision(lan),
+		"lan_access_revision": lanRevision(lan),
 		"jobs":                jobs,
 		"metrics":             s.metrics(snap),
 		"system":              M{"architecture": machineName(), "kernel": kernel, "uptime": s.uptime()},

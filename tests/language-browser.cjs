@@ -82,19 +82,22 @@ test('RU/EN at login persists after reload and translates server validation', as
     await page.goto(origin);
     await page.locator('#login-form').waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'),'ru');
-    const english = page.locator('#login-screen [data-language=en]');
-    await english.click();
+    const language = page.locator('#login-form #login-language');
+    assert.equal(await language.inputValue(),'ru');
+    await language.selectOption('en');
     await page.getByRole('heading',{name:'Sign in to TailScaleKeen'}).waitFor();
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('lang'),'en');
-    assert.equal(await english.getAttribute('aria-pressed'),'true');
+    assert.equal(await language.inputValue(),'en');
+    assert.equal(await language.getAttribute('aria-label'),'Language');
     await page.getByLabel('Username',{exact:true}).first().fill('router');
     await page.locator('#login-form [name=password]').fill('bad-password');
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
     await page.getByText('Incorrect username or password',{exact:true}).waitFor();
     page.once('dialog', d => d.dismiss());
-    await page.locator('#login-screen [data-language=ru]').click();
+    await language.selectOption('ru');
     assert.equal(await page.locator('html').getAttribute('lang'),'en');
+    assert.equal(await language.inputValue(),'en');
     assert.equal(await page.locator('#login-form [name=password]').inputValue(),'bad-password');
 });
 
@@ -105,8 +108,13 @@ test('account setup keeps language controls clear and identifies a mismatched pa
     await page.goto(origin+'/?lang=en');
     await page.locator('#password-confirm-label').waitFor();
     const card=await page.locator('#login-form').boundingBox();
-    const language=await page.locator('#login-screen .language-switch').boundingBox();
-    assert.ok(card.y>=language.y+language.height,'language switch should clear the form on short screens');
+    const submit=await page.locator('#login-form [type=submit]').boundingBox();
+    const language=await page.locator('#login-form #login-language').boundingBox();
+    const hint=await page.locator('#login-hint').boundingBox();
+    assert.ok(language.y>=submit.y+submit.height&&language.y+language.height<=hint.y,
+        'language picker should fit between the submit button and the hint on short screens');
+    assert.ok(language.x>=card.x&&language.x+language.width<=card.x+card.width);
+    assert.equal(await page.locator('#login-language').inputValue(),'en');
 
     await page.getByLabel('Username',{exact:true}).first().fill('router');
     const password=page.locator('#login-password'), confirmation=page.locator('#login-form [name=password_confirm]');
@@ -127,11 +135,26 @@ test('account setup keeps language controls clear and identifies a mismatched pa
     assert.equal(await page.locator('#login-error').innerText(),'');
 });
 
-test('English pages translate controls but preserve hostnames, notes and log output', async t => {
-    const page=await fixture(t,true);
+test('language chosen at sign-in translates controls but preserves hostnames, notes and log output', async t => {
+    const page=await fixture(t,false);
+    let authenticated=false;
+    await page.route('**/api/session',route=>route.fulfill({json:{
+        configured:true, authenticated, version:'1.2.0', user:'router', csrf:'fixture',
+    }}));
+    await page.route('**/api/login',route=>{authenticated=true;return route.fulfill({json:{authenticated}});});
+    await page.route('**/api/logout',route=>{authenticated=false;return route.fulfill({json:{}});});
+    const signIn=async lang=>{
+        await page.locator('#login-language').selectOption(lang);
+        await page.locator('html[lang="'+lang+'"] #login-form').waitFor();
+        await page.locator('#login-form [name=username]').fill('router');
+        await page.locator('#login-password').fill('fixture-password');
+        await page.locator('#login-form [type=submit]').click();
+        await page.locator('#app').waitFor();
+        assert.equal(await page.locator('#login-language').isVisible(),false);
+        assert.equal(await page.locator('#app [data-language], #app .language-switch, #app #login-language').count(),0);
+    };
     await page.goto(origin+'/#peers');
-    const toggle=page.locator('#app [data-language=en]');
-    await toggle.click();
+    await signIn('en');
     const title=page.locator('#main h1');
     await page.getByRole('heading',{name:'Devices',exact:true}).waitFor();
     assert.match(await page.locator('.peer-name').last().innerText(),/Устройство/);
@@ -146,7 +169,10 @@ test('English pages translate controls but preserve hostnames, notes and log out
         assert.doesNotMatch(main.replaceAll('Устройство','').replaceAll('Пароль','').replaceAll('Панель',''),/[А-Яа-яЁё]/u,hash);
     }
     await page.waitForFunction(()=>document.querySelector('#logs-output')?.textContent.includes('Панель'));
-    await page.locator('#app [data-language=ru]').click();
+    await page.locator('#theme').click();
+    await page.locator('#logout').click();
+    await page.locator('#login-form').waitFor();
+    await signIn('ru');
     await page.getByRole('heading',{name:'Журналы',exact:true}).waitFor();
     assert.equal(await title.innerText(),'Журналы');
 });

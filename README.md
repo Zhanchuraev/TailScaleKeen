@@ -49,6 +49,19 @@ LAN access rules apply on the router to devices behind the selected interfaces. 
 
 You can revoke existing permissions while a subnet route is unavailable. The panel checks routes for newly granted access.
 
+### Follow a phone's advertised networks
+
+1. Open **Network rules → Device access** in **Per device** mode. Select the LAN segment and the computer's card, or use **+ Add from Keenetic**.
+2. Under **Subnets from Tailscale devices**, choose the phone by name and address and click **Add**. You can leave **Manual subnets** empty.
+3. Click **Review and save**, verify the client, source and active networks, then click **Apply**. A source with no active routes stays configured until a route appears.
+4. To replace a source, add its replacement first, then click **Remove** next to the old source. **Remove rule** removes the client card. Review and apply your changes. Deleting the last rule restores normal router policy.
+
+The panel checks primary routes about every 20 seconds. When a phone changes Wi-Fi, its newly advertised and approved networks follow it. Automatic grants disappear when the source goes offline or withdraws a route. Manual grants stay in place. Sources are bound to stable node IDs in the current Tailscale network. Select the device again if it registers under a new ID.
+
+Choose trusted sources only. Future subnets are included and per-device rules restrict other clients' access to managed destinations. Use manual subnets for a fixed list. Up to 64 IPv4 prefixes in total are supported, including /32 hosts. Default routes, reserved ranges, local networks and conflicting routes are excluded. Exit node selection is independent. Configure subnet advertising, route approval and tailnet permissions separately.
+
+For root automation, `tailscalekeen lan-access-plan` and `tailscalekeen lan-access-apply` read up to 64 KiB of JSON from stdin. Send the complete policy in `params`. To apply, include the top-level `revision` returned by the plan. If another operator has edited the rules, review a fresh plan.
+
 ## Keenetic integration and internet exit
 
 **OpkgTun.** The installer detects the supported client tunnel or selects an available OpkgTun for a fresh installation. Open **Keenetic connection → Check connection**. If the tunnel is marked **Missing**, click **Create Tailscale connection**. Review the proposed commands. A tunnel already held by a running client may require a brief interruption, so open the panel through the LAN for this operation. The panel checks that the same client comes back online. A grey firmware status indicator alone does not establish a tunnel failure. Use the peer connection diagnostic to check actual reachability.

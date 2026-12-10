@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"time"
 )
@@ -12,6 +13,52 @@ import (
 var thirdPartyNotices string
 
 const panelState = "/opt/etc/tailscale-panel"
+
+// Read stdin before taking the shared lock so an idle CLI cannot block the
+// web editor, maintenance or network hooks. Keep the same plan and transaction
+// checks as an edit submitted from the web UI.
+func (s *Service) lanCLI(input io.Reader, apply bool) (any, error) {
+	const limit = 64 << 10
+	raw, err := io.ReadAll(io.LimitReader(input, limit+1))
+	if err != nil || len(raw) > limit {
+		return nil, E("Не удалось прочитать правила LAN или превышен размер 64 КиБ")
+	}
+	var req M
+	if json.Unmarshal(raw, &req) != nil || gm(req, "params") == nil {
+		return nil, E("Ожидается JSON с объектом params")
+	}
+	for k := range req {
+		if k != "params" && k != "revision" {
+			return nil, E("Допускаются только поля params и revision")
+		}
+	}
+	revision := gs(req, "revision")
+	if _, supplied := req["revision"]; (apply || supplied) && revision == "" {
+		return nil, E("Укажите revision из результата lan-access-plan")
+	}
+	var result any
+	err = withOpLock(s.state, func() error {
+		if s.updateActive() {
+			return E("Сначала дождитесь завершения обновления панели", 409)
+		}
+		if !apply {
+			var e error
+			result, e = networkOp(s, "lan-plan", gm(req, "params"))
+			return e
+		}
+		details := M{"action": "lan_access", "source": "cli"}
+		s.event("action_started", details)
+		var e error
+		result, e = s.executePlan(M{"action": "lan_access", "params": req["params"], "revision": revision}, func(string) {})
+		if e != nil {
+			s.event("action_failed", details)
+		} else {
+			s.event("action_done", details)
+		}
+		return e
+	})
+	return result, err
+}
 
 func manageCLI(args []string) error {
 	if len(args) == 0 {
@@ -40,6 +87,13 @@ func manageCLI(args []string) error {
 		return nil
 	}
 	s := NewService(panelState)
+	if name == "lan-access-plan" || name == "lan-access-apply" {
+		result, err := s.lanCLI(os.Stdin, name == "lan-access-apply")
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
+	}
 	if name == "legacy-policy-sync" || name == "legacy-policy-daemon" {
 		_, err := routerOp(s, name, M{})
 		return err

@@ -128,7 +128,7 @@ func (s *Service) plan(fields M) (M, error) {
 			if action == "native_create" {
 				value, err = routerOp(s, "native-plan", params)
 			} else {
-				if action == "lan_access" && fields["lan_revision"] != nil && fields["lan_revision"] != policyRevision(s.lanCurrent()) {
+				if action == "lan_access" && fields["lan_revision"] != nil && fields["lan_revision"] != lanRevision(s.lanCurrent()) {
 					return nil, E("Правила доступа изменились после открытия страницы. Обновите список.", 409)
 				}
 				op := "lan-plan"

@@ -55,7 +55,7 @@ func lanNormalize(p M) (M, error) {
 		bkey = "bridges"
 	}
 	for key := range p {
-		if key != bkey && key != "mode" && key != "devices" && key != "subnets" && key != "grants" {
+		if key != bkey && key != "mode" && key != "devices" && key != "subnets" && key != "grants" && key != "peer_grants" {
 			return nil, E("Укажите режим, сегменты LAN, устройства и подсети")
 		}
 	}
@@ -81,7 +81,7 @@ func lanNormalize(p M) (M, error) {
 	}
 	devices, ok := netStrings(p["devices"])
 	subnets, ok2 := netStrings(p["subnets"])
-	if !ok || !ok2 || len(devices) > 16 || len(subnets) == 0 || len(subnets) > 64 {
+	if !ok || !ok2 || len(devices) > 16 || len(subnets) > 64 {
 		return nil, E("Допустимо до 16 устройств и от 1 до 64 подсетей")
 	}
 	entries := []string{}
@@ -121,6 +121,21 @@ func lanNormalize(p M) (M, error) {
 	nets = netPrefixSort(nets)
 	sort.Strings(entries)
 	m := M{"mode": mode, "devices": entries, "subnets": nets}
+	if raw, present := p["peer_grants"]; present {
+		g, err := lanPeerGrants(raw, entries)
+		if err != nil {
+			return nil, err
+		}
+		if len(g) > 0 {
+			if mode != "selected" || bkey != "bridges" || p["grants"] == nil {
+				return nil, E(lanInvalidPeers)
+			}
+			m["peer_grants"] = g
+		}
+	}
+	if len(nets) == 0 && m["peer_grants"] == nil {
+		return nil, E("Допустимо до 16 устройств и от 1 до 64 подсетей")
+	}
 	if bkey == "bridges" {
 		m[bkey] = bridges
 	} else {
@@ -318,6 +333,9 @@ func (n *networkRuntime) lanWanted(params, snap, prior M) (M, error) {
 	if gs(c, "mode") == "selected" && c["grants"] == nil && prior["grants"] != nil {
 		return nil, E("Обновите страницу и проверьте индивидуальные разрешения", 409)
 	}
+	if _, present := params["peer_grants"]; !present && gs(c, "mode") == "selected" && len(gm(prior, "peer_grants")) > 0 {
+		return nil, E("Обновите страницу и проверьте автоматические правила", 409)
+	}
 	if gs(snap, "backend_state") != "Running" || !gb(snap, "online") {
 		return nil, E("Сначала подключите роутер к сети Tailscale")
 	}
@@ -339,10 +357,10 @@ func (n *networkRuntime) lanWanted(params, snap, prior M) (M, error) {
 			zt = append(zt, r.addr.Addr().String())
 		}
 	}
-	for _, route := range strList(prefs["AdvertiseRoutes"]) {
-		a, e := netPrefix(route)
-		if e == nil && a.Addr().Is4() && a.Bits() > 0 {
-			local = append(local, a)
+	local = lanWithAdvertised(local, prefs)
+	if len(gm(c, "peer_grants")) > 0 {
+		if e := lanBindPeers(c, snap, prior, local); e != nil {
+			return nil, e
 		}
 	}
 	for _, s := range strList(c["subnets"]) {
@@ -406,6 +424,11 @@ func (n *networkRuntime) lanWanted(params, snap, prior M) (M, error) {
 		}
 		sources[d] = bridge
 	}
+	// A source-only subscription on a router already accepting routes doesn't
+	// need to change how the router itself reaches its ZeroTier peers.
+	if len(strList(c["subnets"])) == 0 && gb(prefs, "RouteAll") && len(strList(prior["zero_tier_sources"])) == 0 {
+		zt = nil
+	}
 	c["zero_tier_sources"] = netUnique(zt)
 	if c["bridges"] != nil {
 		c["lan_sources_by_bridge"] = networks
@@ -454,6 +477,8 @@ func (n *networkRuntime) lanPreview(params M) (M, error) {
 			z = []string{}
 		}
 		add(row, a, z)
+		add("Источники подсетей · "+row, lanPeerLabels(prior, row, snap), lanPeerLabels(wanted, row, snap))
+		add("Автоматические подсети · "+row, lanPeerDestinations(prior, row), lanPeerDestinations(wanted, row))
 	}
-	return M{"changes": diff, "commands": [][]string{}, "message": "Проверьте выбранные сегменты и разрешённые подсети.", "revision": policyRevision(prior)}, nil
+	return M{"changes": diff, "commands": [][]string{}, "message": "Проверьте выбранные сегменты и разрешённые подсети.", "revision": lanRevision(prior)}, nil
 }

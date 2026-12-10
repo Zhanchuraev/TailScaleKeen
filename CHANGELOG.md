@@ -1,5 +1,11 @@
 # Изменения
 
+## 1.5.0
+
+**Русский.** В разделе «Доступ устройств» теперь можно выбрать телефон или другой узел Tailscale как источник подсетей для конкретного клиента Keenetic. Панель показывает активные IPv4-сети, подхватывает новые маршруты и снимает автоматические разрешения при их отзыве. Ручные правила сохраняются отдельно. Добавлены предварительный просмотр изменений, удаление последнего правила с подтверждением и команды SSH для проверки и применения.
+
+**English.** Device access can now follow a phone or another Tailscale peer for each Keenetic client. The panel displays active IPv4 subnets, picks up newly approved routes and removes withdrawn automatic grants. Manual grants stay separate. Review source changes, confirm removal of the last rule or use the new SSH commands to preview and apply a policy.
+
 ## 1.4.4
 
 **Русский.** Перед откатом обновлятор проверяет, что новая служба остановилась. При сбое остановки сохраняются обе версии панели. Если исполняемый файл заменили при работающей службе, сценарий управления сохраняет PID процесса и сообщает причину ошибки.
