@@ -12,6 +12,7 @@ var actionLabels = map[string]string{
 	"disconnect": "Отключение клиента", "resume": "Возобновление", "restart": "Перезапуск", "logout": "Выход из сети",
 	"update_client": "Обновление клиента", "update_panel": "Обновление TailScaleKeen",
 	"awg": "Транспорт Tailscale", "install_awg": "Установка клиента с поддержкой AWG",
+	"update_awg": "Обновление Tailscale-AWG",
 }
 
 var routerReads = make(chan struct{}, 2)
@@ -105,6 +106,13 @@ func (s *Service) plan(fields M) (M, error) {
 		}
 		record["prefs_revision"] = policyRevision(gm(snap, "prefs"))
 		switch action {
+		case "update_awg":
+			if len(params) != 0 {
+				return nil, E("Это действие не принимает параметров")
+			}
+			if err = s.planAWGUpdate(snap, record, preview); err != nil {
+				return nil, err
+			}
 		case "install_awg":
 			if len(params) != 0 {
 				return nil, E("Это действие не принимает параметров")
@@ -184,6 +192,9 @@ func (s *Service) plan(fields M) (M, error) {
 		default:
 			if len(params) != 0 {
 				return nil, E("Это действие не принимает параметров")
+			}
+			if action == "update_client" && currentAWG(s) != "" {
+				return nil, E("Используйте отдельный канал обновлений Tailscale-AWG.", 409)
 			}
 			messages := map[string]string{"disconnect": "Временно отключить Tailscale, сохранив ключи и настройки", "resume": "Возобновить подключение с существующими настройками", "restart": "Перезапустить клиент без удаления устройства", "logout": "Выйти из сети. Для следующего подключения потребуется вход", "update_client": "Установить последний стабильный клиент с проверкой SHA256 и сохранением идентичности"}
 			preview["message"] = messages[action]
@@ -298,6 +309,8 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 	action := gs(r, "action")
 	log(actionLabels[action])
 	switch action {
+	case "update_awg":
+		return installClientPair(s, false, true, r)
 	case "install_awg":
 		if awgClientInstalled(s) {
 			return nil, E("Совместимый клиент уже установлен.")
@@ -314,6 +327,9 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 	case "update_panel":
 		return lifecycleOp(s, "panel-update-apply", M{"version": r["version"], "transaction": r["transaction"]})
 	case "update_client":
+		if currentAWG(s) != "" {
+			return nil, E(awgChannelError, 409)
+		}
 		return lifecycleOp(s, "client-update-apply", M{})
 	case "lan_access", "egress":
 		kind := "lan"

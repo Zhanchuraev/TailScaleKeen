@@ -186,7 +186,16 @@ func (s *Service) dashboard() (M, error) {
 	if port == nil {
 		port = float64(8092)
 	}
+	channel, release := "stable", ""
+	if tag := currentAWG(s); tag != "" {
+		channel = "awg"
+		if tag != awgUnknown {
+			release = tag
+		}
+	}
 	return M{
+		"client_channel":      channel,
+		"client_release":      release,
 		"panel_version":       Version,
 		"tailscale":           snap,
 		"devices":             devs,

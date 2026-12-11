@@ -111,11 +111,16 @@ func patchAWGLocal(socket string, profile M) error {
 }
 
 func (s *Service) awgInfo() M {
-	installed := awgClientInstalled(s)
-	info := M{"installed": installed, "available": false, "editable": false, "pending_restart": false, "mode": "wireguard", "trial": s.awgPublicTrial()}
-	if !installed {
+	tag := currentAWG(s)
+	info := M{"installed": tag != "", "available": false, "editable": false, "pending_restart": false, "mode": "wireguard", "trial": s.awgPublicTrial()}
+	if tag == "" {
 		return info
 	}
+	if tag == awgUnknown {
+		info["mode"], info["unverified"] = "unknown", true
+		return info
+	}
+	info["version"] = tag
 	status, err := s.readAWG()
 	if err != nil {
 		info["mode"] = "unknown"

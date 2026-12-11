@@ -45,7 +45,13 @@ Open **Client and panel → Tailscale transport**. WireGuard is the default. The
 
 The setting applies to the whole node. Ordinary clients and mismatched profiles may lose connectivity even if the control server shows them online. The shared profile contains a header protection key. This fork allows other compatible peers known to the router to request it through `awg sync`. Use a trusted network and secure transfer. Never enter device private keys or Headscale administrator credentials.
 
-The compatible build is pinned separately. The panel prevents a normal Tailscale update from silently replacing it. Keep the panel updated to receive compatible client revisions.
+### Updating Tailscale-AWG
+
+Open **Client and panel → Tailscale-AWG → Check for updates**. The button stays available even when the installed build is current. The panel checks [LiuTangLei releases](https://github.com/LiuTangLei/tailscale/releases) at sign-in and on request. **System monitor** shows an update with both revisions and a release notes link. An AWG-capable client stays on this channel even when its active transport is WireGuard.
+
+Version 1.7.1 recognizes the Linux ARM64 builds `v1.106.4`, `v1.106.4-r1` and `v1.106.4-r2`. Only `v1.106.4-r2` is an installation target. A newer upstream release without verified hashes in this panel is shown for information only. Check for a newer panel release. A failed check does not indicate that your client is current.
+
+Review the revisions and choose **Apply and restart** to proceed. Downloads are checked against the embedded sizes and SHA-256 hashes for both the CLI and daemon before stopping the service. Keep an independent management path available. The panel preserves the original backup in `before-awg` and puts the previous AWG pair and private state in `/opt/etc/tailscale-panel/client-update/previous-awg`. It checks the running build, node identity, addresses, preferences, transport and profile after restart. If a check fails it attempts to roll back. Keep both backup directories private.
 
 ## Routes, DNS and LAN access
 
@@ -116,7 +122,7 @@ For recognized legacy KGTS installations the installer migrates policy reconcili
 
 After signing in, open **System monitor**. The panel checks the stable releases of Tailscale and TailScaleKeen in the background. When an update is available, the monitor shows the component, its installed and available versions, and an update button. Select the button, review the change and choose **Apply** to install it. Checking at sign-in does not start an installation. Updating the Tailscale client briefly interrupts the tunnel.
 
-Open **Release notes** in the notice to see the panel release or the official Tailscale changelog. The panel footer links to the GitHub project.
+Open **Release notes** in the notice to see the panel release, official Tailscale changelog or the corresponding Tailscale-AWG release on GitHub. The panel footer links to the GitHub project.
 
 Open **Client and panel → Update TailScaleKeen WebUI**, review the version and click **Apply**. The update checks the release, keeps the previous code, restarts the web panel and probes its HTTP API. The result appears in the update window. Sign back in after restart. The panel account, port and client registration are preserved. Allow at least 64 MB of free space for a panel-only update.
 

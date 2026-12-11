@@ -1,5 +1,11 @@
 # Изменения
 
+## 1.7.1
+
+**Русский.** В «Клиенте и панели» для Tailscale-AWG снова доступна кнопка **Проверить обновления**. Панель показывает полную версию с ревизией, проверяет отдельный канал LiuTangLei и даёт ссылку на изменения. Установка требует подтверждения и сверки обоих файлов с закреплёнными SHA-256. При ошибке проверки после перезапуска панель пытается восстановить предыдущий клиент и состояние. Обычный канал Tailscale не подменяет AWG.
+
+**English.** **Check for updates** is available for Tailscale-AWG under **Client and panel**. The panel shows the full revision and checks the separate LiuTangLei release channel with links to release notes. Installation requires confirmation and both pinned SHA-256 hashes. If checks fail after restarting, the panel attempts to restore the previous client and state. The official Tailscale channel cannot replace AWG.
+
 ## 1.7.0
 
 **Русский.** В разделе «Клиент и панель» появился транспорт AmneziaWG 3.1 внутри Tailscale. Для ARM64 доступна отдельная установка совместимого клиента LiuTangLei. Панель проверяет контрольные суммы, сохраняет предыдущий клиент и проверяет регистрацию после замены. WireGuard остаётся включённым до отдельного подтверждения. Для AWG можно создать или импортировать общий JSON. Если не подтвердить связь за 120 секунд, панель попытается вернуть прежний режим.

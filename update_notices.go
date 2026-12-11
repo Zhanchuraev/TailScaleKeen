@@ -12,6 +12,7 @@ type clientFileState [2]struct {
 	inode    uint64
 	size     int64
 	modified int64
+	changed  int64
 }
 
 func installedClientFiles(bin string) (state clientFileState) {
@@ -20,6 +21,7 @@ func installedClientFiles(bin string) (state clientFileState) {
 			state[i].size = info.Size()
 			state[i].modified = info.ModTime().UnixNano()
 			state[i].inode = info.Sys().(*syscall.Stat_t).Ino
+			state[i].changed = syscall.TimespecToNsec(info.Sys().(*syscall.Stat_t).Ctim)
 		}
 	}
 	return state
@@ -80,6 +82,7 @@ func releaseNotice(info M, err error) M {
 		checkedAt = int64(0)
 	}
 	return M{"status": status, "current": gs(info, "current"), "latest": gs(info, "latest"),
+		"channel": gs(info, "channel"), "blocked": status == "ok" && gb(info, "blocked"),
 		"available": status == "ok" && gb(info, "available"), "checked_at": checkedAt}
 }
 
@@ -92,7 +95,14 @@ func (s *Service) clientInfo(fresh bool) (M, error) {
 func (s *Service) updateNotices(fresh bool) M {
 	client := make(chan M, 1)
 	go func() {
-		client <- releaseNotice(s.clientInfo(fresh))
+		notice := releaseNotice(s.clientInfo(fresh))
+		if tag := currentAWG(s); tag != "" && (gs(notice, "channel") != "awg" || gs(notice, "current") != tag) {
+			notice = M{"channel": "awg", "status": "error", "available": false}
+			if tag != awgUnknown {
+				notice["current"] = tag
+			}
+		}
+		client <- notice
 	}()
 	panel := releaseNotice(s.releaseInfo(fresh))
 	return M{"client": <-client, "panel": panel}
