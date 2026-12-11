@@ -34,25 +34,6 @@ On a fresh install the panel listens on all IPv4 interfaces on port 8092. Router
 - **Firewall integration** selects how Tailscale uses netfilter. With `on`, Tailscale creates its chains and hooks them into the packet path. With `nodivert`, it creates chains and leaves the hooks to the administrator. With `off`, existing router rules handle the traffic. Account for Keenetic, XKeen and other VPN rules before applying a change.
 - Choose **Review settings** to see the proposed changes and commands. Apply the preview after checking it. If someone changes the settings in the meantime, refresh the page and prepare a new preview. Open **System monitor → Recent operations** to see a job’s result and its original command output.
 
-## AmneziaWG 3.1 inside Tailscale
-
-Open **Client and panel → Tailscale transport**. WireGuard is the default. The optional AWG transport shares the existing daemon and UDP port. It needs no separate VPN service, tunnel or new Headscale port.
-
-1. Keep a LAN connection or an independent management path. A client replacement or transport change restarts Tailscale. Update one router at a time.
-2. If prompted, install the compatible client. This is an unofficial [LiuTangLei release for Linux ARM64](https://github.com/LiuTangLei/tailscale/releases/tag/v1.106.4-r2). The installer downloads a pinned pair of files and verifies sizes and SHA-256 hashes. It backs up the previous binaries and private state under `/opt/etc/tailscale-panel/client-update/before-awg`. Keep this directory private. The equivalent root SSH command is `tailscalekeen install-awg-client`.
-3. Select AmneziaWG, generate a v3.1 profile and download the JSON before applying it. Import that same file on every communicating device. Use the transport settings in your compatible mobile app. A standalone VPN `.conf` is a different format.
-4. Review and apply the change. Check an actual subnet connection or file transfer. Confirm within 120 seconds or the panel will attempt to restore the previous transport. To turn off AWG, select WireGuard on both ends.
-
-The setting applies to the whole node. Ordinary clients and mismatched profiles may lose connectivity even if the control server shows them online. The shared profile contains a header protection key. This fork allows other compatible peers known to the router to request it through `awg sync`. Use a trusted network and secure transfer. Never enter device private keys or Headscale administrator credentials.
-
-### Updating Tailscale-AWG
-
-Open **Client and panel → Tailscale-AWG → Check for updates**. The button stays available even when the installed build is current. The panel checks [LiuTangLei releases](https://github.com/LiuTangLei/tailscale/releases) at sign-in and on request. **System monitor** shows an update with both revisions and a release notes link. An AWG-capable client stays on this channel even when its active transport is WireGuard.
-
-Version 1.7.1 recognizes the Linux ARM64 builds `v1.106.4`, `v1.106.4-r1` and `v1.106.4-r2`. Only `v1.106.4-r2` is an installation target. A newer upstream release without verified hashes in this panel is shown for information only. Check for a newer panel release. A failed check does not indicate that your client is current.
-
-Review the revisions and choose **Apply and restart** to proceed. Downloads are checked against the embedded sizes and SHA-256 hashes for both the CLI and daemon before stopping the service. Keep an independent management path available. The panel preserves the original backup in `before-awg` and puts the previous AWG pair and private state in `/opt/etc/tailscale-panel/client-update/previous-awg`. It checks the running build, node identity, addresses, preferences, transport and profile after restart. If a check fails it attempts to roll back. Keep both backup directories private.
-
 ## Routes, DNS and LAN access
 
 | Task | How to configure it |
@@ -96,6 +77,28 @@ For root automation, `tailscalekeen lan-access-plan` and `tailscalekeen lan-acce
 
 In `selected` mode send `bridges`, and use each exact `"IPv4 MAC"` row from `devices` as a key in `device_modes`, `grants` and `peer_grants`. Values for `device_modes` are `all`, `peers`, `manual`, `deny` or `mixed` (manual and selected sources). Both grant arrays must be empty for `all` and `deny`. Use stable peer IDs for `peer_grants` and prefixes from `subnets` for `grants`. The router calculates `peer_routes`, including the shared `*` entry for automatic access. Do not send this derived field.
 
+## Files with Taildrop
+
+Open **Files** in the main menu to browse the current account’s inbox or send one file at a time.
+
+- Select **Inbox → Refresh** to read the list from Tailscale. When the directory exists, use the copy button beside its path. The usual location is `/opt/var/lib/tailscale/files/<profile>-uid-<number>/`. Over SSH, run `tailscalekeen files-status` for a summary.
+- **Download** saves a copy on your device. **Forward** sends a file directly from the router. Both actions keep the original in the inbox.
+- To upload from a phone or computer, choose **Recipient → Choose file → Send**. The picker lists online devices on the same account that can receive Taildrop files. If a device is missing, check its VPN connection and refresh the list.
+
+Sending and forwarding are limited to 2 GiB per file and 30 minutes per transfer. Keep the page open until the transfer is confirmed. Use the panel on a trusted network. HTTP leaves the browser-to-router connection unencrypted. Taildrop encrypts the transfer between Tailscale peers.
+
+## Returning to the official client
+
+The panel checks the [official Tailscale channel](https://pkgs.tailscale.com/stable/). A panel-only upgrade preserves the installed client. To replace a third-party build with the same version number, connect over LAN or another independent SSH path and run `tailscalekeen restore-official-client` as root. This checks the stable release, creates a backup and restarts the client. Expect a brief VPN interruption. Downgrades are blocked. Afterwards, check `tailscale status` and test the subnets you use.
+
+## Sharing an Entware router with other networking tools
+
+The network rules take into account [XKeen](https://github.com/jameszeroX/XKeen), [XKeen WebUI](https://github.com/umarcheh001/Xkeen-UI), [ZeroTier](https://docs.zerotier.com/route-between-phys-and-virt/), [HydraRoute Neo](https://github.com/Ground-Zerro/HydraRoute/blob/main/Neo/docs/CORE.md) and [NeoFit](https://github.com/pegakmop/neofit).
+
+The panel applies rules without flushing entire netfilter tables. Cleanup checks rule ownership and detects external jumps into managed chains. An interface name or priority alone is insufficient to remove a rule. LAN access rules for Tailscale subnets match the intended outgoing interface.
+
+XKeen, its web UI and ZeroTier were checked on routers. For HydraRoute Neo and NeoFit, isolated tests cover preservation of neighbouring chains, marks and policy routing rules. We did not run full installations of these two packages in the test environment. If subnets overlap or you use custom policies, check the route from a specific LAN device before granting wider access. Keep an independent way to reach the router.
+
 ## Keenetic integration and internet exit
 
 **OpkgTun.** The installer detects the supported client tunnel or selects an available OpkgTun for a fresh installation. Open **Keenetic connection → Check connection**. If the tunnel is marked **Missing**, click **Create Tailscale connection**. Review the proposed commands. A tunnel already held by a running client may require a brief interruption, so open the panel through the LAN for this operation. The panel checks that the same client comes back online. A grey firmware status indicator alone does not establish a tunnel failure. Use the peer connection diagnostic to check actual reachability.
@@ -122,7 +125,7 @@ For recognized legacy KGTS installations the installer migrates policy reconcili
 
 After signing in, open **System monitor**. The panel checks the stable releases of Tailscale and TailScaleKeen in the background. When an update is available, the monitor shows the component, its installed and available versions, and an update button. Select the button, review the change and choose **Apply** to install it. Checking at sign-in does not start an installation. Updating the Tailscale client briefly interrupts the tunnel.
 
-Open **Release notes** in the notice to see the panel release, official Tailscale changelog or the corresponding Tailscale-AWG release on GitHub. The panel footer links to the GitHub project.
+Open **Release notes** in the notice to see the panel release or the official Tailscale changelog. The panel footer links to the GitHub project.
 
 Open **Client and panel → Update TailScaleKeen WebUI**, review the version and click **Apply**. The update checks the release, keeps the previous code, restarts the web panel and probes its HTTP API. The result appears in the update window. Sign back in after restart. The panel account, port and client registration are preserved. Allow at least 64 MB of free space for a panel-only update.
 

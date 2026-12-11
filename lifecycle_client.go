@@ -17,9 +17,6 @@ import (
 )
 
 func clientReleaseInfo(s *Service) (M, error) {
-	if tag := currentAWG(s); tag != "" {
-		return awgReleaseInfo(tag)
-	}
 	raw, err := releaseMetadata(stableClient+"?mode=json", 1<<20)
 	if err != nil {
 		return nil, err
@@ -133,66 +130,38 @@ func clientReady(s *Service, before M) (M, error) {
 	}
 	return nil, E("Tailscale client did not return online")
 }
-func updateClient(s *Service, fresh bool) (result M, failure error) {
-	// The panel installer may also invoke this path. It must preserve an
-	// existing AWG pair, even when the official client has a newer base version.
-	if tag := currentAWG(s); tag != "" {
-		if tag == awgUnknown || fresh {
-			return nil, E(awgChannelError, 409)
-		}
-		return M{"version": tag, "channel": "awg", "changed": false}, nil
-	}
-	return installClientPair(s, fresh, false, nil)
+func updateClient(s *Service, fresh bool) (M, error) {
+	return installStableClient(s, fresh, false)
 }
 
-func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failure error) {
+// An explicit local repair can replace a third-party build reporting the same
+// base version. Never turn an update check into a reinstall or a downgrade.
+func canRestoreOfficial(info M) bool {
+	latest := gs(info, "latest")
+	if !releaseVersionRE.MatchString(latest) {
+		return false
+	}
+	for _, field := range []string{"current", "daemon_file", "daemon_running"} {
+		v := gs(info, field)
+		if !releaseVersionRE.MatchString(v) || newer(v, latest) {
+			return false
+		}
+	}
+	return true
+}
+func installStableClient(s *Service, fresh, restore bool) (result M, failure error) {
 	if runtime.GOARCH != "arm64" {
 		return nil, E("Tailscale ARM64 package requires aarch64")
 	}
-	var info M
-	var err error
-	upgrading := awgPlan != nil
-	if upgrading && !awg {
-		return nil, E(awgChannelError, 409)
-	}
-	if awg {
-		if fresh || s.ts.bin != "/opt/bin/tailscale" {
-			return nil, E("Сначала установите стандартный клиент Tailscale")
-		}
-		if upgrading {
-			current := currentAWG(s)
-			if current != gs(awgPlan, "awg_current") || gs(awgPlan, "awg_target") != awgTag || !awgNewer(awgTag, current) {
-				return nil, E(awgUpdateChanged, 409)
-			}
-			// Always re-read upstream after confirmation. Never use stale
-			// metadata or substitute a new target for the reviewed build.
-			release, e := awgReleaseInfo(current)
-			if e != nil {
-				return nil, e
-			}
-			if !gb(release, "available") || gs(release, "latest") != awgTag {
-				return nil, E(awgUpdateChanged, 409)
-			}
-		} else {
-			if awgClientInstalled(s) {
-				return M{"version": currentAWG(s), "changed": false}, nil
-			}
-			if err = checkAWGBase(s); err != nil {
-				return nil, err
-			}
-		}
-		info = M{"latest": awgBase, "available": true}
-	} else {
-		info, err = clientReleaseInfo(s)
-		if err != nil {
-			return nil, err
-		}
-		if gs(info, "channel") == "awg" || currentAWG(s) != "" {
-			return nil, E(awgChannelError, 409)
-		}
+	info, err := clientReleaseInfo(s)
+	if err != nil {
+		return nil, err
 	}
 	ver := gs(info, "latest")
-	if !fresh && !gb(info, "available") {
+	if restore && (fresh || !canRestoreOfficial(info)) {
+		return nil, E("Cannot safely replace this client with the official stable release", 409)
+	}
+	if !restore && !fresh && !gb(info, "available") {
 		return M{"version": gs(info, "current"), "changed": false}, nil
 	}
 	defer s.clientReleases.clear()
@@ -208,24 +177,17 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 		return nil, err
 	}
 	defer os.RemoveAll(stage)
-	var hash string
-	if awg {
-		if err = stageAWGClient(stage, downloadHash); err != nil {
-			return nil, err
-		}
-	} else {
-		file := filepath.Join(stage, "client.tgz")
-		name := gs(info, "archive")
-		if err = downloadChecked(stableClient+name, name, file, 128<<20); err != nil {
-			return nil, err
-		}
-		hash, err = digestFile(file)
-		if err != nil {
-			return nil, err
-		}
-		if err = unpackClient(file, stage); err != nil {
-			return nil, err
-		}
+	file := filepath.Join(stage, "client.tgz")
+	name := gs(info, "archive")
+	if err = downloadChecked(stableClient+name, name, file, 128<<20); err != nil {
+		return nil, err
+	}
+	hash, err := digestFile(file)
+	if err != nil {
+		return nil, err
+	}
+	if err = unpackClient(file, stage); err != nil {
+		return nil, err
 	}
 	for _, b := range []struct{ name, flag string }{{"tailscale", "version"}, {"tailscaled", "--version"}} {
 		v, e := firstVersion(filepath.Join(stage, b.name), b.flag)
@@ -239,9 +201,6 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 	if !fresh {
 		before, err = s.ts.snapshot(true)
 		if err != nil {
-			if awg {
-				return nil, E(awgUnavailable, 503)
-			}
 			active, e := verifiedRunningTUN("/")
 			if e != nil {
 				return nil, e
@@ -250,18 +209,6 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 				return nil, E("Cannot verify the identity of the running client")
 			}
 			before = nil
-		}
-		if !upgrading && (currentAWG(s) != "" || awgCLIHint(s.ts.bin)) {
-			return nil, E(awgChannelError, 409)
-		}
-		if awg && (gs(before, "backend_state") != "Running" || !gb(before, "online") || idOf(gm(before, "self")) == "") {
-			return nil, E(awgChanged, 409)
-		}
-		if upgrading {
-			state, e := s.readAWG()
-			if e != nil || !sameAWGState(state, awgPlan) || currentAWG(s) != gs(awgPlan, "awg_current") || gs(before, "version") != awgRunningVersions[gs(awgPlan, "awg_current")] {
-				return nil, E(awgChanged, 409)
-			}
 		}
 		if gs(gm(before, "self"), "ID") != "" && len(oldKeys) == 0 {
 			return nil, E("Existing Tailscale machine identity could not be verified")
@@ -283,11 +230,6 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 	}
 	bins := []string{"tailscale", "tailscaled"}
 	previous := filepath.Join(root, "previous")
-	if upgrading {
-		previous = filepath.Join(root, "previous-awg")
-	} else if awg {
-		previous = filepath.Join(root, "before-awg")
-	}
 	if err = os.MkdirAll(previous, 0700); err != nil {
 		return nil, err
 	}
@@ -315,12 +257,6 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 		}
 	}
 	if !fresh {
-		if s.awgPending() {
-			return nil, E("Дождитесь подтверждения или отката нового транспорта", 409)
-		}
-		if upgrading && currentAWG(s) != gs(awgPlan, "awg_current") || !upgrading && currentAWG(s) != "" {
-			return nil, E(awgChannelError, 409)
-		}
 		if err = localService(clientInit, "stop", 65*time.Second); err != nil {
 			if active, probeErr := verifiedRunningTUN("/"); probeErr == nil && active == "" {
 				_ = localService(clientInit, "start", 65*time.Second)
@@ -384,19 +320,6 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 		if strings.SplitN(gs(after, "version"), "-", 2)[0] != ver {
 			return nil, E("Running daemon version differs from downloaded version")
 		}
-		if awg && (currentAWG(s) != awgTag || gs(after, "version") != awgLong) {
-			return nil, E("Запущена другая сборка Tailscale, восстановление прежнего клиента")
-		}
-		if awg {
-			state, probeErr := s.readAWG()
-			if upgrading {
-				if probeErr != nil || !sameAWGState(state, awgPlan) {
-					return nil, E("После обновления не удалось подтвердить прежний транспорт и профиль Tailscale-AWG.")
-				}
-			} else if probeErr != nil || !state.editable || len(state.profile) != 0 {
-				return nil, E("Не подтверждён стандартный транспорт WireGuard после установки")
-			}
-		}
 		proc, e := run([]string{"pidof", "tailscaled"}, 5*time.Second, true, "")
 		if e != nil {
 			return nil, e
@@ -427,11 +350,6 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 		}
 	}
 	rec := M{"changed": true, "version": ver, "archive_sha256": hash, "installed_at": time.Now().Unix()}
-	if awg {
-		delete(rec, "archive_sha256")
-		rec["channel"], rec["version"] = "awg", awgTag
-		rec["cli_sha256"], rec["daemon_sha256"] = awgCLISHA, awgDaemonSHA
-	}
 	if err = writeJSON(filepath.Join(root, "receipt.json"), rec); err != nil {
 		return nil, err
 	}

@@ -90,9 +90,7 @@ func (s *Service) publicUpdate(query url.Values) M {
 }
 
 func (s *Service) maintain(stop <-chan struct{}) {
-	awgDone := make(chan struct{})
-	go func() { defer close(awgDone); s.watchAWG(stop) }()
-	defer func() { <-awgDone }()
+
 	previous := M{}
 	for {
 		select {

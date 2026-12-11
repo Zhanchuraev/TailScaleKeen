@@ -49,6 +49,24 @@ probe home
 probe guest
 mkdir /run/tailscalekeen-test
 touch /run/tailscalekeen-test/.packet-namespace
+# Representative neighbours only. This is not an installation of these projects.
+# Make sure LAN updates preserve external chains, hooks and policy selectors.
+iptables -t mangle -N xkeen
+iptables -t mangle -N hrneo
+iptables -t mangle -N neofit
+iptables -t mangle -A PREROUTING -p tcp --dport 41723 -j xkeen
+iptables -t mangle -A PREROUTING -p udp --dport 41724 -j hrneo
+iptables -t mangle -A PREROUTING -p tcp --dport 41725 -j neofit
+iptables -t mangle -A xkeen -j RETURN
+iptables -t mangle -A hrneo -j MARK --set-xmark 0x400/0xff00
+iptables -t mangle -A neofit -j RETURN
+ip rule add pref 102 fwmark 0x400/0xff00 lookup 4200
+ip rule add pref 69 fwmark 0x80000/0xff0000 lookup main
+foreign_state() {
+    iptables -t mangle -S | grep -E 'xkeen|hrneo|neofit'
+    ip rule show | grep -E 'fwmark (0x400/0xff00|0x80000/0xff0000)'
+}
+foreign_state > /run/tailscalekeen-test/neighbours.expected
 TSK_PACKET_NAMESPACE=1 "$TSK_PACKET_TEST" -test.run '^TestNativeLANPacketNamespace$'
 
 # Simulate Tailscale adding an external exit node to the same route table.
@@ -114,4 +132,6 @@ iptables -t filter -L TSKL_FWD -nvx | awk '$3 == "DROP" && $1 > 0 { matched=1 } 
 probe guest 198.51.100.38
 device_mode all
 probe home 198.51.100.38
+foreign_state > /run/tailscalekeen-test/neighbours.actual
+cmp /run/tailscalekeen-test/neighbours.expected /run/tailscalekeen-test/neighbours.actual
 ROUTER

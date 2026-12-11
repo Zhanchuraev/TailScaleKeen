@@ -56,6 +56,7 @@ type App struct {
 	acc    *Accounts
 	assets map[string]*asset
 	ports  *Ports
+	files  *taildropAPI
 
 	mu           sync.Mutex
 	sessions     map[string]*Session
@@ -69,6 +70,7 @@ func NewApp(state string, svc *Service) (*App, error) {
 	a := &App{
 		state: state, svc: svc, acc: NewAccounts(state),
 		assets:   map[string]*asset{},
+		files:    newTaildropAPI(),
 		sessions: map[string]*Session{}, failures: map[string][]time.Time{},
 		loginSem: make(chan struct{}, 2),
 	}
@@ -314,10 +316,7 @@ func (a *App) write(w http.ResponseWriter, r *http.Request, rp reply) {
 	} else {
 		h.Set("Cache-Control", "no-store")
 	}
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Referrer-Policy", "same-origin")
-	h.Set("X-Frame-Options", "DENY")
-	h.Set("Content-Security-Policy", csp)
+	securityHeaders(h)
 	if rp.cookie != "" {
 		h.Set("Set-Cookie", rp.cookie)
 	}
@@ -336,6 +335,13 @@ func (a *App) write(w http.ResponseWriter, r *http.Request, rp reply) {
 		return
 	}
 	_, _ = w.Write(rp.body)
+}
+
+func securityHeaders(h http.Header) {
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "same-origin")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Content-Security-Policy", csp)
 }
 
 func cookieFor(token string) string {
@@ -393,6 +399,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			a.write(w, r, jsonReply(500, M{"error": "Внутренняя ошибка панели. Подробности доступны администратору."}))
 		}
 	}()
+	if r.URL.Path == "/api/taildrop" || strings.HasPrefix(r.URL.Path, "/api/taildrop/") {
+		a.serveTaildrop(w, r)
+		return
+	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		a.write(w, r, a.doGet(r))
@@ -459,8 +469,6 @@ func (a *App) doGet(r *http.Request) reply {
 	switch {
 	case path == "/api/dashboard":
 		data, err = svc.dashboard()
-	case path == "/api/awg":
-		data, err = svc.readOperation("awg", nil)
 	case path == "/api/update-notices":
 		data = svc.updateNotices(query.Get("fresh") == "1")
 	case path == "/api/health":
@@ -596,12 +604,6 @@ func (a *App) doPost(r *http.Request) reply {
 		return rp
 	case path == "/api/actions/plan":
 		result, err = svc.plan(data)
-	case path == "/api/awg/confirm":
-		result, err = svc.confirmAWG(gs(data, "id"))
-	case path == "/api/awg/rollback":
-		result, err = svc.jobs.start("Возврат прежнего транспорта", func(log func(string)) (any, error) {
-			return svc.awgOperations().finish(gs(data, "id"), false)
-		})
 	case path == "/api/actions/apply":
 		id, _ := data["plan_id"].(string)
 		result, err = svc.apply(id)

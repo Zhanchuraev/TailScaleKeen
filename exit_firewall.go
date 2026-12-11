@@ -206,7 +206,7 @@ func (n *networkRuntime) holdExit(specs []exitSpec, enabled bool) error {
 			if len(r) > 1 && r[0] == "-N" && r[1] == exitGuard {
 				exists = true
 			}
-			if netArg(r, "-j") == exitGuard {
+			if netChainTarget(r) == exitGuard {
 				if slices.Equal(r, jump) || netArg(r, "--comment") == exitTag+"-hold" && netArg(r, "-i") == n.tun && netArg(r, "-s") == f.Source && r[1] == "FORWARD" {
 					hooks++
 				} else {
@@ -301,7 +301,7 @@ func (n *networkRuntime) clearExitRules() error {
 					deletes = append(deletes, r[1:])
 					continue
 				}
-				if owned[netArg(r, "-j")] && !owned[r[1]] {
+				if owned[netChainTarget(r)] && !owned[r[1]] {
 					return E("Обнаружена чужая ссылка на цепочку выхода")
 				}
 			}

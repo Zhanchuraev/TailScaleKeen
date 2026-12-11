@@ -123,6 +123,12 @@ func (n *networkRuntime) ruleChanges(c, prior M) ([]lanChange, error) {
 			if len(f) < 2 || f[0] != prio+":" {
 				continue
 			}
+			// A clean installation's own bypass mark also uses 69. It is
+			// independent of the per-LAN destination guards and must survive
+			// their replacement. Do not claim any other selector at this priority.
+			if prio == "69" && slices.Equal(f, []string{"69:", "from", "all", "fwmark", "0x80000/0xff0000", "lookup", "main"}) {
+				continue
+			}
 			i := slices.Index(f, "to")
 			if i >= 0 && i+1 < len(f) {
 				if x, e := netPrefix(f[i+1]); e == nil {
@@ -262,7 +268,7 @@ func (n *networkRuntime) lanPayload(c, prior M) (string, error) {
 				jumps++
 				continue
 			}
-			if slices.Contains(chains, netArg(f, "-j")) && !slices.Contains(chains, f[1]) {
+			if slices.Contains(chains, netChainTarget(f)) && !slices.Contains(chains, f[1]) {
 				return "", E("Обнаружена чужая ссылка на цепочку доступа")
 			}
 		}

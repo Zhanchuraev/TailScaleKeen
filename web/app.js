@@ -3,7 +3,7 @@ const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelect
 const E=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let session={}, data=null, page='overview', query='', activeJob=null, pendingPlan=null, refreshBusy=null, credentialsBusy=false, activeDevice=null;
 let lanDraft=null, preparingPlan=false;
-const pages={overview:uiText("Системный монитор"),exit:uiText("Выход в интернет"),peers:uiText("Клиенты"),routes:uiText("Подсети и DNS"),'lan-access':uiText("Доступ устройств"),native:uiText("Подключение Keenetic"),diagnostics:uiText("Диагностика"),logs:uiText("Журналы"),backups:uiText("Резервные копии"),system:uiText("Клиент и панель")};
+const pages={overview:uiText("Системный монитор"),exit:uiText("Выход в интернет"),peers:uiText("Клиенты"),files:uiText("Файлы"),routes:uiText("Подсети и DNS"),'lan-access':uiText("Доступ устройств"),native:uiText("Подключение Keenetic"),diagnostics:uiText("Диагностика"),logs:uiText("Журналы"),backups:uiText("Резервные копии"),system:uiText("Клиент и панель")};
 const labels={accept_dns:uiText("Принимать DNS с сервера"),accept_routes:uiText("Принимать маршруты подсетей"),allow_lan:uiText("Доступ к своей LAN при использовании внешнего Exit node"),shields_up:uiText("Блокировать входящие подключения"),ssh:'Tailscale SSH',webclient:uiText("Встроенный веб-клиент"),snat:uiText("SNAT подсетей"),stateful:uiText("Фильтрация соединений")};
 async function api(url,body){
  const opt={headers:{},credentials:'same-origin',signal:AbortSignal.timeout(45000)};
@@ -18,7 +18,7 @@ function date(t){return t?new Date(t*1000).toLocaleString(panelLocale,{day:'2-di
 function bytes(n){n=Number(n)||0;const a=[uiText("Б"),uiText("КБ"),uiText("МБ"),uiText("ГБ"),uiText("ТБ")];let i=0;while(n>=1000&&i<4){n/=1000;i++}return n.toLocaleString(panelLocale,{maximumSignificantDigits:3})+' '+a[i]}
 function duration(n){if(!Number.isFinite(n)||n<0)return '—';return Math.floor(n/86400)+` ${uiText("д")} `+Math.floor(n%86400/3600)+` ${uiText("ч")}`}
 function stateLabel(s){return {Running:uiText("Подключён"),Stopped:uiText("Отключён"),NeedsLogin:uiText("Нужен вход"),NeedsMachineAuth:uiText("Нужно одобрение"),Starting:uiText("Подключение"),NoState:uiText("Не настроен"),Unavailable:uiText("Недоступен")}[s]||s}
-function status(){renderAWGTrial(data.awg_trial);const s=data.tailscale;const good=s.backend_state==='Running'&&s.online;$('#live-state').textContent=stateLabel(s.backend_state);$('#live-state').className='status-badge '+(good?'good':'warn');$('#sidebar-status').textContent=stateLabel(s.backend_state);$('#sidebar-dot').className='live-dot'+(good?'':' off');$('#panel-version').textContent='v'+data.panel_version;$('#last-update').textContent=`${uiText("Обновлено")} `+new Date().toLocaleTimeString(panelLocale);}
+function status(){const s=data.tailscale;const good=s.backend_state==='Running'&&s.online;$('#live-state').textContent=stateLabel(s.backend_state);$('#live-state').className='status-badge '+(good?'good':'warn');$('#sidebar-status').textContent=stateLabel(s.backend_state);$('#sidebar-dot').className='live-dot'+(good?'':' off');$('#panel-version').textContent='v'+data.panel_version;$('#last-update').textContent=`${uiText("Обновлено")} `+new Date().toLocaleTimeString(panelLocale);}
 function intro(title,description,buttons=''){return `<div class="page-intro"><div><h1>${E(title)}</h1><p>${E(description)}</p></div>${buttons?`<div class="actions">${buttons}</div>`:''}</div>`}
 function check(key,title,description,value){return `<label class="check-row"><span>${E(title)}<small>${E(description)}</small></span><input type="checkbox" name="${E(key)}" ${value?'checked':''}></label>`}
 function pairs(items){return '<dl class="definition">'+items.map(([k,v])=>`<dt>${E(k)}</dt><dd>${v}</dd>`).join('')+'</dl>'}
@@ -28,18 +28,6 @@ function goodBadge(online){return `<span class="state-dot ${online?'online':''}"
 function health(){return data.tailscale.health.map(x=>`<div class="alert">${E(x)}</div>`).join('')}
 let updateNotices=null, noticeRequest=null, nextNoticeCheck=0;
 
-const awgTagPattern=/^v(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}(?:-r[1-9]\d{0,5})?$/;
-function awgNotes(tag){
- if(!awgTagPattern.test(tag))return '';
- return `<a data-update-notes="client" href="https://github.com/LiuTangLei/tailscale/releases/tag/${tag}" target="_blank" rel="noopener noreferrer" aria-label="${uiText("Список изменений")} · Tailscale-AWG ${tag}">${uiText("Список изменений")}</a>`;
-}
-function awgNotice(info){
- if(info?.status&&info.status!=='ok'||!awgTagPattern.test(info?.current)||!awgTagPattern.test(info?.latest))return uiText("Не удалось проверить версию");
- if(info.blocked)return `${E(info.latest)} · ${uiText("Выпуск ещё не проверен в этой версии панели. Установка недоступна.")}`;
- if(info.available)return `${E(info.current)} → ${E(info.latest)}`;
- return `${uiText("Установлена актуальная версия")} ${E(info.current)}.`;
-}
-
 function updateNoticeRows(){
  if(!updateNotices)return '';
  const rows=[];
@@ -48,18 +36,9 @@ function updateNoticeRows(){
  for(const component of ['client','panel']){
   const info=updateNotices[component];
   const client=component==='client';
-  const awg=client&&info?.channel==='awg';
-  const name=awg?'Tailscale-AWG':client?uiText("Клиент Tailscale"):uiText("Панель TailScaleKeen");
+  const name=client?uiText("Клиент Tailscale"):uiText("Панель TailScaleKeen");
   let description,button='',notes='';
-  if(awg&&info.status==='ok'&&awgTagPattern.test(info.current)&&awgTagPattern.test(info.latest)){
-   if(!info.available&&!info.blocked)continue;
-   description=awgNotice(info);
-   notes=awgNotes(info.latest);
-   if(info.available&&!info.blocked&&info.current!==info.latest){
-    updates++;
-    button=`<button type="button" data-update-action="update_awg">${uiText("Обновить Tailscale-AWG")}</button>`;
-   }
-  }else if(!awg&&info?.status==='ok'){
+  if(info?.status==='ok'){
    if(!info.available||!info.latest)continue;
    const repair=client&&info.current===info.latest;
    if(!repair)updates++;
@@ -101,8 +80,6 @@ async function loadUpdateNotices(fresh=false){
  noticeRequest=null;
  if(!session.authenticated)return;
  updateNotices=result||{};
- const note=$('#update-info');
- if(note&&data.client_channel==='awg'&&updateNotices.client?.channel==='awg'&&!$('#check-update')?.disabled)showAWGRelease(note,updateNotices.client);
  const complete=['client','panel'].every(component=>updateNotices[component]?.status==='ok');
  nextNoticeCheck=Date.now()+(complete?900000:60000);
  const host=$('#update-notices');
@@ -154,7 +131,7 @@ async function copyAddress(text,button){
 
 function peerTable(peers,short=false){return `<div class="table-wrap device-table-region"><table class="table peer-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">${uiText("Клиент")}</th><th role="columnheader" scope="col">${uiText("Адрес Tailscale")}</th><th role="columnheader" scope="col">${uiText("Состояние")}</th>${short?'':`<th role="columnheader" scope="col">${uiText("Соединение")}</th><th role="columnheader" scope="col">${uiText("Трафик")}</th>`}<th role="columnheader" scope="col">${uiText("Управление")}</th></tr></thead><tbody role="rowgroup">${peers.map(n=>{const card=data.devices?.[n.ID]||{},url=deviceURL(n,card);const isPanel=n.is_self&&!card.custom_url,linkLabel=isPanel?uiText("Панель"):uiText("Веб");return `<tr role="row"><td role="cell" class="peer-identity"><span class="peer-name">${E(n.HostName||n.DNSName||uiText("Устройство"))}<small>${n.is_self?uiText("Этот роутер"):E(n.OS||'—')}${n.ExitNodeOption?' · Exit node':''}</small></span>${card.notes?`<span class="peer-note">${E(card.notes.slice(0,85))}${card.notes.length>85?'…':''}</span>`:''}</td><td role="cell" class="ip">${addressCell(n)}</td><td role="cell" class="peer-state">${goodBadge(n.Online)}</td>${short?'':`<td role="cell" class="peer-connection"><span class="compact-label" aria-hidden="true">${uiText("Соединение")}</span>${n.is_self?uiText("Локально"):n.CurAddr?uiText("Прямое"):n.Relay?uiText("Через DERP"):'—'}</td><td role="cell" class="peer-traffic"><span class="compact-label" aria-hidden="true">${uiText("Трафик")}</span><span aria-label="${uiText("Получено")} ${bytes(n.RxBytes)}"><span class="traffic-direction" aria-hidden="true">↓</span>${bytes(n.RxBytes)}</span><span aria-label="${uiText("Отправлено")} ${bytes(n.TxBytes)}"><span class="traffic-direction" aria-hidden="true">↑</span>${bytes(n.TxBytes)}</span></td>`}<td role="cell" class="peer-controls"><div class="peer-actions">${url?`<a class="button" href="${E(url)}" target="_blank" rel="noopener noreferrer" aria-label="${linkLabel} — ${E(n.HostName||uiText("Устройство"))}" title="${isPanel?uiText("Панель этого роутера"):uiText("Требуется доступ к устройству; доступность порта не проверена")}">${icon('external')} ${linkLabel}</a>`:''}<button class="text-link" data-device="${E(n.ID)}" aria-label="${uiText("Карточка")} ${E(n.HostName||uiText("устройства"))}">${icon('edit')}</button>${n.is_self?'':`<button class="text-link" data-ping="${E(address(n))}" aria-label="${uiText("Проверить")} ${E(n.HostName||uiText("устройство"))}">${icon('pulse')}</button>`}</div></td></tr>`}).join('')}</tbody></table>${peers.length?'':`<div class="empty">${uiText("В этой сети пока нет доступных клиентов.")}</div>`}</div>`}
 function authLink(){const url=data.tailscale.auth_url;if(!url||!/^https:\/\//.test(url))return '';return `<div class="note warn">${uiText("Подтвердите вход в браузере:")} <a href="${E(url)}" target="_blank" rel="noopener noreferrer">${uiText("Открыть страницу регистрации")}</a></div>`}
-function overview(){const s=data.tailscale,p=s.prefs,exit=selectedExit(),own=s.self;return intro(uiText("Системный монитор"),uiText("Tailscale на роутере: устройства, защищённые маршруты и выход в интернет."),`<button data-action="${s.backend_state==='Running'?'disconnect':'resume'}">${s.backend_state==='Running'?uiText("Отключить"):uiText("Подключить")}</button><button data-action="restart" class="quiet">${uiText("Перезапустить")}</button>`)+health()+authLink()+`<div id="update-notices" aria-live="polite">${updateNoticeRows()}</div><div class="split"><section class="surface"><div class="network-head"><div class="identity">${E(own.HostName||p.Hostname||uiText("Роутер"))}<small>${E(own.DNSName||uiText("Узел Keenetic / Netcraze"))}</small></div><span class="status-badge ${s.online?'good':'warn'}">${stateLabel(s.backend_state)}</span></div><div class="network-path"><div class="path-node"><strong>${uiText("Ваш роутер")}</strong><small>${E(address(own))}</small></div><span class="path-connector">⟷</span><div class="path-node"><strong>${exit?E(exit.HostName):uiText("Сеть Tailscale")}</strong><small>${exit?uiText("Выход через Exit node"):(s.peers.filter(n=>n.Online).length+` ${uiText("устройств в сети")}`)}</small></div><span class="path-connector">⟷</span><div class="path-node"><strong>${exit?uiText("Интернет"):uiText("Другие устройства")}</strong><small>${exit?uiText("Защищённый выход"):uiText("Прямые связи / DERP")}</small></div></div>${pairs([[uiText("Сервер управления"),E(p.ControlURL||'—')],[uiText("Выходной узел"),exit?`<a href="#exit">${E(exit.HostName)}</a>`:`<a href="#exit">${uiText("Не используется")}</a>`],[uiText("Адрес IPv6"),E((own.TailscaleIPs||[]).find(x=>x.includes(':'))||'—')],[uiText("Версия клиента"),E(data.client_channel==='awg'?'Tailscale-AWG '+(data.client_release||uiText("Не проверен")):s.version.split('-')[0]||uiText("Не установлен"))]])}<div class="stat-row"><div><strong>${s.peers.filter(n=>n.Online).length}<span> / ${s.peers.length}</span></strong><span>${uiText("Устройств в сети")}</span></div><div><strong>${bytes(data.metrics?.rx_bytes)}</strong><span>${uiText("Получено")}</span></div><div><strong>${bytes(data.metrics?.tx_bytes)}</strong><span>${uiText("Отправлено")}</span></div></div></section><div class="stack"><section class="surface"><h2>${uiText("Состояние роутера")}</h2>${pairs([[uiText("Работает"),E(duration(data.system.uptime))],[uiText("Интерфейс"),E(data.config.tun)],[uiText("Архитектура"),E(data.system.architecture)],[uiText("Подсети"),E((p.AdvertiseRoutes||[]).filter(x=>!x.endsWith('/0')).length)],[uiText("Выход через роутер"),s.exit_advertised?uiText("Объявлен в сети"):uiText("Выключен")]])}<p class="muted small">${uiText("Одобрение маршрутов и Exit node задаётся на сервере вашей сети.")}</p><a href="#native">${uiText("Подключение в Keenetic")}</a></section><section class="surface"><h2>${uiText("Последние операции")}</h2><ul class="job-list">${jobRows()}</ul></section></div></div><section class="surface"><div class="section-heading"><h2>${uiText("Клиенты в сети")}</h2><a href="#peers">${uiText("Все клиенты")}</a></div>${peerTable(s.peers.filter(n=>n.Online).slice(0,5),true)}</section>`}
+function overview(){const s=data.tailscale,p=s.prefs,exit=selectedExit(),own=s.self;return intro(uiText("Системный монитор"),uiText("Tailscale на роутере: устройства, защищённые маршруты и выход в интернет."),`<button data-action="${s.backend_state==='Running'?'disconnect':'resume'}">${s.backend_state==='Running'?uiText("Отключить"):uiText("Подключить")}</button><button data-action="restart" class="quiet">${uiText("Перезапустить")}</button>`)+health()+authLink()+`<div id="update-notices" aria-live="polite">${updateNoticeRows()}</div><div class="split"><section class="surface"><div class="network-head"><div class="identity">${E(own.HostName||p.Hostname||uiText("Роутер"))}<small>${E(own.DNSName||uiText("Узел Keenetic / Netcraze"))}</small></div><span class="status-badge ${s.online?'good':'warn'}">${stateLabel(s.backend_state)}</span></div><div class="network-path"><div class="path-node"><strong>${uiText("Ваш роутер")}</strong><small>${E(address(own))}</small></div><span class="path-connector">⟷</span><div class="path-node"><strong>${exit?E(exit.HostName):uiText("Сеть Tailscale")}</strong><small>${exit?uiText("Выход через Exit node"):(s.peers.filter(n=>n.Online).length+` ${uiText("устройств в сети")}`)}</small></div><span class="path-connector">⟷</span><div class="path-node"><strong>${exit?uiText("Интернет"):uiText("Другие устройства")}</strong><small>${exit?uiText("Защищённый выход"):uiText("Прямые связи / DERP")}</small></div></div>${pairs([[uiText("Сервер управления"),E(p.ControlURL||'—')],[uiText("Выходной узел"),exit?`<a href="#exit">${E(exit.HostName)}</a>`:`<a href="#exit">${uiText("Не используется")}</a>`],[uiText("Адрес IPv6"),E((own.TailscaleIPs||[]).find(x=>x.includes(':'))||'—')],[uiText("Версия клиента"),E(s.version.split('-')[0]||uiText("Не установлен"))]])}<div class="stat-row"><div><strong>${s.peers.filter(n=>n.Online).length}<span> / ${s.peers.length}</span></strong><span>${uiText("Устройств в сети")}</span></div><div><strong>${bytes(data.metrics?.rx_bytes)}</strong><span>${uiText("Получено")}</span></div><div><strong>${bytes(data.metrics?.tx_bytes)}</strong><span>${uiText("Отправлено")}</span></div></div></section><div class="stack"><section class="surface"><h2>${uiText("Состояние роутера")}</h2>${pairs([[uiText("Работает"),E(duration(data.system.uptime))],[uiText("Интерфейс"),E(data.config.tun)],[uiText("Архитектура"),E(data.system.architecture)],[uiText("Подсети"),E((p.AdvertiseRoutes||[]).filter(x=>!x.endsWith('/0')).length)],[uiText("Выход через роутер"),s.exit_advertised?uiText("Объявлен в сети"):uiText("Выключен")]])}<p class="muted small">${uiText("Одобрение маршрутов и Exit node задаётся на сервере вашей сети.")}</p><a href="#native">${uiText("Подключение в Keenetic")}</a></section><section class="surface"><h2>${uiText("Последние операции")}</h2><ul class="job-list">${jobRows()}</ul></section></div></div><section class="surface"><div class="section-heading"><h2>${uiText("Клиенты в сети")}</h2><a href="#peers">${uiText("Все клиенты")}</a></div>${peerTable(s.peers.filter(n=>n.Online).slice(0,5),true)}</section>`}
 function exitView(){const s=data.tailscale,p=s.prefs,selected=selectedExit(),nodes=s.peers.filter(n=>n.ExitNodeOption);return intro(uiText("Выход в интернет"),uiText("Настройка внешнего Exit node и раздачи интернета через этот роутер."))+`<div class="split"><section class="surface"><div class="section-heading"><h2>${uiText("Выход через другое устройство")}</h2><span class="pill">${nodes.length} ${uiText("доступно")}</span></div><div class="node-choice ${!selected?'selected':''}"><div><h3>${uiText("Прямое подключение")}</h3><p>${uiText("Не использовать другой Exit node")}</p></div><button data-exit="" ${!selected?'disabled':''}>${!selected?uiText("Выбрано"):uiText("Выбрать")}</button></div>${nodes.map(n=>`<div class="node-choice ${n.ID===p.ExitNodeID?'selected':''}"><div><h3>${E(n.HostName)} ${n.ID===p.ExitNodeID?`<span class="pill">${uiText("Текущий")}</span>`:''}</h3><p>${goodBadge(n.Online)} · ${E(address(n))} · ${E(n.OS||uiText("Устройство"))}</p></div><button data-exit="${E(n.ID)}" ${!n.Online||n.ID===p.ExitNodeID?'disabled':''}>${n.ID===p.ExitNodeID?uiText("Выбран"):uiText("Выбрать")}</button></div>`).join('')}${nodes.length?'':`<p class="empty">${uiText("В сети пока нет одобренных Exit nodes. Сначала включите эту роль на одном из устройств и разрешите её в консоли сервера.")}</p>`}<form id="exit-options">${check('allow_lan',uiText("Доступ к своей LAN"),uiText("Исключение для локальной сети при использовании внешнего Exit node. Не управляет объявлением подсетей."),p.ExitNodeAllowLANAccess)}<div class="form-actions"><button type="submit" ${!selected?'disabled':''}>${uiText("Сохранить доступ к LAN")}</button></div></form></section><section class="surface"><h2>${uiText("Этот роутер — Exit node")}</h2><p class="muted">${uiText("Другие устройства смогут использовать интернет-подключение вашего роутера.")}</p><form id="advertise-form">${check('advertise_exit',uiText("Раздавать интернет в Tailscale"),uiText("Объявить этот роутер как выходной узел."),s.exit_advertised)}<div class="note">${uiText("После включения разрешите маршруты")} <code>0.0.0.0/0</code> ${uiText("и")} <code>::/0</code> ${uiText("в консоли Tailscale / Headscale.")}</div><div class="form-actions"><button type="submit" class="primary">${uiText("Проверить и применить")}</button></div></form><div id="egress-section" class="egress-control"><h3>${uiText("Через что раздавать интернет")}</h3><p class="muted">${uiText("Получение политик подключений…")}</p></div><div class="keyline"></div><h3>${uiText("Проверка выхода")}</h3><p class="muted small">${uiText("HTTPS-запрос через интерфейс Tailscale без изменения настроек.")}</p><button data-diag="exit">${uiText("Проверить выход")}</button></section></div>`}
 function peersView(){const all=[{...data.tailscale.self,Online:data.tailscale.online,is_self:true},...data.tailscale.peers];const peers=all.filter(n=>[n.HostName,n.DNSName,...(n.TailscaleIPs||[]),data.devices?.[n.ID]?.notes].join(' ').toLowerCase().includes(query.toLowerCase()));return intro(uiText("Клиенты"),uiText("Клиенты сети Tailscale, их веб-интерфейсы и ваши личные заметки."))+`<section class="surface"><div class="section-heading"><h2>${uiText("Узлы сети")} <span class="pill">${all.length}</span></h2><input id="peer-search" class="search" type="search" aria-label="${uiText("Найти клиента")}" placeholder="${uiText("Имя, IP или заметка")}" value="${E(query)}"></div>${peerTable(peers)}<p class="device-help">${uiText("«Панель» открывает управление этим роутером. «Веб» — адрес другого узла, обычно Tailscale :5252. Это ссылка, а не подтверждение доступности: нужен включённый веб-клиент и доступ через Tailscale. На Headscale 0.29.7 встроенный веб-клиент работает для просмотра сведений. Другой адрес и заметку можно задать в карточке.")}</p></section>`}
 function routesView(){const p=data.tailscale.prefs;return intro(uiText("Подсети и DNS"),uiText("Управление маршрутами клиента без перезаписи остальных параметров."), `<a class="button-link" href="#lan-access">${uiText("Настроить доступ устройств")}</a>`)+`<div class="split"><section class="surface"><h2>${uiText("Маршруты подсетей")}</h2><form id="routes-form"><label>${uiText("Подсети за этим роутером")}<textarea name="routes" spellcheck="false" placeholder="192.168.10.0/24">${E((p.AdvertiseRoutes||[]).filter(x=>!x.endsWith('/0')).join('\n'))}</textarea></label><p class="muted small">${uiText("По одной сети в строке. После объявления разрешите маршруты в консоли сервера.")}</p><button type="submit" class="primary">${uiText("Проверить маршруты")}</button></form><div class="keyline"></div><form id="route-options">${check('accept_routes',uiText("Принимать маршруты других устройств"),uiText("Использовать доступные подсети вашей сети Tailscale."),p.RouteAll)}${check('snat',uiText("SNAT для маршрутов подсетей"),uiText("Подменять адрес источника при доступе из Tailscale в локальные сети."),!p.NoSNAT)}${check('stateful',uiText("Фильтрация перенаправленных соединений"),uiText("Отслеживать состояния соединений между интерфейсами."),!p.NoStatefulFiltering)}<div class="form-actions"><button type="submit">${uiText("Сохранить параметры")}</button></div></form></section><section class="surface"><h2>${uiText("DNS и доступ")}</h2><form id="dns-form">${check('accept_dns',uiText("Принимать DNS с сервера"),uiText("На Keenetic обычно выключено, чтобы сохранить штатный DNS роутера."),p.CorpDNS)}${check('shields_up',uiText("Блокировать входящие подключения"),uiText("Узел останется в сети, но перестанет принимать входящие подключения от пиров."),p.ShieldsUp)}<div class="form-actions"><button type="submit">${uiText("Сохранить DNS и доступ")}</button></div></form><div class="note">${uiText("Настройки DHCP и DNS в самой KeeneticOS эта панель не заменяет.")}</div><div class="keyline"></div><h3>${uiText("Объявленные другими узлами сети")}</h3>${pairs(data.tailscale.peers.filter(n=>n.PrimaryRoutes?.length).map(n=>[n.HostName,E(n.PrimaryRoutes.join(', '))]))}</section></div>`}
@@ -224,170 +201,13 @@ async function loadHealth(){
 }
 function logsView(){return intro(uiText("Журналы"),uiText("События панели и доступные журналы клиента. Ключи и секреты скрываются."))+`<section class="surface"><div class="section-heading"><h2>${uiText("События")}</h2><div class="actions"><select id="log-kind" aria-label="${uiText("Выбрать журнал")}"><option value="panel">${uiText("Панель")}</option><option value="client">Tailscale</option></select><button id="load-logs">${uiText("Обновить")}</button></div></div><pre id="logs-output" class="console">${uiText("Загрузка…")}</pre></section>`}
 function backupsView(){return intro(uiText("Резервные копии"),uiText("Сохранение настроек клиента без переноса секретного ключа устройства."),`<button class="primary" id="create-backup">${uiText("Создать копию")}</button><button id="import-backup">${uiText("Импортировать")}</button><input type="file" id="backup-file" accept="application/json,.json" hidden>`)+`<section class="surface"><h2>${uiText("Сохранённые настройки")}</h2><div id="backup-list" class="muted">${uiText("Загрузка…")}</div><div class="note">${uiText("Копия содержит настройки клиента и подсетей. Выбор Exit node, его объявление и ключ устройства не восстанавливаются автоматически: они управляются отдельно.")}</div></section>`}
-// Generate the shared transport profile locally. No node private keys,
-// external clipboard readers, analytics, URLs or browser storage are involved.
-function generateAWGProfile(){
- const key=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('');
- const rand=(lo,hi)=>lo+Math.floor((crypto.getRandomValues(new Uint32Array(1))[0]/4294967296)*(hi-lo+1));
- const profile={jc:rand(3,6),jmin:rand(500,700),jmax:rand(800,1000),header_protection_key:key,random_trailers:true,disable_cookies:false};
- for(let i=0;i<4;i++){
-  profile['s'+(i+1)]=rand(15,32);
-  const min=rand(i*1000000000+100000,i*1000000000+899999900);
-  profile['h'+(i+1)]={min,max:min+rand(16,96)};
- }
- return JSON.stringify({...profile,content_padding_addition:{min:5,max:31},rekey_after_time:{min:120,max:180},
-  rekey_timeout:{min:5,max:7},reject_after_time:{min:180,max:240},keepalive_timeout:{min:10,max:15},max_handshake_attempts:{min:8,max:12}});
-}
-
-async function loadAWG(){
- const root=$('#awg-section');
- if(!root)return;
- const title=uiText("Транспорт Tailscale");
- let info;
- try{info=await api('/api/awg');}catch(e){if(root.isConnected)$('p',root).textContent=e.message;return;}
- if(!root.isConnected)return;
- const current={wireguard:'WireGuard',awg2:'AWG v2',awg3:'AWG v3',awg31:'AWG v3.1',external:uiText("Внешнее управление")};
- root.innerHTML=`<div class="section-heading"><h2>${title}</h2><span class="pill">${E(current[info.mode]||uiText("Нет ответа"))}</span></div>`;
- if(info.installed===false){
-  root.innerHTML+=`<p>${uiText("Стандартный клиент использует WireGuard. Для AWG нужна совместимая сборка Tailscale от LiuTangLei.")}</p>`+
-   `<div class="actions"><button type="button" id="awg-install">${uiText("Установить совместимый клиент")}</button></div>`;
-  $('#awg-install').onclick=()=>plan('install_awg');
-  return;
- }
- if(info.installed&&data.client_channel!=='awg'){
-  data.client_channel='awg';
-  data.client_release=info.version;
-  $('#client-updates').outerHTML=clientUpdateCard();
-  $('#check-update').onclick=checkUpdate;
- }
- if(!info.editable||info.trial){
-  const text=info.trial?uiText("Подтвердите новый транспорт или дождитесь возврата прежнего режима."):
-   info.available?uiText("Транспорт управляется вне панели или ожидает перезапуска. Параметры сохранены без изменений."):uiText("Не удалось проверить транспорт локального клиента Tailscale.");
-  root.innerHTML+=`<p class="muted">${E(text)}</p><button type="button" id="awg-refresh">${uiText("Проверить ещё раз")}</button>`;
-  $('#awg-refresh').onclick=loadAWG;
-  return;
- }
- root.innerHTML+=`<div class="awg-layout"><form id="awg-form" autocomplete="off"><label>${uiText("Режим подключения")}<select id="awg-mode"><option value="wireguard">WireGuard</option><option value="awg">AmneziaWG v3 / v3.1</option></select></label>`+
-  `<div id="awg-editor"><label>${uiText("Общий профиль AWG")}<input id="awg-json" type="password" autocomplete="off" spellcheck="false" maxlength="61440" placeholder="${uiText("Вставьте JSON профиля")}"></label>`+
-  `<input id="awg-file" type="file" accept=".json,application/json" hidden><div class="actions"><button type="button" id="awg-open">${uiText("Открыть JSON")}</button><button type="button" id="awg-generate">${uiText("Создать профиль v3.1")}</button><button type="button" id="awg-save" disabled>${uiText("Скачать JSON")}</button></div>`+
-  `<p class="muted small">${uiText("Сохранённый профиль скрыт. Скачайте новый JSON для других устройств до применения.")}</p></div>`+
-  `<p class="error" role="alert" id="awg-error"></p><div class="form-actions"><button type="submit" class="primary">${uiText("Проверить и применить")}</button></div></form>`+
-  `<div><p>${uiText("Для прямой связи всем устройствам нужен одинаковый профиль. На обычных клиентах связь может прерваться.")}</p>`+
-  `<p class="muted small">${uiText("Через awg sync совместимые узлы, известные роутеру, могут получить общий профиль с ключом защиты заголовков. Используйте AWG только в доверенной сети.")}</p>`+
-  `<p class="muted small">${uiText("Не вставляйте приватные ключи WireGuard. Передавайте JSON через защищённое соединение.")}</p></div></div>`;
- const mode=$('#awg-mode'),input=$('#awg-json'),file=$('#awg-file'),save=$('#awg-save'),form=$('#awg-form'),error=$('#awg-error');
- mode.value=info.mode==='wireguard'?'wireguard':'awg';
- const update=()=>{
-  $('#awg-editor').hidden=mode.value!=='awg';
-  save.disabled=!input.value.trim();
-  $('[type="submit"]',form).disabled=mode.value==='wireguard'?info.mode==='wireguard':save.disabled;
-  error.textContent='';
- };
- mode.onchange=update;input.oninput=update;update();
- $('#awg-open').onclick=()=>file.click();
- file.onchange=async()=>{
-  const f=file.files[0];file.value='';
-  if(!f)return;
-  try{
-   if(f.size>61440)throw Error();
-   const raw=await f.text();
-   JSON.parse(raw);
-   input.value=raw;
-   update();
-  }catch{input.value='';update();error.textContent=uiText("Выберите файл JSON размером до 60 КиБ.");}
- };
- $('#awg-generate').onclick=()=>{
-  if(input.value&&!window.confirm(uiText("Заменить введённый профиль новым?")))return;
-  input.value=generateAWGProfile();update();
- };
- save.onclick=()=>{
-  try{
-   JSON.parse(input.value);
-   const url=URL.createObjectURL(new Blob([input.value],{type:'application/json'}));
-   const a=document.createElement('a');a.href=url;a.download='tailscale-awg-profile.json';a.click();
-   setTimeout(()=>URL.revokeObjectURL(url),1000);
-  }catch{error.textContent=uiText("Проверьте формат JSON.");}
- };
- form.onsubmit=async event=>{
-  event.preventDefault();
-  const params={mode:mode.value};
-  if(mode.value==='awg')params.profile=input.value.trim();
-  await plan('awg',params);
-  if(pendingPlan?.action==='awg'&&root.isConnected){input.value='';update();}
- };
-}
-
-let awgTrialTimer=null;
-function renderAWGTrial(trial){
- const root=$('#awg-trial');
- clearInterval(awgTrialTimer);
- if(!trial){
-  const wasOpen=!root.hidden;
-  root.hidden=true;root.replaceChildren();delete root.dataset.key;
-  if(wasOpen&&$('#awg-section'))void loadAWG();
-  return;
- }
- const pending=trial.phase==='pending',key=trial.id+'-'+trial.phase;
- if(root.dataset.key!==key){
-  root.hidden=false;root.dataset.key=key;
-  root.innerHTML=`<strong>${pending?uiText("Проверьте связь с другим устройством и подтвердите сохранение транспорта."):uiText("Не удалось подтвердить возврат прежнего транспорта. Проверьте службу Tailscale и повторите откат.")}</strong>`+
-   '<span id="awg-remaining" class="small" aria-live="off"></span><div class="actions"></div>';
-  const action=(name,label)=>{
-   const b=document.createElement('button');b.type='button';b.textContent=label;b.id='awg-'+name;
-   if(name==='confirm')b.className='primary';
-   b.onclick=async()=>{
-    for(const item of $$('button',root))item.disabled=true;
-    try{
-     const result=await api('/api/awg/'+name,{id:trial.id});
-     if(name==='confirm'){renderAWGTrial(null);toast(panelMessage(result.message));await refresh(false);}
-     else await showJob(result.id,null,'awg_rollback');
-    }catch(e){toast(e.message,true);for(const item of $$('button',root))item.disabled=false;}
-   };
-   $('.actions',root).append(b);
-  };
-  if(pending&&trial.id)action('confirm',uiText("Связь работает, сохранить"));
-  if(trial.id)action('rollback',uiText("Вернуть прежний режим"));
- }
- if(pending){
-  const until=Date.now()+trial.remaining*1000;
-  const tick=()=>{
-   const left=Math.max(0,Math.ceil((until-Date.now())/1000));
-   $('#awg-remaining').textContent=uiText("До автоматического возврата")+ ' · '+left+' '+uiText("сек.");
-   if(!left){clearInterval(awgTrialTimer);for(const b of $$('button',root))b.disabled=true;}
-  };
-  awgTrialTimer=setInterval(tick,1000);tick();
- }
-}
-
-function showAWGRelease(note,info){
- note.innerHTML=awgNotice(info)+' '+awgNotes(info.status&&info.status!=='ok'?data.client_release:info.latest);
-}
-function clientUpdateCard(){
- const awg=data.client_channel==='awg',current=awg?data.client_release:data.tailscale.version.split('-')[0];
- const description=awg?uiText("Неофициальный канал LiuTangLei для ARM64. Проверка SHA-256 и сохранение профиля AWG."):uiText("Официальный стабильный ARM64-клиент. Проверка SHA256 и сохранение ключей устройства.");
- const info=updateNotices?.client;
- let note=uiText("Кнопка проверит версию и предложит установку, если есть обновление.");
- if(awg){
-  if(!current)note=uiText("Не удалось подтвердить установленную сборку Tailscale-AWG. Замена клиента заблокирована.");
-  else if(info?.channel==='awg'&&info.current===current)note=awgNotice(info)+' '+awgNotes(info.status==='ok'?info.latest:current);
-  else note+=' '+awgNotes(current);
- }
- return `<section class="surface" id="client-updates">
-  <div class="section-heading"><h2>${awg?'Tailscale-AWG':uiText("Клиент Tailscale")}</h2><span class="pill">${E(current||uiText("Не проверен"))}</span></div>
-  <p class="muted small">${description}</p>
-  <div id="update-info" class="note" role="status">${note}</div>
-  <div class="actions"><button class="primary" id="check-update">${awg?uiText("Проверить обновления"):uiText("Обновить клиент Tailscale")}</button></div>
- </section>`;
-}
 function systemView(){
  const p=data.tailscale.prefs;
  return intro(uiText("Клиент и панель"),uiText("Отдельное обновление WebUI и клиента Tailscale. Установка выполняется после подтверждения."))+`
  <div class="split updates-grid">
-  ${clientUpdateCard()}
+  <section class="surface"><div class="section-heading"><h2>${uiText("Клиент Tailscale")}</h2><span class="pill">${E(data.tailscale.version.split('-')[0])}</span></div><p class="muted small">${uiText("Официальный стабильный ARM64-клиент. Проверка SHA256 и сохранение ключей устройства.")}</p><div id="update-info" class="note">${uiText("Кнопка проверит версию и предложит установку, если есть обновление.")}</div><div class="actions"><button class="primary" id="check-update">${uiText("Обновить клиент Tailscale")}</button></div></section>
   <section class="surface"><div class="section-heading"><h2>WebUI TailScaleKeen</h2><span class="pill">${E(data.panel_version)}</span></div><p class="muted small">${uiText("Панель из GitHub Releases. Сохранение учётной записи, порта и настроек; откат при ошибке запуска.")}</p><div id="panel-update-info" class="note">${uiText("Кнопка проверит версию и предложит установку, если есть обновление.")}</div><div class="actions"><button class="primary" id="check-panel-update">${uiText("Обновить WebUI TailScaleKeen")}</button></div></section>
- </div><div class="keyline"></div>
- <section class="surface" id="awg-section"><h2>${uiText("Транспорт Tailscale")}</h2><p class="muted small">${uiText("Загрузка…")}</p></section>
- <div class="keyline"></div><div class="split"><div class="stack">
+ </div><div class="keyline"></div><div class="split"><div class="stack">
  <section class="surface"><h2>${uiText("Дополнительные параметры")}</h2><form id="advanced-form"><label>${uiText("Имя устройства")}<input name="hostname" value="${E(p.Hostname||data.tailscale.self.HostName||'keenetic')}" maxlength="63"></label><label>${uiText("Интеграция firewall")}<select name="netfilter">${['on','nodivert','off'].map(x=>`<option value="${x}" ${x===({0:'off',1:'nodivert',2:'on'}[p.NetfilterMode])?'selected':''}>${x}${x==='nodivert'?` ${uiText("— собственные правила Keenetic")}`:''}</option>`).join('')}</select></label>${check('ssh','Tailscale SSH',uiText("Доступ по правилам SSH вашей сети; это отдельный SSH-сервер Tailscale."),p.RunSSH)}${check('webclient',uiText("Встроенный веб-клиент Tailscale"),uiText("Просмотр сведений на порту 5252 через сеть Tailscale. Управление требует поддержки авторизации сервером."),p.RunWebClient)}<div class="form-actions"><button type="submit">${uiText("Проверить параметры")}</button></div></form></section>
  <section class="surface"><h2>${uiText("Управление панелью")}</h2>${pairs([[uiText("Вход"),E(uiText(data.config.auth_source))],[uiText("Порт"),E(data.config.port)],[uiText("Среда"),E(data.system.architecture)+' / Entware']])}<div class="keyline"></div><h3>${uiText("Полное удаление")}</h3><p class="muted small">${uiText("Удаление панели, клиента, его ключей и интеграции выполняется одной SSH-командой.")}</p><pre class="console">tailscalekeen uninstall --purge</pre><button id="purge-plan">${uiText("Посмотреть список удаления")}</button><pre id="purge-output" hidden></pre></section></div>
  <div class="stack"><section class="surface"><h2>${uiText("Подключение к сети")}</h2><form id="connect-form"><label>${uiText("Сервер управления")}<input type="url" name="server" value="${E(p.ControlURL||'https://controlplane.tailscale.com')}" required></label><label>${uiText("Имя устройства")}<input name="hostname" value="${E(p.Hostname||data.tailscale.self.HostName||'keenetic')}" required maxlength="63"></label><label>${uiText("Ключ регистрации")} <span class="small">${uiText("необязательно")}</span><input name="auth_key" type="password" autocomplete="off" placeholder="${uiText("Оставьте пустым для входа в браузере")}"></label><p class="muted small">${uiText("Для Headscale укажите URL своего сервера. Ключ передаётся клиенту через защищённый файл и сразу удаляется.")}</p><button type="submit" class="primary">${uiText("Подключить")}</button></form>${authLink()}<div class="keyline"></div><button class="danger" data-action="logout">${uiText("Выйти из сети Tailscale")}</button></section></div></div>`
@@ -831,8 +651,163 @@ function bindLanAccess(){
  if(mode.value==='selected')loadDevices();
 }
 
-const renderers={overview,exit:exitView,peers:peersView,routes:routesView,'lan-access':lanAccessView,native:nativeView,diagnostics:diagnosticsView,logs:logsView,backups:backupsView,system:()=>systemView()+panelAccessView()};
-async function render(){if(!data)return;page=location.hash.slice(1)||'overview';if(!pages[page])page='overview';$('#page-title').textContent=pages[page];$$('#nav a').forEach(a=>{a.classList.toggle('active',a.dataset.page===page);if(a.dataset.page===page)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});$('#main').className='page-'+page;$('#main').innerHTML=renderers[page]();decorateFields($('#main'));bindView();bindPanelAccess();bindLanAccess();if(page==='native'){ $('#native-check').onclick=checkNativeConnection; await checkNativeConnection(); }if(page==='exit')loadEgress();if(page==='logs')loadLogs();if(page==='backups')loadBackups();if(page==='system')loadPanelSettings()}
+
+// Taildrop uses a binary stream all the way to the destination. Keep the
+// browser's File object outside dashboard data and release it after sending.
+let dropTransfer=null;
+function filesView(){
+ return intro(uiText("Файлы"),uiText("Отправляйте файлы через Taildrop и открывайте входящие на роутере."))+
+ `<div class="drop-layout">
+ <section class="surface drop-inbox" aria-labelledby="drop-title">
+  <div class="section-heading"><h2 id="drop-title">${uiText("Входящие")} <span class="pill" id="drop-count" hidden></span></h2>
+  <button type="button" id="drop-refresh">${uiText("Обновить")}</button></div>
+  <div id="drop-dir" hidden><code dir="ltr"></code><button type="button" class="icon-button" aria-label="${uiText("Скопировать путь")}" title="${uiText("Скопировать путь")}">${icon('copy')}</button></div>
+  <div id="drop-list" aria-live="polite">${uiText("Загружаю входящие…")}</div>
+  <p class="muted small">${uiText("При скачивании и пересылке оригинал остаётся на роутере.")}</p>
+ </section>
+ <section class="surface drop-out" aria-labelledby="drop-send-title">
+  <h2 id="drop-send-title">${uiText("Отправить файл")}</h2>
+  <form id="drop-send">
+   <label>${uiText("Получатель")}<select id="drop-target" required disabled></select></label>
+   <p id="drop-target-note" class="muted small"></p>
+   <input type="file" id="drop-file" hidden>
+   <div class="drop-choice"><button type="button" id="drop-pick">${uiText("Выбрать файл")}</button>
+    <span id="drop-filename" dir="auto"></span>
+    <button type="button" class="icon-button" id="drop-clear" aria-label="${uiText("Снять выбор файла")}" hidden>${icon('close')}</button></div>
+   <p class="muted small">${uiText("Один файл до 2 ГиБ с вашего устройства или из входящих. Оставьте страницу открытой до конца передачи.")}</p>
+   <div class="form-actions"><button class="primary" type="submit" disabled>${uiText("Отправить")}</button>
+    <button type="button" id="drop-cancel" hidden>${uiText("Отменить передачу")}</button></div>
+   <progress id="drop-progress" hidden max="100" aria-label="${uiText("Ход передачи")}"></progress>
+   <div id="drop-result" role="status"></div>
+  </form>
+ </section></div>`
+}
+
+function bindFiles(){
+ const form=$('#drop-send'), select=$('#drop-target'), input=$('#drop-file'), list=$('#drop-list');
+ const result=$('#drop-result'), progress=$('#drop-progress'), refresh=$('#drop-refresh');
+ let selected=null, loading=false, limit=2**31;
+ const report=(msg,bad=false)=>{result.className=bad?'error':'';result.textContent=msg};
+ function sync(){
+  const busy=!!dropTransfer;
+  select.disabled=busy||loading||select.options.length<2;
+  $('#drop-pick').disabled=busy;
+  $('#drop-clear').hidden=busy||!selected;
+  $('#drop-cancel').hidden=!busy;
+  $('#drop-filename').textContent=selected?selected.name+' · '+bytes(selected.size):'';
+  $('button[type=submit]',form).disabled=busy||select.disabled||!select.value||!selected||selected.size>limit;
+  $$('[data-forward]',list).forEach(b=>b.disabled=busy||loading);
+  if(!busy)progress.hidden=true;
+ }
+ function choose(file){
+  if(dropTransfer)return;
+  selected=file;
+  if(!file?.upload)input.value='';
+  report(file&&file.size>limit?uiText("Максимальный размер отправляемого файла — 2 ГиБ."):'',!!file&&file.size>limit);
+  sync();
+ }
+ async function load(){
+  if(loading)return;
+  loading=refresh.disabled=true;sync();
+  const dir=$('#drop-dir'),count=$('#drop-count'),note=$('#drop-target-note');
+  try{
+   const info=await api('/api/taildrop');
+   if(!form.isConnected)return;
+   const targets=info.targets||[], files=info.files||[], id=select.value;
+   limit=info.limit;
+   select.replaceChildren(new Option(uiText("Выберите устройство"),''));
+   for(const p of targets)select.add(new Option(p.name+' · '+p.ip,p.id));
+   if(targets.some(p=>p.id===id))select.value=id;
+   note.textContent=info.targets_error?uiText("Не удалось обновить список получателей."):targets.length?uiText("В списке только ваши устройства в сети с поддержкой Taildrop."):uiText("Нет доступных получателей. Подключите второе устройство к Tailscale.");
+   dir.hidden=!info.path;
+   $('code',dir).textContent=info.path||'';
+   count.hidden=!!info.inbox_error;count.textContent=files.length;
+   list.replaceChildren();
+   if(info.inbox_error)list.textContent=uiText("Не удалось открыть входящие Taildrop. Проверьте подключение Tailscale.");
+   else if(!files.length)list.textContent=uiText("Входящих файлов пока нет.");
+   for(const f of files){
+    const row=document.createElement('div');row.className='drop-row';
+    row.innerHTML=`<div><bdi>${E(f.name)}</bdi><small>${bytes(f.size)}</small></div><div class="actions"><a class="button" download>${uiText("Скачать")}</a><button type="button" data-forward>${uiText("Переслать")}</button></div>`;
+    $('a',row).href='/api/taildrop/download?'+new URLSearchParams({name:f.name,size:f.size});
+    $('button',row).onclick=()=>{choose(f);form.scrollIntoView({block:'nearest'});if(!select.disabled)select.focus({preventScroll:true})};
+    list.append(row);
+   }
+   if(selected&&!selected.upload&&!dropTransfer&&!files.some(f=>f.name===selected.name&&f.size===selected.size)){
+    selected=null;report(uiText("Файл изменился или отсутствует. Обновите входящие."),true);
+   }
+  }catch(e){
+   if(!form.isConnected)return;
+   dir.hidden=count.hidden=true;list.textContent=e.message;select.replaceChildren();note.textContent='';
+  }finally{loading=refresh.disabled=false;if(form.isConnected)sync()}
+ }
+ refresh.onclick=load;
+ $('#drop-dir button').onclick=async e=>{
+  const b=e.currentTarget,text=b.previousElementSibling.textContent;
+  try{
+   if(window.isSecureContext&&navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
+   else legacyCopyAddress(text,b);
+   toast(uiText("Путь скопирован"));
+  }catch{toast(uiText("Выделите и скопируйте путь вручную."),true)}
+ };
+ $('#drop-pick').onclick=()=>input.click();
+ input.onchange=()=>{const f=input.files[0];if(f)choose({name:f.name,size:f.size,upload:f})};
+ $('#drop-clear').onclick=()=>choose(null);
+ $('#drop-cancel').onclick=()=>dropTransfer?.xhr.abort();
+ select.onchange=sync;
+ function paint(){
+  if(!form.isConnected)return;
+  sync();
+  if(!dropTransfer)return;
+  progress.hidden=false;
+  if(dropTransfer.percent==null)progress.removeAttribute('value');else progress.value=dropTransfer.percent;
+  report(dropTransfer.label);
+ }
+ function finish(msg,bad){
+  if(!bad)choose(null);
+  sync();report(msg,bad);
+ }
+ if(dropTransfer){dropTransfer.paint=paint;dropTransfer.finish=finish;paint()}
+ form.onsubmit=e=>{
+  e.preventDefault();
+  if(dropTransfer||!selected||selected.size>limit||!select.value||select.disabled)return;
+  const {name,size,upload}=selected;
+  const params=new URLSearchParams({name,size,target:select.value});
+  const xhr=new XMLHttpRequest();
+  const state={xhr,paint,finish,label:uiText("Передаю файл…"),percent:null};
+  const done=(msg,bad=true)=>{
+   if(dropTransfer!==state)return;
+   dropTransfer=null;
+   if($('#drop-send'))state.finish(msg,bad);else if(session.authenticated)toast(msg,bad);
+  };
+  xhr.open('POST','/api/taildrop/'+(upload?'send':'forward')+'?'+params);
+  xhr.timeout=30*60*1000;
+  xhr.setRequestHeader('X-CSRF-Token',session.csrf);
+  xhr.setRequestHeader('Content-Type','application/octet-stream');
+  if(upload){
+   xhr.upload.onprogress=event=>{
+    if(dropTransfer!==state||!event.lengthComputable||!event.total)return;
+    state.percent=Math.floor(100*event.loaded/event.total);
+    state.label=uiText("Передаю файл…")+' '+state.percent+'%';state.paint();
+   };
+   xhr.upload.onload=()=>{if(dropTransfer===state){state.percent=null;state.label=uiText("Ожидаю подтверждения получателя…");state.paint()}};
+  }
+  const failed=uiText("Получатель не подтвердил передачу. Проверьте входящие перед повтором.");
+  xhr.responseType='json';
+  xhr.onload=()=>{
+   if(xhr.status===200&&xhr.response?.ok===true)done(uiText("Файл отправлен.")+' '+name,false);
+   else done(panelMessage(xhr.response?.error)||failed);
+   if(xhr.status===401&&session.authenticated){session.authenticated=false;void boot()}
+  };
+  xhr.onerror=xhr.ontimeout=()=>done(failed);
+  xhr.onabort=()=>done(uiText("Передача прервана. Проверьте входящие получателя."));
+  dropTransfer=state;paint();
+  try{xhr.send(upload||null)}catch{done(failed)}
+ };
+ void load();
+}
+
+const renderers={overview,exit:exitView,peers:peersView,files:filesView,routes:routesView,'lan-access':lanAccessView,native:nativeView,diagnostics:diagnosticsView,logs:logsView,backups:backupsView,system:()=>systemView()+panelAccessView()};
+async function render(){if(!data)return;page=location.hash.slice(1)||'overview';if(!pages[page])page='overview';$('#page-title').textContent=pages[page];$$('#nav a').forEach(a=>{a.classList.toggle('active',a.dataset.page===page);if(a.dataset.page===page)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});$('#main').className='page-'+page;$('#main').innerHTML=renderers[page]();decorateFields($('#main'));bindView();bindPanelAccess();bindLanAccess();if(page==='files')bindFiles();if(page==='native'){ $('#native-check').onclick=checkNativeConnection; await checkNativeConnection(); }if(page==='exit')loadEgress();if(page==='logs')loadLogs();if(page==='backups')loadBackups();if(page==='system')loadPanelSettings()}
 async function refresh(manual=false,completedJob=null){
  if(credentialsBusy||!session.authenticated)return;
  if(refreshBusy){
@@ -888,14 +863,14 @@ async function plan(action,params={},revision){
   $('#command-details').open=false;
   $('#confirm-commands').textContent=preview.commands.map(x=>Array.isArray(x)?x.join(' '):x).join('\n');
   $('#command-details').hidden=!preview.commands.length;
-  $('#confirm-apply').textContent=['install_awg','update_awg','awg'].includes(action)?uiText("Применить и перезапустить"):preview.changes.length?uiText("Применить"):uiText("Подтвердить проверку");
+  $('#confirm-apply').textContent=preview.changes.length?uiText("Применить"):uiText("Подтвердить проверку");
   pendingPlan={id:preview.id,savedDraft,action};
   if(action==='update_panel')pendingPlan.update={version:preview.version||preview.changes[0].after,transaction:preview.transaction||null};
   $('#confirm').showModal();
  }catch(e){toast(e.message,true)}finally{preparingPlan=false;}
 }
 function formatValue(x,field){
- if(typeof x==='string'&&(['Действие','Доступ из LAN','Через Tailscale из остальных сегментов','Exit node прежней сети','Общий профиль AWG'].includes(field)||field.startsWith('Режим доступа · ')))return panelMessage(x);
+ if(typeof x==='string'&&['Действие','Доступ из LAN','Через Tailscale из остальных сегментов','Exit node прежней сети'].includes(field))return panelMessage(x);
  if(field==='Подключение Keenetic'&&x==='Отсутствует')return uiText(x);
  return Array.isArray(x)?x.join(', ')||uiText("Нет"):typeof x==='boolean'?x?uiText("Включено"):uiText("Выключено"):x??uiText("Нет")}
 async function showJob(id,savedDraft=null,action=null){
@@ -915,7 +890,7 @@ async function showJob(id,savedDraft=null,action=null){
 }
 async function pollJob(job){
  const native=job.action==='native_create';
- const clientUpdate=['update_client','update_awg','install_awg','awg','awg_rollback'].includes(job.action)&&session.authenticated;
+ const clientUpdate=job.action==='update_client'&&session.authenticated;
  if(job!==activeJob&&!native&&!clientUpdate)return;
  try{
   const j=await api('/api/jobs/'+job.id);
@@ -926,7 +901,7 @@ async function pollJob(job){
     else await checkNativeConnection();
    }else if(clientUpdate&&session.authenticated){
     if(j.state==='running')setTimeout(()=>pollJob(job),1200);
-    else{resetUpdateNotices();void loadUpdateNotices();if(job.action!=='update_client')void refresh(false,{updatedClient:true});}
+    else{resetUpdateNotices();void loadUpdateNotices();}
    }
    return;
   }
@@ -936,7 +911,6 @@ async function pollJob(job){
   $('#job-state').className='status-badge '+(j.state==='done'?'good':j.state==='error'?'bad':'warn');
   $('#job-output').textContent=(j.log||[]).map(x=>new Date(x.at*1000).toLocaleTimeString(panelLocale)+'  '+x.text).join('\n')||uiText("Подготовка…");
   $('#job-result').textContent=panelMessage(j.error||j.result?.message)||'';
-  if(job.action==='update_awg'&&j.state==='done'&&j.result?.version)$('#job-result').textContent='Tailscale-AWG '+j.result.version;
   if(j.result?.auth_url&&/^https:\/\//.test(j.result.auth_url)){
    const a=document.createElement('a');
    a.href=j.result.auth_url;a.target='_blank';a.rel='noopener noreferrer';
@@ -951,11 +925,6 @@ async function pollJob(job){
   }else if(j.state==='running')setTimeout(()=>pollJob(job),1200);
   else{
    activeJob=null;
-   if(j.state==='done'&&j.result?.awg_trial){
-    $('#job-dialog').close();
-    renderAWGTrial(j.result.awg_trial);
-    $('#awg-trial').scrollIntoView({block:'center'});
-   }
    await refresh(false,{savedDraft:j.state==='done'?job.savedDraft:null,updatedClient:clientUpdate});
   }
  }catch(e){
@@ -980,7 +949,6 @@ if($('#peer-search'))$('#peer-search').oninput=e=>{query=e.target.value;const cu
 if($('#load-logs')){$('#load-logs').onclick=loadLogs;$('#log-kind').onchange=loadLogs}
 if($('#create-backup')){$('#create-backup').onclick=async()=>{try{await api('/api/backups',{});await loadBackups();toast(uiText("Настройки сохранены"))}catch(e){toast(e.message,true)}};$('#import-backup').onclick=()=>$('#backup-file').click();$('#backup-file').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>1024*1024)throw Error(uiText("Файл слишком большой"));await api('/api/backups/import',{backup:JSON.parse(await file.text())});await loadBackups();toast(uiText("Копия импортирована. Для применения выберите «Восстановить»."))}catch(e){toast(e.message,true)}}}
 if($('#check-health'))$('#check-health').onclick=loadHealth;
-if($('#awg-section'))void loadAWG();
 if($('#check-panel-update')){$('#check-panel-update').onclick=checkPanelUpdate;loadPanelUpdateStatus()}
 if($('#check-update')){$('#check-update').onclick=checkUpdate;$('#purge-plan').onclick=async()=>{try{const p=await api('/api/uninstall-plan');$('#purge-output').hidden=false;$('#purge-output').textContent=JSON.stringify({...p,scope:uiText(p.scope),server_record:uiText(p.server_record),external_archives:uiText(p.external_archives)},null,2)}catch(e){toast(e.message,true)}}}}
 async function diagnose(kind,target=''){try{const j=await api('/api/diagnostics',{kind,target});await showJob(j.id)}catch(e){toast(e.message,true)}}
@@ -988,26 +956,16 @@ async function loadLogs(){try{const d=await api('/api/logs?kind='+encodeURICompo
 async function loadBackups(){try{const list=await api('/api/backups');const root=$('#backup-list');if(!root)return;root.innerHTML=list.length?`<table class="table backup-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">${uiText("Создана")}</th><th role="columnheader" scope="col">${uiText("Копия настроек")}</th><th role="columnheader" scope="col">${uiText("Действия")}</th></tr></thead><tbody role="rowgroup">${list.map(b=>`<tr role="row"><td role="cell" class="backup-date">${E(date(b.created_at))}</td><td role="cell" class="backup-name">${E(b.settings.hostname||uiText("Настройки клиента"))}</td><td role="cell" class="backup-actions"><div class="actions"><a href="/api/backups/${E(b.id)}" download>${uiText("Скачать")}</a><button class="text-link" data-restore="${E(b.id)}">${uiText("Восстановить")}</button><button class="text-link" data-delete="${E(b.id)}">${uiText("Удалить")}</button></div></td></tr>`).join('')}</tbody></table>`:`<div class="empty">${uiText("Сохранённых копий пока нет.")}</div>`;$$('[data-restore]',root).forEach(b=>b.onclick=()=>plan('restore',{backup:b.dataset.restore}));$$('[data-delete]',root).forEach(b=>b.onclick=async()=>{if(!window.confirm(uiText("Удалить выбранную копию настроек?")))return;try{await api('/api/backups/delete',{backup:b.dataset.delete});await loadBackups()}catch(e){toast(e.message,true)}})}catch(e){toast(e.message,true)}}
 async function checkUpdate(){
  const button=$('#check-update'),note=$('#update-info');
- const awg=data.client_channel==='awg';
- button.disabled=true;note.textContent=awg?uiText("Проверяю выпуски Tailscale-AWG на GitHub…"):uiText("Проверяю официальный каталог…");
+ button.disabled=true;note.textContent=uiText("Проверяю официальный каталог…");
  try{
   const result=await api('/api/updates');
   if(!note.isConnected)return;
-  if(awg!==(result.channel==='awg'))throw Error(uiText("Канал клиента изменился. Обновите страницу."));
-  if(awg){
-   if((result.status&&result.status!=='ok')||!awgTagPattern.test(result.current)||!awgTagPattern.test(result.latest)||result.current!==data.client_release)throw Error(uiText("Не удалось проверить версию"));
-   const info={...result,status:'ok'};
-   if(updateNotices)updateNotices.client=info;
-   showAWGRelease(note,info);
-   if(result.available&&!result.blocked&&result.current!==result.latest)await plan('update_awg');
-   return;
-  }
   note.textContent=result.available?`${uiText("Доступно обновление или восстановление клиента до")} ${result.latest}.`:`${uiText("Установлен актуальный стабильный клиент")} ${result.current}.`;
   if(result.available)await plan('update_client');
  }catch(e){if(note.isConnected){note.textContent=e.message;toast(e.message,true);}}
  finally{button.disabled=false;}
 }
-function showLogin(){resetUpdateNotices();mobileMenu(false);session.authenticated=false;$('#app').hidden=true;$('#login-screen').hidden=false}
+function showLogin(){dropTransfer?.xhr.abort();resetUpdateNotices();mobileMenu(false);session.authenticated=false;$('#app').hidden=true;$('#login-screen').hidden=false}
 let booting=null;
 function boot(){if(booting)return booting;booting=loadSession().finally(()=>{booting=null});return booting}
 async function loadSession(){try{session=await api('/api/session');observeLatestUpdate(session.panel_update,session.version);if(session.authenticated){$('#login-screen').hidden=true;$('#app').hidden=false;data=await api('/api/dashboard');status();void loadUpdateNotices();await render();const trial=new URLSearchParams(location.hash.slice(1)).get('port-confirm');if(trial)await showPortTrial(trial)}else{showLogin();const first=!session.configured,f=$('#login-form');$('#password-confirm-label').hidden=!first;f.elements.password_confirm.required=first;f.elements.password.minLength=first?6:0;f.elements.password.autocomplete=first?'new-password':'current-password';f.elements.username.autocomplete=first?'off':'username';if(first){f.reset();f.elements.username.value='';f.elements.password.value='';f.elements.password_confirm.value=''}$('#login-title').textContent=first?uiText("Создание учётной записи"):uiText("Вход в TailScaleKeen");$('#login-description').textContent=first?uiText("Задайте отдельные логин и пароль для TailScaleKeen."):uiText("Введите логин и пароль от этой панели.");$('#login-form button[type=submit]').textContent=first?uiText("Создать учётную запись"):uiText("Войти");$('#login-hint').textContent=first?uiText("Задайте логин и дважды введите пароль — от 6 знаков, в том числе только цифры."):uiText("Забыли пароль? В SSH выполните: tailscalekeen reset-password")}}catch(e){showLogin();$('#login-error').textContent=e.message}}

@@ -114,6 +114,17 @@ func netStrings(x any) ([]string, bool) {
 	return nil, false
 }
 func netEqual(a, b any) bool { return bytes.Equal(jsonBytes(a), jsonBytes(b)) }
+
+// A goto is a reference to the target chain as well. Only our exact
+// jump is removable. A goto from another package must block the mutation.
+func netChainTarget(row []string) string {
+	for _, flag := range []string{"-j", "--jump", "-g", "--goto"} {
+		if target := netArg(row, flag); target != "" {
+			return target
+		}
+	}
+	return ""
+}
 func netArg(row []string, key string) string {
 	i := slices.Index(row, key)
 	if i >= 0 && i+1 < len(row) {

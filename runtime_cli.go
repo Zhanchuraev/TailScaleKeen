@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -86,10 +87,21 @@ func manageCLI(args []string) error {
 		}
 		return nil
 	}
-	s := NewService(panelState)
-	if name == "awg-status" {
-		return json.NewEncoder(os.Stdout).Encode(s.awgInfo())
+	if name == "files-status" {
+		td := newTaildropAPI()
+		ctx, cancel := context.WithTimeout(context.Background(), 22*time.Second)
+		defer cancel()
+		files, err := td.inbox(ctx)
+		if err != nil {
+			return err
+		}
+		targets, dir, err := td.recipients(ctx)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(M{"received": len(files), "targets": len(targets), "path": dir})
 	}
+	s := NewService(panelState)
 	if name == "lan-access-plan" || name == "lan-access-apply" {
 		result, err := s.lanCLI(os.Stdin, name == "lan-access-apply")
 		if err != nil {
@@ -119,14 +131,11 @@ func manageCLI(args []string) error {
 		var result any
 		var err error
 		switch name {
-		case "install-awg-client":
-			s.event("action_started", M{"action": "install_awg", "source": "cli"})
-			result, err = installAWGClient(s)
-			event := "action_done"
-			if err != nil {
-				event = "action_failed"
+		case "restore-official-client":
+			if fileExists(s.state + "/lan-access-pending.json") {
+				return E("Дождитесь завершения настройки доступа из локальной сети", 409)
 			}
-			s.event(event, M{"action": "install_awg", "source": "cli"})
+			result, err = installStableClient(s, false, true)
 		case "reset-password":
 			err = NewAccounts(s.state).reset()
 			if err == nil {

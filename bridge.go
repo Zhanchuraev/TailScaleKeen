@@ -11,8 +11,6 @@ var actionLabels = map[string]string{
 	"lan_access": "Доступ локальных устройств", "native_create": "Подключение Keenetic", "connect": "Подключение к сети",
 	"disconnect": "Отключение клиента", "resume": "Возобновление", "restart": "Перезапуск", "logout": "Выход из сети",
 	"update_client": "Обновление клиента", "update_panel": "Обновление TailScaleKeen",
-	"awg": "Транспорт Tailscale", "install_awg": "Установка клиента с поддержкой AWG",
-	"update_awg": "Обновление Tailscale-AWG",
 }
 
 var routerReads = make(chan struct{}, 2)
@@ -25,8 +23,6 @@ func (s *Service) readOperation(op string, p M) (any, error) {
 		return nil, E("Роутер занят. Повторите запрос.", 503)
 	}
 	switch op {
-	case "awg":
-		return s.awgInfo(), nil
 	case "lan-segments", "lan-devices", "egress":
 		return networkOp(s, op, p)
 	case "native":
@@ -68,9 +64,6 @@ func (s *Service) plan(fields M) (M, error) {
 	if _, ok := actionLabels[action]; !ok {
 		return nil, E("Недопустимое действие")
 	}
-	if s.awgPending() {
-		return nil, E(awgWait, 409)
-	}
 	if s.updateActive() {
 		return nil, E("Панель обновляется. Дождитесь завершения и войдите снова.", 409)
 	}
@@ -106,29 +99,6 @@ func (s *Service) plan(fields M) (M, error) {
 		}
 		record["prefs_revision"] = policyRevision(gm(snap, "prefs"))
 		switch action {
-		case "update_awg":
-			if len(params) != 0 {
-				return nil, E("Это действие не принимает параметров")
-			}
-			if err = s.planAWGUpdate(snap, record, preview); err != nil {
-				return nil, err
-			}
-		case "install_awg":
-			if len(params) != 0 {
-				return nil, E("Это действие не принимает параметров")
-			}
-			if awgClientInstalled(s) {
-				return nil, E("Совместимый клиент уже установлен.")
-			}
-			if err = checkAWGBase(s); err != nil {
-				return nil, err
-			}
-			preview["changes"] = []M{{"name": "Клиент Tailscale", "before": gs(snap, "version"), "after": "Tailscale + AWG " + awgTag}}
-			preview["message"] = awgInstallWarning
-		case "awg":
-			if err = s.planAWG(params, snap, record, preview); err != nil {
-				return nil, err
-			}
 		case "settings", "restore":
 			settings := params
 			if action == "restore" {
@@ -193,9 +163,6 @@ func (s *Service) plan(fields M) (M, error) {
 			if len(params) != 0 {
 				return nil, E("Это действие не принимает параметров")
 			}
-			if action == "update_client" && currentAWG(s) != "" {
-				return nil, E("Используйте отдельный канал обновлений Tailscale-AWG.", 409)
-			}
 			messages := map[string]string{"disconnect": "Временно отключить Tailscale, сохранив ключи и настройки", "resume": "Возобновить подключение с существующими настройками", "restart": "Перезапустить клиент без удаления устройства", "logout": "Выйти из сети. Для следующего подключения потребуется вход", "update_client": "Установить последний стабильный клиент с проверкой SHA256 и сохранением идентичности"}
 			preview["message"] = messages[action]
 			preview["changes"] = []M{{"name": "Действие", "before": snap["backend_state"], "after": messages[action]}}
@@ -256,9 +223,6 @@ func prepareConnection(p, snap, preview, record M) error {
 
 func (s *Service) validatePlan(r M) error {
 	action := gs(r, "action")
-	if s.awgPending() {
-		return E(awgWait, 409)
-	}
 	if s.updateActive() {
 		return E("Обновление панели уже выполняется", 409)
 	}
@@ -309,27 +273,9 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 	action := gs(r, "action")
 	log(actionLabels[action])
 	switch action {
-	case "update_awg":
-		return installClientPair(s, false, true, r)
-	case "install_awg":
-		if awgClientInstalled(s) {
-			return nil, E("Совместимый клиент уже установлен.")
-		}
-		if err := checkAWGBase(s); err != nil {
-			return nil, err
-		}
-		return installAWGClient(s)
-	case "awg":
-		if !awgClientInstalled(s) {
-			return nil, E(awgChanged, 409)
-		}
-		return s.awgOperations().apply(r, log)
 	case "update_panel":
 		return lifecycleOp(s, "panel-update-apply", M{"version": r["version"], "transaction": r["transaction"]})
 	case "update_client":
-		if currentAWG(s) != "" {
-			return nil, E(awgChannelError, 409)
-		}
 		return lifecycleOp(s, "client-update-apply", M{})
 	case "lan_access", "egress":
 		kind := "lan"

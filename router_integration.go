@@ -184,6 +184,14 @@ func (r *keenRouter) liveRules(family string, owned map[string]bool) ([][]string
 		return nil, e
 	}
 	var rows [][]string
+	// LAN access and the integration mark deliberately share priority 69.
+	// Only skip the exact IPv4 unreachable guards recorded by the LAN editor.
+	var guards map[string]bool
+	if family == "-4" {
+		if lan := readJSON(filepath.Join(r.s.state, "lan-access.json")); lan != nil && (gs(lan, "mode") == "selected" || gs(lan, "mode") == "all") {
+			guards = lanDesiredRules(lan, "69")
+		}
+	}
 	for _, l := range strings.Split(result.Stdout, "\n") {
 		f := strings.Fields(l)
 		if len(f) == 0 || (f[0] != "69:" && f[0] != "70:") {
@@ -191,6 +199,16 @@ func (r *keenRouter) liveRules(family string, owned map[string]bool) ([][]string
 		}
 		pref := strings.TrimSuffix(f[0], ":")
 		f = f[1:]
+		if pref == "69" && len(guards) > 0 {
+			if i := slices.Index(f, "to"); i >= 0 && i+1 < len(f) {
+				if dst, e := netPrefix(f[i+1]); e == nil {
+					f[i+1] = dst.String()
+				}
+			}
+			if guards[strings.Join(f, " ")] {
+				continue
+			}
+		}
 		if len(f) >= 2 && slices.Equal(f[:2], []string{"from", "all"}) {
 			f = f[2:]
 		}

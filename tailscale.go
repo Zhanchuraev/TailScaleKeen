@@ -81,7 +81,6 @@ func (t *Tailscale) snapshot(fresh bool) (M, error) {
 		return fail(E("пустой ответ"))
 	}
 	prefs := pick(p, prefKeys)
-	_, awgCapable := p["AmneziaWG"]
 	own := gm(s, "Self")
 	if own == nil {
 		own = M{}
@@ -117,7 +116,6 @@ func (t *Tailscale) snapshot(fresh bool) (M, error) {
 		tailnet = M{}
 	}
 	r := M{
-		"awg_capable":     awgCapable,
 		"version":         gs(s, "Version"),
 		"backend_state":   state,
 		"online":          gb(own, "Online"),

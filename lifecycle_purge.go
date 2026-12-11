@@ -3,12 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -113,135 +111,20 @@ func purgePlan(s *Service) (M, error) {
 	r["external_archives"] = "Пользовательские архивы других программ и копии вне каталогов панели не изменяются."
 	return r, nil
 }
-func cleanLegacyRouting(tun string) error {
-	// Delete only rules that select this TUN or the Tailscale table. Keep other VPNs' rules.
-	legacy, _ := os.ReadFile("/opt/etc/init.d/S07tailscale-policy")
-	script := string(legacy)
-	table := "52"
-	if m := regexp.MustCompile(`(?m)^TS_TABLE="?(\d+)"?`).FindStringSubmatch(script); len(m) > 1 {
-		n, e := strconv.Atoi(m[1])
-		if e != nil || n < 1 || n >= 253 {
-			return E("Unsupported dedicated Tailscale routing table")
-		}
-		table = m[1]
-	}
-	call := func(a ...string) string {
-		r, _ := run(a, 10*time.Second, false, "")
-		if r == nil {
-			return ""
-		}
-		return r.Stdout
-	}
-	for _, t := range []string{"iptables", "ip6tables"} {
-		for _, tab := range []string{"filter", "nat", "mangle"} {
-			var chains []string
-			for _, l := range strings.Split(call(t, "-w", "-t", tab, "-S"), "\n") {
-				a := strings.Fields(l)
-				if len(a) < 2 {
-					continue
-				}
-				if a[0] == "-N" && strings.HasPrefix(a[1], "ts-") {
-					chains = append(chains, a[1])
-					continue
-				}
-				if a[0] != "-A" {
-					continue
-				}
-				belongs := contains(a, tun)
-				for _, word := range a {
-					if strings.HasPrefix(word, "ts-") {
-						belongs = true
-					}
-				}
-				if belongs {
-					call(append([]string{t, "-w", "-t", tab, "-D"}, a[1:]...)...)
-				}
-			}
-			for _, c := range chains {
-				call(t, "-w", "-t", tab, "-F", c)
-			}
-			for _, c := range chains {
-				call(t, "-w", "-t", tab, "-X", c)
-			}
-		}
-	}
-	for _, match := range regexp.MustCompile(`(?m)^\s*(iptables(?:\s+-t\s+(?:nat|filter|mangle))?\s+-C\s+[^;&|\n]+?)\s+2>/dev/null`).FindAllStringSubmatch(script, -1) {
-		a := strings.Fields(match[1])
-		if contains(a, "100.64.0.0/10") && !strings.Contains(match[1], "$") {
-			for i, v := range a {
-				if v == "-C" {
-					a[i] = "-D"
-					break
-				}
-			}
-			call(a...)
-		}
-	}
-	for _, line := range []string{"pref 5200 lookup main", "pref 5 fwmark 0x80000/0xff0000 lookup main"} {
-		if strings.Contains(script, "ip rule add "+line) {
-			call(append([]string{"ip", "-4", "rule", "del"}, strings.Fields(line)...)...)
-		}
-	}
-	var networks []string
-	for _, m := range regexp.MustCompile(`ip rule add pref 7 to ([\d./]+) lookup main`).FindAllStringSubmatch(script, -1) {
-		networks = append(networks, m[1])
-	}
-	for _, m := range regexp.MustCompile(`for net in ([^;\n]+); do`).FindAllStringSubmatch(script, -1) {
-		networks = append(networks, strings.Fields(m[1])...)
-	}
-	for _, net := range networks {
-		if p, e := netip.ParsePrefix(net); e == nil && p.Addr().Is4() {
-			call("ip", "-4", "rule", "del", "pref", "7", "to", p.Masked().String(), "lookup", "main")
-		}
-	}
-	for _, fam := range []string{"-4", "-6"} {
-		for _, l := range strings.Split(call("ip", fam, "rule", "show"), "\n") {
-			a := strings.Fields(l)
-			if len(a) < 3 {
-				continue
-			}
-			for i, v := range a {
-				if v == "lookup" && i+1 < len(a) && a[i+1] == table {
-					p := strings.TrimSuffix(a[0], ":")
-					if _, e := strconv.Atoi(p); e == nil {
-						call("ip", fam, "rule", "del", "pref", p, "lookup", table)
-					}
-					break
-				}
-			}
-		}
-		call("ip", fam, "route", "flush", "table", table)
-		for _, l := range strings.Split(call("ip", fam, "route", "show", "table", "all"), "\n") {
-			a := strings.Fields(l)
-			if len(a) < 3 {
-				continue
-			}
-			found := false
-			t := "main"
-			for i := 0; i < len(a)-1; i++ {
-				if a[i] == "dev" && a[i+1] == tun {
-					found = true
-				}
-				if a[i] == "table" {
-					t = a[i+1]
-				}
-			}
-			if !found || !regexp.MustCompile(`^(\d+|main|default|local)$`).MatchString(t) {
-				continue
-			}
-			dst := a[0]
-			if dst != "default" {
-				if _, e := netip.ParsePrefix(dst); e != nil {
-					if _, e = netip.ParseAddr(dst); e != nil {
-						continue
-					}
-				}
-			}
-			call("ip", fam, "route", "del", dst, "dev", tun, "table", t)
+
+// Only the KGTS migration and the panel's integration journal establish
+// ownership of routing rules. The TUN, a ts- prefix or a table number do not.
+// Let tailscaled remove its own rules on stop. Never sweep shared tables or
+// interpret arbitrary administrator scripts as an inventory of managed rules.
+func purgeTrackedRouting(r *keenRouter) error {
+	for _, op := range []string{"purge-legacy", "purge-integration"} {
+		if _, err := r.op(op, nil); err != nil {
+			return err
 		}
 	}
 	return nil
 }
+
 func purgeInstalled(s *Service) error {
 	plan, e := purgePlan(s)
 	if e != nil {
@@ -263,10 +146,7 @@ func purgeInstalled(s *Service) error {
 			return e
 		}
 	}
-	if _, e = routerOp(s, "purge-legacy", nil); e != nil {
-		return e
-	}
-	if _, e = routerOp(s, "purge-integration", nil); e != nil {
+	if e = purgeTrackedRouting(routerAt(s, "/")); e != nil {
 		return e
 	}
 	if fileExists(clientInit) {
@@ -276,9 +156,6 @@ func purgeInstalled(s *Service) error {
 	}
 	if p, e := run([]string{"pidof", "tailscaled"}, 5*time.Second, false, ""); e != nil || strings.TrimSpace(p.Stdout) != "" {
 		return E("Tailscale is still running")
-	}
-	if e = cleanLegacyRouting(s.tun); e != nil {
-		return e
 	}
 	if _, e = routerOp(s, "purge-native", M{"exclusive_policies": plan["exclusive_policies"]}); e != nil {
 		return e

@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.8.0
+
+**Русский**
+
+- Убраны AWG и сторонний канал обновлений. Панель использует официальный Tailscale. Для замены сторонней сборки с тем же номером версии есть отдельная команда `tailscalekeen restore-official-client`. При замене клиента VPN кратковременно отключится.
+- В главном меню появились **Файлы**. Можно посмотреть входящие Taildrop и путь к папке, скачать файл, переслать его с роутера или отправить новый с телефона и компьютера.
+- Обновлена обработка правил netfilter и маршрутов при работе рядом с XKeen, XKeen WebUI и ZeroTier. Для HydraRoute Neo и NeoFit проверено сохранение соседних правил на стенде с имитацией цепочек и меток. Границы проверки описаны в [инструкции](README.ru.md).
+
+**English**
+
+- Removed AWG and the third-party update channel. The panel uses official Tailscale. Run `tailscalekeen restore-official-client` to replace a third-party build with the same version number. Replacing the client briefly interrupts VPN connectivity.
+- Open **Files** to view Taildrop items and their directory, download or forward a received file, or send a new file from a phone or computer.
+- Refined netfilter and routing rule handling alongside XKeen, XKeen WebUI and ZeroTier. Tests for HydraRoute Neo and NeoFit used simulated chains and marks to check preservation of neighbouring rules. See the [compatibility notes](README.md).
+
 ## 1.7.1
 
 **Русский.** В «Клиенте и панели» для Tailscale-AWG снова доступна кнопка **Проверить обновления**. Панель показывает полную версию с ревизией, проверяет отдельный канал LiuTangLei и даёт ссылку на изменения. Установка требует подтверждения и сверки обоих файлов с закреплёнными SHA-256. При ошибке проверки после перезапуска панель пытается восстановить предыдущий клиент и состояние. Обычный канал Tailscale не подменяет AWG.
