@@ -317,3 +317,161 @@ test('device addresses and actions fit their panel on phones and tablets', async
     await page.keyboard.press('Enter');
     await page.getByRole('dialog').getByRole('heading', {name}).waitFor();
 });
+
+test('manual refresh respects unsaved routes when the user declines to discard changes', async t => {
+    const page = await fixture(t, true);
+    page.on('dialog', dialog => dialog.dismiss());
+    await page.goto(origin+'/?lang=ru#routes');
+    const field = page.locator('#routes-form [name=routes]');
+    await field.fill('192.0.2.0/24');
+    await page.locator('#refresh').click();
+    await page.locator('#refresh[aria-busy=true]').waitFor({state: 'hidden'});
+    assert.equal(await field.inputValue(), '192.0.2.0/24');
+});
+
+test('a late panel log response cannot replace the selected Tailscale log', async t => {
+    const page = await fixture(t, true);
+    let release;
+    const pending = new Promise(resolve => release = resolve);
+    await page.route('**/api/logs?*', async route => {
+        const kind = new URL(route.request().url()).searchParams.get('kind');
+        if (kind === 'panel') await pending;
+        return route.fulfill({json: [{name: kind, text: kind}]});
+    });
+    const requested = page.waitForRequest('**/api/logs?kind=panel');
+    await page.goto(origin+'/?lang=ru#logs');
+    const first = await requested;
+    await page.locator('#log-kind').selectOption('client');
+    const output = page.locator('#logs-output');
+    await output.filter({hasText: 'client'}).waitFor();
+    release();
+    await (await first.response())?.finished();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.equal(await page.locator('#log-kind').inputValue(), 'client');
+    assert.match(await output.innerText(), /client/);
+});
+
+test('double-clicking create backup issues only one request and unlocks the button', async t => {
+    const page = await fixture(t, true);
+    let release, posts = 0;
+    const pending = new Promise(resolve => release = resolve);
+    await page.route('**/api/backups', async route => {
+        if (route.request().method() === 'POST') {
+            posts++;
+            await pending;
+            return route.fulfill({json: {}});
+        }
+        return route.fulfill({json: []});
+    });
+    await page.goto(origin+'/?lang=ru#backups');
+    const create = page.locator('#create-backup');
+    const requested = page.waitForRequest(r => r.url().endsWith('/api/backups') && r.method() === 'POST');
+    await create.dblclick();
+    await requested;
+    const refreshed = page.waitForResponse(r => r.url().endsWith('/api/backups') && r.request().method() === 'GET');
+    release();
+    await refreshed;
+    await page.locator('#create-backup:enabled').waitFor();
+    assert.equal(posts, 1);
+});
+
+test('a route preview must match the current editor contents', async t => {
+    const page = await fixture(t, true);
+    let release, cancelled = 0;
+    const pending = new Promise(resolve => release = resolve);
+    await page.route('**/api/actions/plan', async route => {
+        const params = route.request().postDataJSON().params;
+        await pending;
+        return route.fulfill({json: {
+            id: 'preview', changes: [{name: 'Routes', before: [], after: params.routes}],
+            commands: [], message: 'Test',
+        }});
+    });
+    await page.route('**/api/actions/cancel', route => {
+        assert.equal(route.request().postDataJSON().plan_id, 'preview');
+        cancelled++;
+        return route.fulfill({json: {}});
+    });
+    await page.goto(origin+'/?lang=ru#routes');
+    const field = page.locator('#routes-form [name=routes]');
+    await field.fill('192.0.2.0/24');
+    const requested = page.waitForRequest('**/api/actions/plan');
+    await page.locator('#routes-form [type=submit]').click();
+    await requested;
+    const editable = await field.isEditable();
+    if (editable) await field.fill('203.0.113.0/24');
+    release();
+    await page.waitForFunction(() => !preparingPlan);
+    if (editable) {
+        assert.equal(await field.inputValue(), '203.0.113.0/24');
+        assert.equal(await page.locator('#confirm-apply').isVisible(), false);
+        assert.equal(cancelled, 1);
+    } else {
+        await page.locator('#confirm[open]').waitFor();
+        assert.equal(await field.inputValue(), '192.0.2.0/24');
+    }
+});
+
+test('discard is local to one settings form and a cancelled navigation keeps the rest', async t => {
+    const page = await fixture(t,true);
+    page.on('dialog',dialog=>dialog.dismiss());
+    await page.goto(origin+'/?lang=en#routes');
+    const field = page.locator('#routes-form [name=routes]');
+    await field.fill('192.0.2.0/24');
+    await page.locator('#dns-form [name=accept_dns]').click();
+    await page.locator('#routes-form .draft-actions button').click();
+    assert.equal(await field.inputValue(),'');
+    assert.equal(await page.locator('#dns-form .draft-actions').isVisible(),true);
+    await page.locator('nav a[data-page=logs]').click();
+    await page.waitForFunction(()=>location.hash==='#routes');
+    assert.equal(await page.locator('#dns-form [name=accept_dns]').isChecked(),true);
+    await page.locator('#dns-form .draft-actions button').click();
+    assert.equal(await page.locator('#dns-form [name=accept_dns]').isChecked(),false);
+    await page.locator('nav a[data-page=logs]').click();
+    await page.locator('#log-kind').waitFor();
+});
+
+test('logout clears the current view and a late dashboard cannot restore it', async t => {
+    const page=await fixture(t,true);
+    await page.goto(origin+'/?lang=en#routes');
+    await page.locator('#routes-form [name=routes]').fill('192.0.2.0/24');
+    let release;
+    const pending=new Promise(resolve=>release=resolve);
+    await page.route('**/api/dashboard',async route=>{
+        await pending;
+        return route.fulfill({json:{tailscale:{online:true,peers:[],prefs:{},self:{}}}});
+    });
+    await page.route('**/api/logout',route=>route.fulfill({json:{}}));
+    await page.route('**/api/session',route=>route.fulfill({json:{authenticated:false,configured:true}}));
+    const requested=page.waitForRequest('**/api/dashboard');
+    await page.locator('#refresh').click();
+    await requested;
+    await page.locator('#theme').click();
+    await page.locator('#logout').click();
+    await page.locator('#login-screen').waitFor();
+    release();
+    await page.locator('#refresh[aria-busy=true]').waitFor({state:'detached'});
+    assert.equal(await page.locator('#main').innerHTML(),'');
+    assert.equal(await page.evaluate(()=>data===null&&!hasDrafts()),true);
+});
+
+test('offline client and unreachable panel have distinct states, retry keeps route edits', async t => {
+    const page=await fixture(t,true);
+    page.setDefaultTimeout(5000);
+    await page.goto(origin+'/?lang=en#routes');
+    const field=page.locator('#routes-form [name=routes]');
+    await field.fill('192.0.2.0/24');
+    let reachable=false;
+    await page.route('**/api/dashboard',route=>reachable?route.fulfill({json:{
+        panel_version:'1.2.0',tailscale:{backend_state:'Running',online:false,version:'1.0',prefs:{},peers:[],self:{}}
+    }}):route.abort());
+    await page.locator('#refresh').click();
+    await page.locator('#connection-warning').waitFor();
+    assert.equal(await page.locator('#live-state').innerText(),'No response');
+    reachable=true;
+    await page.locator('#connection-warning button').click();
+    await page.locator('#connection-warning').waitFor({state:'hidden'});
+    assert.equal(await page.locator('#live-state').innerText(),'Offline');
+    assert.equal(await page.locator('#sidebar-status').innerText(),'Offline');
+    assert.equal(await field.inputValue(),'192.0.2.0/24');
+});

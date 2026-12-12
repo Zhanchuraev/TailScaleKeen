@@ -339,3 +339,19 @@ test('a disconnected job poll retries only the status and keeps a single install
  assert.equal(state.applies,1);
  assert.equal(state.plans.length,1);
 });
+
+test('cancelling an AWG preview restores only the local masked draft', async t=>{
+ const {page,state}=await fixture(t);
+ await page.locator('#awg-mode').selectOption('awg');
+ await page.locator('#awg-generate').click();
+ await page.waitForFunction(()=>document.querySelector('#awg-json').value!=='');
+ const field=page.locator('#awg-json'), original=await field.inputValue();
+ await page.locator('#awg-form [type=submit]').click();
+ await page.locator('#confirm[open]').waitFor();
+ assert.equal(await field.inputValue(),'');
+ await page.keyboard.press('Escape');
+ await page.locator('#awg-form [type=submit]:enabled').waitFor();
+ assert.equal(await field.inputValue(),original);
+ assert.equal(state.applies,0);
+ assert.equal(state.generated,1);
+});

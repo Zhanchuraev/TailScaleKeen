@@ -397,10 +397,10 @@ func (n *networkRuntime) pendingLAN() error {
 				return e
 			}
 		}
-		if !had {
-			if e = n.hook(lanHook, lanHookScript, false); e != nil {
-				return e
-			}
+		// Disabling the policy may have removed the hook before the
+		// settings were committed. Restore its exact pre-change state.
+		if e = n.hook(lanHook, lanHookScript, had); e != nil {
+			return e
 		}
 	} else if !netEqual(current, wanted) {
 		return E("Сохранённая политика LAN отличается от незавершённой операции")
@@ -501,9 +501,9 @@ func (n *networkRuntime) changeLAN(p M) (M, error) {
 			if e := n.checkLANRoutes(lanNewRoutes(c, old)); e != nil {
 				return e
 			}
-			if e := n.hook(lanHook, lanHookScript, true); e != nil {
-				return e
-			}
+		}
+		if e := n.hook(lanHook, lanHookScript, on); e != nil {
+			return e
 		}
 		return writeJSON(n.path("lan-access.json"), c)
 	}()

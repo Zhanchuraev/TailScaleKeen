@@ -340,6 +340,7 @@ func (a *App) write(w http.ResponseWriter, r *http.Request, rp reply) {
 func securityHeaders(h http.Header) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Content-Security-Policy", csp)
 }

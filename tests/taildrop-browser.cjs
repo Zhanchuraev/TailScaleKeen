@@ -89,3 +89,36 @@ test('Taildrop stays readable on narrow screens and treats untrusted file names 
     await page.locator('#drop-clear').click();
     assert.equal(await page.locator('#drop-filename').textContent(),'');
 });
+
+test('Taildrop preserves a pending transfer across navigation and waits for explicit retry',async t=>{
+    const {page}=await fixture(t,'en');
+    let release, calls=0;
+    const pending=new Promise(resolve=>release=resolve);
+    await page.route('**/api/taildrop/send?*',async route=>{
+        calls++;
+        if(calls===1){
+            await pending;
+            return route.fulfill({status:409,json:{error:'Transfer cancelled'}});
+        }
+        return route.fulfill({json:{ok:true}});
+    });
+    await page.locator('#drop-file').setInputFiles({name:'sample.json',mimeType:'application/json',buffer:Buffer.from('123')});
+    await page.locator('#drop-target').selectOption('51');
+    const send=page.locator('#drop-send [type=submit]');
+    const started=page.waitForRequest('**/api/taildrop/send?*');
+    await send.click();
+    await started;
+    await page.locator('nav a[data-page=overview]').click();
+    await page.locator('.page-overview').waitFor();
+    await page.locator('nav a[data-page=files]').click();
+    await page.locator('#drop-list .drop-row').waitFor();
+    assert.match(await page.locator('#drop-filename').innerText(),/sample.json/);
+    assert.equal(await page.locator('#drop-target').inputValue(),'51');
+    assert.equal(await send.isDisabled(),true);
+    release();
+    await page.locator('#drop-result.error').waitFor();
+    assert.equal(calls,1);
+    await send.click();
+    await page.getByText('File sent. sample.json').waitFor();
+    assert.equal(calls,2);
+});

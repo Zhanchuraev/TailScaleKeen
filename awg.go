@@ -28,6 +28,16 @@ type awgTrial struct {
 	Phase         string
 }
 
+// A router may reboot without a real-time clock. If the stored deadline is
+// now further away than a full trial, the clock moved backwards. Treat the
+// trial as expired so a transport that broke connectivity cannot persist.
+func (t *awgTrial) remaining(now int64) int64 {
+	if t.Phase != "pending" || t.Deadline <= now || t.Deadline > now+awgTrialSeconds {
+		return 0
+	}
+	return t.Deadline - now
+}
+
 func (s *Service) awgPath() string  { return filepath.Join(s.state, "awg-trial.private.json") }
 func (s *Service) awgPending() bool { return fileExists(s.awgPath()) }
 func (s *Service) awgReadTrial() (*awgTrial, error) {
@@ -49,7 +59,7 @@ func (s *Service) awgPublicTrial() M {
 	if trial == nil || trial.Phase == "applying" {
 		return nil
 	}
-	return M{"id": trial.ID, "phase": trial.Phase, "remaining": max(0, trial.Deadline-time.Now().Unix())}
+	return M{"id": trial.ID, "phase": trial.Phase, "remaining": trial.remaining(time.Now().Unix())}
 }
 
 func (s *Service) planAWG(params, snap, record, preview M) error {
@@ -194,14 +204,14 @@ func (a awgRuntime) finish(id string, confirm bool) (M, error) {
 		}
 		return M{"message": awgRestored}, nil
 	}
-	if t.Phase != "pending" || t.Deadline <= time.Now().Unix() {
+	if t.remaining(time.Now().Unix()) == 0 {
 		return nil, E(awgExpired, 409)
 	}
 	current, e := a.read()
 	if e != nil || current.node != t.Node || !current.editable || policyRevision(current.profile) != t.NextDigest {
 		return nil, E(awgChanged, 409)
 	}
-	if t.Deadline <= time.Now().Unix() {
+	if t.remaining(time.Now().Unix()) == 0 {
 		return nil, E(awgExpired, 409)
 	}
 	if e = os.Remove(s.awgPath()); e != nil {
@@ -222,7 +232,7 @@ func (s *Service) confirmAWG(id string) (result M, err error) {
 
 func (a awgRuntime) recoverExpired() error {
 	t, e := a.s.awgReadTrial()
-	if e != nil || t == nil || t.Phase == "failed" || t.Deadline > time.Now().Unix() {
+	if e != nil || t == nil || t.Phase == "failed" || t.remaining(time.Now().Unix()) > 0 {
 		return e
 	}
 	return a.restore(t)

@@ -137,6 +137,28 @@ func TestNativeLANDestinationAndSegmentIsolation(t *testing.T) {
 		t.Fatal("device with empty grant allowed")
 	}
 }
+func TestNativeLANNormalizesManualGrantsLikeSubnetList(t *testing.T) {
+	settings := nativeLANFixture()
+	settings["subnets"] = []string{"203.0.113.40", "203.0.113.16/255.255.255.240"}
+	settings["grants"] = M{
+		testHostA: []string{"203.0.113.40", "203.0.113.40/32"},
+		testHostB: []string{"203.0.113.16/255.255.255.240"},
+	}
+	got, err := lanNormalize(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !netEqual(lanGrants(got), M{testHostA: []string{"203.0.113.40/32"}, testHostB: []string{"203.0.113.16/28"}}) {
+		t.Fatalf("unexpected normalized grants: %v", got)
+	}
+	for _, invalid := range []string{"203.0.113.41", "203.0.113.17/28", "invalid"} {
+		gm(settings, "grants")[testHostA] = []string{invalid}
+		if _, err := lanNormalize(settings); err == nil {
+			t.Fatalf("accepted undeclared grant %s", invalid)
+		}
+	}
+}
+
 func TestNativeLANLegacyGrantAndConflicts(t *testing.T) {
 	n := testNet(t)
 	p := M{"mode": "selected", "bridge": "br0", "devices": []string{testHostA}, "subnets": []string{"203.0.113.39"}}
@@ -242,6 +264,48 @@ func TestNativeLANInterruptedRollbackIsRetryable(t *testing.T) {
 		}
 	}
 }
+func TestNativeLANDisableRemovesHookAndRollbackRestoresIt(t *testing.T) {
+	n := testNet(t)
+	fakeReadClient(t, n.Service)
+	old, err := n.lanWanted(nativeLANFixture(), M{"backend_state": "Running", "online": true, "prefs": M{}}, lanOff())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old["restore_accept_routes"] = true
+	writeTestJSON(t, filepath.Join(filepath.Dir(n.ts.bin), "prefs"), M{"RouteAll": true})
+	writeTestJSON(t, n.path("lan-access.json"), old)
+	hook := filepath.Join(n.hookRoot, lanHook)
+	read := n.exec
+	n.exec = func(args []string, timeout time.Duration, check bool, input string) (*RunResult, error) {
+		if args[0] == "iptables-restore" || strings.HasPrefix(strings.Join(args, " "), "ip -4 rule add ") {
+			return &RunResult{}, nil
+		}
+		return read(args, timeout, check, input)
+	}
+
+	if err := n.hook(lanHook, lanHookScript, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.changeLAN(lanOff()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(hook); !os.IsNotExist(err) || !netEqual(n.lanCurrent(), lanOff()) {
+		t.Fatalf("LAN disable did not remove the hook and commit off: %v", err)
+	}
+
+	// Interrupt a disable after removing the hook, before committing "off".
+	writeTestJSON(t, n.path("lan-access.json"), old)
+	writeTestJSON(t, n.path("lan-access-pending.json"), M{
+		"prior": old, "wanted": lanOff(), "had_hook": true, "accepted": true, "new_accept": true,
+	})
+	if err := n.pendingLAN(); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(hook); err != nil || string(data) != lanHookScript {
+		t.Fatalf("LAN hook missing after rollback: %v", err)
+	}
+}
+
 func TestNativeExitRouteOwnership(t *testing.T) {
 	n := testNet(t)
 	rules := "90: from all fwmark " + exitMark + " iif opkgtun0 lookup 4108\n91: from all fwmark " + exitMark + " iif opkgtun0 unreachable\n"

@@ -182,3 +182,26 @@ func TestVerifiedPortChange(t *testing.T) {
 		t.Fatal("new listener confirmation", resp.StatusCode)
 	}
 }
+
+func TestPanelPrivacyHeaders(t *testing.T) {
+	app := testPanel(t)
+	for _, path := range []string{"/", "/api/session", "/static/app.js"} {
+		res := panelRequest(app, http.MethodGet, path, nil, nil, "")
+		if res.Code != http.StatusOK {
+			t.Fatalf("%s returned %d", path, res.Code)
+		}
+		for key, want := range map[string]string{
+			"Referrer-Policy":        "same-origin",
+			"Permissions-Policy":     "camera=(), microphone=(), geolocation=()",
+			"X-Frame-Options":        "DENY",
+			"X-Content-Type-Options": "nosniff",
+		} {
+			if actual := res.Header().Get(key); actual != want {
+				t.Errorf("%s %s=%q, want %q", path, key, actual, want)
+			}
+		}
+		if path == "/api/session" && res.Header().Get("Cache-Control") != "no-store" {
+			t.Error("session response must not be stored")
+		}
+	}
+}

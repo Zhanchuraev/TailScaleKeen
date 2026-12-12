@@ -36,6 +36,12 @@ On a fresh install the panel listens on all IPv4 interfaces on port 8092. Router
 
 ## Routes, DNS and LAN access
 
+Settings forms save separately. **Discard changes** resets only the form marked **Unsaved changes**. If you edit a field while the preview is loading, review the new values again. Drafts last only for the current page.
+
+**No response** means the panel could not refresh its data. Retry from the warning to keep your edits. **Offline** means the router responded and reported that its running Tailscale client was offline.
+
+In **Device access**, a single address such as `192.0.2.7` means `192.0.2.7/32`. The manual list also accepts dotted masks such as `192.0.2.0/255.255.255.0` for `192.0.2.0/24`. Disabling the policy and confirming the change removes the panel’s own netfilter hook.
+
 | Task | How to configure it |
 | --- | --- |
 | Advertise a local network | Open **Subnets and DNS → Subnets behind this router**. Enter one local CIDR per line, for example `192.168.10.0/24`. Click **Review routes**, apply the changes, then approve the advertised routes on your Tailscale or Headscale controller. |

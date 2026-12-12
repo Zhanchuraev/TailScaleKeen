@@ -60,7 +60,7 @@ func TestAWGProfileParsing(t *testing.T) {
 }
 
 func TestAWGTrialAndRecovery(t *testing.T) {
-	for _, scenario := range []string{"confirm", "manual", "expired", "crash", "restart-failed", "stopped", "changed", "stale", "patch-error"} {
+	for _, scenario := range []string{"confirm", "manual", "expired", "crash", "clock-reset", "restart-failed", "stopped", "changed", "stale", "patch-error"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := NewService(t.TempDir())
 			previous, next := sampleAWG(t, "ab"), sampleAWG(t, "de")
@@ -153,8 +153,11 @@ func TestAWGTrialAndRecovery(t *testing.T) {
 				if _, e = a.finish(trial.ID, false); e != nil || !netEqual(state.profile, previous) {
 					t.Fatal("revert failed")
 				}
-			case "expired", "crash":
+			case "expired", "crash", "clock-reset":
 				trial.Deadline = time.Now().Unix() - 1
+				if scenario == "clock-reset" {
+					trial.Deadline = time.Now().Unix() + 86400
+				}
 				if scenario == "crash" {
 					trial.Phase = "applying"
 					trial.Deadline = 0
@@ -163,6 +166,9 @@ func TestAWGTrialAndRecovery(t *testing.T) {
 					t.Fatal(e)
 				}
 				a.s = NewService(s.state)
+				if scenario == "clock-reset" && a.s.awgPublicTrial()["remaining"] != int64(0) {
+					t.Fatal("public trial advertised extended confirmation after clock reset")
+				}
 				if _, e = a.finish(trial.ID, true); e == nil {
 					t.Fatal("accepted stale confirmation")
 				}

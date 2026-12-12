@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -168,6 +169,15 @@ func updateClient(s *Service, fresh bool) (result M, failure error) {
 		return M{"version": tag, "channel": "awg", "changed": false}, nil
 	}
 	return installClientPair(s, fresh, false, nil)
+}
+
+// Job reporting uses errMsg, which extracts the first *Error from wrapped
+// errors. Keep the rollback failure visible alongside the original cause.
+func clientRollbackFailure(cause, rollback error) error {
+	if rollback == nil {
+		return cause
+	}
+	return E(scrub(errMsg(cause)+"; client rollback: "+rollback.Error()), 500)
 }
 
 // An explicit local repair can replace a third-party build reporting the same
@@ -398,7 +408,9 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 			return nil, err
 		}
 	}
+	var control func(string) error
 	if !fresh {
+		control = func(action string) error { return localService(clientInit, action, 65*time.Second) }
 		if s.awgPending() {
 			return nil, E("Дождитесь подтверждения или отката нового транспорта", 409)
 		}
@@ -411,9 +423,9 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 				return nil, err
 			}
 		}
-		if err = localService(clientInit, "stop", 65*time.Second); err != nil {
-			if active, probeErr := verifiedRunningTUN("/"); probeErr == nil && active == "" {
-				_ = localService(clientInit, "start", 65*time.Second)
+		if err = control("stop"); err != nil {
+			if active, probeErr := verifiedRunningTUN("/"); before != nil && probeErr == nil && active == "" {
+				err = clientRollbackFailure(err, control("start"))
 			}
 			return nil, err
 		}
@@ -425,38 +437,32 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 			return nil, E("Previous daemon still running; client files were not changed")
 		}
 	}
-	defer func() {
-		if failure == nil {
-			return
-		}
-		if !fresh {
-			_ = localService(clientInit, "stop", 65*time.Second)
-		}
-		var restored []string
+	restore := func() error {
+		var errs []error
 		for _, item := range saved {
 			if e := item.restore(); e != nil {
-				restored = append(restored, e.Error())
+				errs = append(errs, e)
 			}
 		}
 		for _, n := range bins {
 			dest := filepath.Join("/opt/bin", n)
 			if existed[n] {
 				if e := copyAtomic(filepath.Join(previous, n), dest, 0755); e != nil {
-					restored = append(restored, e.Error())
+					errs = append(errs, e)
 				}
-			} else {
-				_ = os.Remove(dest)
+			} else if e := os.Remove(dest); e != nil && !errors.Is(e, os.ErrNotExist) {
+				errs = append(errs, e)
 			}
 		}
-		if !fresh {
-			if e := localService(clientInit, "start", 65*time.Second); e != nil {
-				restored = append(restored, e.Error())
-			}
+		return errors.Join(errs...)
+	}
+	defer func() {
+		if failure == nil {
+			return
 		}
+		rollbackErr := rollbackClientPair(verifiedRunningTUN, control, restore, before != nil)
 		s.ts.invalidate()
-		if len(restored) > 0 {
-			failure = fmt.Errorf("%w; client rollback: %s", failure, strings.Join(restored, ", "))
-		}
+		failure = clientRollbackFailure(failure, rollbackErr)
 	}()
 	for _, n := range bins {
 		if err = copyAtomic(filepath.Join(stage, n), filepath.Join("/opt/bin", n), 0755); err != nil {
@@ -464,7 +470,7 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 		}
 	}
 	if !fresh {
-		if err = localService(clientInit, "start", 65*time.Second); err != nil {
+		if err = control("start"); err != nil {
 			return nil, err
 		}
 		after, e := clientReady(s, before)

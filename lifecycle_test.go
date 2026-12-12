@@ -352,6 +352,45 @@ func TestPanelRecoveryIgnoresReusedPID(t *testing.T) {
 	}
 }
 
+func TestPanelRecoveryAfterClockChange(t *testing.T) {
+	for _, tc := range []struct {
+		age    time.Duration
+		active bool
+	}{
+		{10 * time.Second, true},
+		{2 * time.Minute, false},
+		{-24 * time.Hour, false},
+	} {
+		t.Run(tc.age.String(), func(t *testing.T) {
+			s := NewService(t.TempDir())
+			rec := M{"started_at": time.Now().Add(-tc.age).Unix(), "token": "test"}
+			if err := updateJournal(s.state, rec, "prepared", nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := recoverPanel(s); err != nil || s.updateActive() != tc.active {
+				t.Fatalf("unexpected panel update state after recovery: %v", err)
+			}
+			if !tc.active {
+				got := s.updateRecord()
+				if gs(got, "state") != "error" || got["token"] != nil {
+					t.Fatal("orphaned panel update was not finalized")
+				}
+			}
+		})
+	}
+}
+
+func TestClientRollbackErrorVisibleToJobs(t *testing.T) {
+	cause := E("activation failed", 502)
+	if clientRollbackFailure(cause, nil) != cause {
+		t.Fatal("successful recovery changed original error")
+	}
+	err := clientRollbackFailure(cause, E("restart failed", 502))
+	if got := errMsg(err); got != "activation failed; client rollback: restart failed" {
+		t.Fatal("recovery failure missing from job error", got)
+	}
+}
+
 func TestWorkerRejectsChangedNativeAndCompatibilityFingerprints(t *testing.T) {
 	state := t.TempDir()
 	candidate := filepath.Join(state, "panel-update", "candidate-server")

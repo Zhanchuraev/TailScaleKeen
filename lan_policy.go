@@ -156,12 +156,17 @@ func lanNormalize(p M) (M, error) {
 			if !ok || len(v) > 64 {
 				return nil, E("Укажите список разрешённых подсетей для каждого устройства")
 			}
-			for _, item := range v {
-				if !slices.Contains(nets, item) {
+			// The editor submits checked values as entered. Normalize host
+			// addresses and dotted masks just like the subnet list above.
+			selected := make([]string, len(v))
+			for i, item := range v {
+				prefix, err := netPrefix(item)
+				if err != nil || !slices.Contains(nets, prefix.String()) {
 					return nil, E("Разрешения должны ссылаться на подсети из списка выше")
 				}
+				selected[i] = prefix.String()
 			}
-			saved[row] = netUnique(v)
+			saved[row] = netUnique(selected)
 		}
 		m["grants"] = saved
 	}

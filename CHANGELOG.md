@@ -1,5 +1,23 @@
 # Изменения
 
+## 1.9.1
+
+**Русский**
+
+- В «Подсетях и DNS», параметрах Exit Node и дополнительных настройках клиента можно отменить правки в отдельной форме. Если изменить данные во время проверки, панель отменит устаревшее подтверждение.
+- Панель различает пропажу связи с роутером и отключение клиента от сети. Повторная проверка связи сохраняет ввод. Увеличен контраст текста в обеих темах, на невысоких экранах меню занимает меньше места.
+- Исправлены запаздывающие ответы журналов и повторное создание копии при двойном нажатии. Taildrop сохраняет файл и получателя при возврате к активной передаче. Отмена подтверждения AWG возвращает введённый профиль в скрытое поле.
+- В «Доступе устройств» адрес без маски и маска с точками обрабатываются одинаково в списке и в разрешениях. При отключении правил панель снимает собственный обработчик netfilter.
+- Уточнены проверки остановки клиента перед откатом, обработка неполного восстановления и сброса времени на роутере. При выходе панель очищает открытые формы и сведения об устройствах. Обновление самой панели сохраняет выбранный клиент.
+
+**English**
+
+- Discard edits independently in subnet, DNS, exit node and advanced client forms. Changing values while a preview is loading cancels the outdated preview.
+- The panel distinguishes an unreachable router from an offline client. Retry keeps edits intact. Both themes have clearer labels and short desktop screens have a more compact menu.
+- Fixed out-of-order logs and duplicate backup creation on double-click. Returning to an active Taildrop transfer keeps the file and recipient. Cancelling an AWG preview restores the masked draft.
+- Device access now handles individual IPs and dotted masks consistently. Disabling the policy removes the panel’s own netfilter hook.
+- Improved rollback checks when the client cannot stop, a restore is incomplete or the router clock resets. Signing out clears open forms and device details. Updating the panel keeps the installed client.
+
 ## 1.9.0
 
 **Русский**

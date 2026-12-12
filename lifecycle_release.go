@@ -414,8 +414,13 @@ func recoverPanel(s *Service) (any, error) {
 	if panelWorkerActive(s.state, pid) {
 		return M{"active": true}, nil
 	}
-	if started, ok := r["started_at"].(float64); ok && time.Since(time.Unix(int64(started), 0)) < 90*time.Second {
-		return M{"active": true}, nil
+	if started, ok := r["started_at"].(float64); ok {
+		// Once the worker is gone, a clock reset on reboot must not keep
+		// all panel changes blocked until the old wall time catches up.
+		age := time.Since(time.Unix(int64(started), 0))
+		if age >= 0 && age < 90*time.Second {
+			return M{"active": true}, nil
+		}
 	}
 	return nil, updateJournal(s.state, r, "error", E("The update process was interrupted; check the installed version and service"))
 }
