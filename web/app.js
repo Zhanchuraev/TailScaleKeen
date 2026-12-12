@@ -1456,8 +1456,10 @@ async function checkUpdate(){
  }}
  finally{button.disabled=false;}
 }
-function showLogin(){
- session.authenticated=false;delete session.csrf;
+function showLogin(guest=null){
+ // Login and first setup both need the fresh guest session. On logout
+ // or a failed session load, discard the previous session immediately.
+ session=guest||{configured:session.configured,authenticated:false};
  clearInterval(awgTrialTimer);
  data=activeDevice=activeJob=pendingPlan=lanDraft=null;
  query='';settingsEditors.clear();
@@ -1477,7 +1479,34 @@ function showLogin(){
 }
 let booting=null;
 function boot(){if(booting)return booting;booting=loadSession().finally(()=>{booting=null});return booting}
-async function loadSession(){try{session=await api('/api/session');observeLatestUpdate(session.panel_update,session.version);if(session.authenticated){$('#login-screen').hidden=true;$('#app').hidden=false;data=await api('/api/dashboard');status();void loadUpdateNotices();await render();const trial=new URLSearchParams(location.hash.slice(1)).get('port-confirm');if(trial)await showPortTrial(trial)}else{showLogin();const first=!session.configured,f=$('#login-form');$('#password-confirm-label').hidden=!first;f.elements.password_confirm.required=first;f.elements.password.minLength=first?6:0;f.elements.password.autocomplete=first?'new-password':'current-password';f.elements.username.autocomplete=first?'off':'username';if(first){f.reset();f.elements.username.value='';f.elements.password.value='';f.elements.password_confirm.value=''}$('#login-title').textContent=first?uiText("Создание учётной записи"):uiText("Вход в TailScaleKeen");$('#login-description').textContent=first?uiText("Задайте отдельные логин и пароль для TailScaleKeen."):uiText("Введите логин и пароль от этой панели.");$('#login-form button[type=submit]').textContent=first?uiText("Создать учётную запись"):uiText("Войти");$('#login-hint').textContent=first?uiText("Задайте логин и дважды введите пароль — от 6 знаков, в том числе только цифры."):uiText("Забыли пароль? В SSH выполните: tailscalekeen reset-password")}}catch(e){showLogin();$('#login-error').textContent=e.message}}
+async function loadSession(){
+ try{
+  session=await api('/api/session');
+  observeLatestUpdate(session.panel_update,session.version);
+  if(session.authenticated){
+   $('#login-screen').hidden=true;
+   $('#app').hidden=false;
+   data=await api('/api/dashboard');
+   status();void loadUpdateNotices();
+   await render();
+   const trial=new URLSearchParams(location.hash.slice(1)).get('port-confirm');
+   if(trial)await showPortTrial(trial);
+   return;
+  }
+  showLogin(session);
+  const first=!session.configured,f=$('#login-form');
+  $('#password-confirm-label').hidden=!first;
+  f.elements.password_confirm.required=first;
+  f.elements.password.minLength=first?6:0;
+  f.elements.password.autocomplete=first?'new-password':'current-password';
+  f.elements.username.autocomplete=first?'off':'username';
+  if(first){f.reset();f.elements.username.value='';f.elements.password.value='';f.elements.password_confirm.value=''}
+  $('#login-title').textContent=first?uiText("Создание учётной записи"):uiText("Вход в TailScaleKeen");
+  $('#login-description').textContent=first?uiText("Задайте отдельные логин и пароль для TailScaleKeen."):uiText("Введите логин и пароль от этой панели.");
+  $('#login-form button[type=submit]').textContent=first?uiText("Создать учётную запись"):uiText("Войти");
+  $('#login-hint').textContent=first?uiText("Задайте логин и дважды введите пароль — от 6 знаков, в том числе только цифры."):uiText("Забыли пароль? В SSH выполните: tailscalekeen reset-password");
+ }catch(e){showLogin();$('#login-error').textContent=e.message}
+}
 const loginForm=$('#login-form');
 function showPassword(show){
  loginForm.elements.password.type=show?'text':'password';
@@ -1494,7 +1523,15 @@ loginForm.onsubmit=async event=>{
  event.preventDefault();
  const button=loginForm.querySelector('[type=submit]'), error=$('#login-error');
  const {password,password_confirm:confirmation}=loginForm.elements;
+ if(button.disabled)return;
  error.textContent='';
+ if(!session.csrf){
+  // If the guest session is still loading, wait for the form to be
+  // ready. Never submit credentials against an unknown session.
+  button.disabled=true;
+  try{await boot()}finally{button.disabled=false}
+  return;
+ }
  if(!session.configured&&password.value!==confirmation.value){
   error.textContent=uiText("Пароли не совпадают.");
   confirmation.setAttribute('aria-invalid','true');

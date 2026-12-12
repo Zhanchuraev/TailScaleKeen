@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.9.2
+
+**Русский**
+
+- Исправлена ошибка «Проверка сессии не пройдена» при входе и создании первой учётной записи в 1.9.1. Панель сохраняет новый код формы, а после выхода очищает предыдущий сеанс. Серверная проверка остаётся включённой.
+- Если войти в 1.9.1 не получается, [обновите только панель через SSH](README.ru.md#обновления), затем перезагрузите страницу. Сбрасывать пароль не нужно. Обновление сохраняет учётную запись, клиент Tailscale и сетевые настройки.
+- Перед публикацией GitHub Actions проверяет в Chrome вход, первичную настройку, выход и повторный вход с новой сессией.
+
+**English**
+
+- Fixed the session validation error on sign-in and first account setup introduced in 1.9.1. The panel retains the new form token and clears the previous session on sign-out. Server-side validation remains enabled.
+- If you cannot sign in to 1.9.1, [update the panel only via SSH](README.md#upgrade-an-existing-panel) and reload the page. No password reset is needed. The update preserves your account, Tailscale client and network settings.
+- Before publishing, GitHub Actions checks sign-in, first account setup, sign-out and signing back in with a new session in Chrome.
+
 ## 1.9.1
 
 **Русский**

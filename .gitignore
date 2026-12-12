@@ -6,6 +6,7 @@ dist/
 *.log
 ops/
 test-results/
+tests/node_modules/
 .pytest_cache/
 *.state
 *.key

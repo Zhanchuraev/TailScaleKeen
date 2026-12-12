@@ -135,6 +135,51 @@ test('account setup keeps language controls clear and identifies a mismatched pa
     assert.equal(await page.locator('#login-error').innerText(),'');
 });
 
+for (const initial of ['login', 'setup']) {
+    test(initial + ' uses the current form token, including a fresh sign-in after logout', async t => {
+        const page = await fixture(t, false);
+        page.setDefaultTimeout(5000);
+        let configured = initial === 'login', authenticated = false, generation = 0;
+        const token = () => 'fixture-form-' + generation;
+        await page.route(origin + '/api/session', route => route.fulfill({json: {
+            configured, authenticated, version:'1.2.0', user:authenticated ? 'router' : '', csrf:token(),
+        }}));
+        for (const action of ['login', 'setup', 'logout']) {
+            await page.route(origin + '/api/' + action, route => {
+                const request = route.request();
+                if (request.method() !== 'POST' || request.headers()['x-csrf-token'] !== token()) {
+                    return route.fulfill({status:403, json:{error:'Form token mismatch'}});
+                }
+                generation++;
+                authenticated = action !== 'logout';
+                configured = true;
+                return route.fulfill({json:authenticated ? {authenticated, csrf:token()} : {ok:true}});
+            });
+        }
+        const submit = async (action, selector) => {
+            const response = page.waitForResponse(origin + '/api/' + action);
+            await page.locator(selector).click();
+            assert.equal((await response).status(), 200, action + ' must submit the current form token');
+        };
+        const signIn = async action => {
+            await page.locator('#login-form [name=username]').fill('router');
+            await page.locator('#login-password').fill('fixture-password');
+            if (action === 'setup') await page.locator('#login-form [name=password_confirm]').fill('fixture-password');
+            await submit(action, '#login-form [type=submit]');
+            await page.locator('#main h1').waitFor();
+        };
+        await page.goto(origin + '/#peers');
+        await signIn(initial);
+        await page.locator('#theme').click();
+        const freshSession = page.waitForResponse(origin + '/api/session');
+        await submit('logout', '#logout');
+        await (await freshSession).finished();
+        await page.locator('#login-form').waitFor();
+        await signIn('login');
+        assert.equal(generation, 3);
+    });
+}
+
 test('language chosen at sign-in translates controls but preserves hostnames, notes and log output', async t => {
     const page=await fixture(t,false);
     let authenticated=false;

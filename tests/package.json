@@ -1,0 +1,7 @@
+{
+  "name": "tailscalekeen-browser-tests",
+  "private": true,
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}
