@@ -37,12 +37,13 @@ function status(){
  $('#panel-version').textContent='v'+data.panel_version;
  $('#last-update').textContent=uiText("Обновлено")+' '+new Date().toLocaleTimeString(panelLocale);
 }
-function showUnavailable(){
+function showUnavailable(message){
  showConnection(uiText("Нет ответа"),false);
  const warning=$('#connection-warning');
  if(!warning.hidden)return;
  warning.hidden=false;
- $('span',warning).textContent=uiText("Нет связи с панелью. Показаны последние полученные данные.");
+ $('span',warning).textContent=message===uiText("Нет связи с панелью. Проверьте подключение к роутеру.")?
+  uiText("Нет связи с панелью. Показаны последние полученные данные."):message;
  const retry=$('button',warning);
  retry.textContent=uiText("Проверить ещё раз");
  // Recheck the connection without reloading the active editor.
@@ -1156,7 +1157,7 @@ function bindFiles(){
 }
 
 const renderers={awg:awgView,overview,exit:exitView,peers:peersView,files:filesView,routes:routesView,'lan-access':lanAccessView,native:nativeView,diagnostics:diagnosticsView,logs:logsView,backups:backupsView,system:()=>systemView()+panelAccessView()};
-async function render(){if(!data)return;page=location.hash.slice(1)||'overview';if(!pages[page])page='overview';$('#page-title').textContent=pages[page];$$('#nav a').forEach(a=>{a.classList.toggle('active',a.dataset.page===page);if(a.dataset.page===page)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});$('#main').className='page-'+page;$('#main').innerHTML=renderers[page]();decorateFields($('#main'));bindView();bindPanelAccess();bindLanAccess();if(page==='files')bindFiles();if(page==='native'){ $('#native-check').onclick=checkNativeConnection; await checkNativeConnection(); }if(page==='exit')loadEgress();if(page==='logs')loadLogs();if(page==='backups')loadBackups();if(page==='system')loadPanelSettings()}
+async function render(){if(!data)return;page=location.hash.slice(1)||'overview';if(!pages[page])page='overview';$('#page-title').textContent=pages[page];$$('#nav a').forEach(a=>{a.classList.toggle('active',a.dataset.page===page);if(a.dataset.page===page)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});$('#main').className='page-'+page;$('#main').innerHTML=renderers[page]();decorateFields($('#main'));bindView();bindPanelAccess();bindLanAccess();if(!$('#connection-warning').hidden)showConnection(uiText("Нет ответа"),false);if(page==='files')bindFiles();if(page==='native'){ $('#native-check').onclick=checkNativeConnection; await checkNativeConnection(); }if(page==='exit')loadEgress();if(page==='logs')loadLogs();if(page==='backups')loadBackups();if(page==='system')loadPanelSettings()}
 async function refresh(manual=false,completedJob=null){
  if(credentialsBusy||!session.authenticated)return;
  if(refreshBusy){
@@ -1190,8 +1191,9 @@ async function refresh(manual=false,completedJob=null){
   else if(page==='lan-access'&&!preparingPlan&&!$('dialog[open]'))lanDraft?.refreshPeers();
  }catch(e){
   if(owner!==session||!session.authenticated)return;
-  if(session.authenticated)showUnavailable();
-  if(manual)toast(e.message,true);
+  showUnavailable(e.message);
+  // Keep the failure visible once. A scrolled editor may hide the inline notice.
+  if(manual&&$('#connection-warning').getBoundingClientRect().bottom<=64)toast(e.message,true);
  }finally{if(refreshBusy===pending)refreshBusy=null;}
 }
 async function plan(action,params={},revision,editor=null){
