@@ -102,6 +102,9 @@ func manageCLI(args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(M{"received": len(files), "targets": len(targets), "path": dir})
 	}
 	s := NewService(panelState)
+	if name == "awg-status" {
+		return json.NewEncoder(os.Stdout).Encode(s.awgInfo())
+	}
 	if name == "lan-access-plan" || name == "lan-access-apply" {
 		result, err := s.lanCLI(os.Stdin, name == "lan-access-apply")
 		if err != nil {
@@ -135,7 +138,7 @@ func manageCLI(args []string) error {
 			if fileExists(s.state + "/lan-access-pending.json") {
 				return E("Дождитесь завершения настройки доступа из локальной сети", 409)
 			}
-			result, err = installStableClient(s, false, true)
+			result, err = installClientPair(s, false, false, M{"action": "repair_official"})
 		case "reset-password":
 			err = NewAccounts(s.state).reset()
 			if err == nil {

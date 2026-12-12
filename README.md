@@ -4,7 +4,7 @@
 
 Manage Tailscale or your own Headscale network from a Keenetic or Netcraze router. The local web panel shows devices and connections, controls which LAN clients can reach remote subnets and lets you choose how exit-node traffic leaves the router. The interface is available in Russian and English.
 
-One ARM64 Go executable serves the panel and handles the CLI, accounts, routing, installation, updates and removal. Python is not required. Run `tailscalekeen licenses` to read third-party notices. The official `tailscaled` service runs separately. The release contains no personal control server, account or enrollment key. [Releases](https://github.com/Zhanchuraev/TailScaleKeen/releases) · [Changelog](CHANGELOG.md) · [Licenses](THIRD_PARTY.md)
+One ARM64 Go executable serves the panel and handles the CLI, accounts, routing, installation, updates and removal. Python is not required. Run `tailscalekeen licenses` to read third-party notices. By default the official `tailscaled` service runs separately. The release contains no personal control server, account or enrollment key. [Releases](https://github.com/Zhanchuraev/TailScaleKeen/releases) · [Changelog](CHANGELOG.md) · [Licenses](THIRD_PARTY.md)
 
 ## Panel screenshots
 
@@ -87,9 +87,21 @@ Open **Files** in the main menu to browse the current account’s inbox or send 
 
 Sending and forwarding are limited to 2 GiB per file and 30 minutes per transfer. Keep the page open until the transfer is confirmed. Use the panel on a trusted network. HTTP leaves the browser-to-router connection unencrypted. Taildrop encrypts the transfer between Tailscale peers.
 
-## Returning to the official client
+## Optional AmneziaWG 3.1
 
-The panel checks the [official Tailscale channel](https://pkgs.tailscale.com/stable/). A panel-only upgrade preserves the installed client. To replace a third-party build with the same version number, connect over LAN or another independent SSH path and run `tailscalekeen restore-official-client` as root. This checks the stable release, creates a backup and restarts the client. Expect a brief VPN interruption. Downgrades are blocked. Afterwards, check `tailscale status` and test the subnets you use.
+New installations use [official Tailscale Stable](https://pkgs.tailscale.com/stable/). Panel-only upgrades preserve the installed client and its settings. **Internet → AmneziaWG** offers an optional [third-party ARM64 build by LiuTangLei](https://github.com/LiuTangLei/tailscale/releases/tag/v1.106.4-r4). It replaces the Entware `tailscale` and `tailscaled` executables. The KeeneticOS kernel, control server address and panel port stay the same. Headscale requires no extra service.
+
+**Before you start**, use the LAN or an independent management connection. Replacing the client and switching transports briefly interrupt the VPN. AWG applies to the whole node. Peers need a compatible client with a matching profile. Stock clients, including the official iPhone app, may lose access to this router and its subnets.
+
+1. Check both versions in **AmneziaWG**. Select **Download and install Tailscale-AWG** and review the change. The panel verifies both SHA-256 digests and backs up the old files and state. Standard WireGuard remains active after installation.
+2. Moving to an older base requires an additional checkbox. For example, `v1.106.4-r4` is based on 1.106.4 and may lack [fixes from 1.106.5](https://tailscale.com/changelog#2026-12-11). A downgrade is blocked when Tailnet Lock is enabled or its status is unknown. The panel rechecks this before switching. You can wait for a newer build instead.
+3. You can generate and download a JSON profile before installing the fork. For a connection, select **AmneziaWG 3.1**. Generate one profile or load an existing JSON and share the same profile with compatible devices. The format is specific to Tailscale-AWG. WireGuard `.conf` files are unsupported.
+4. Apply the profile, test a peer and the required subnets and confirm within 120 seconds. Without confirmation the panel attempts to restore the previous transport. The JSON contains a shared secret. Use a trusted channel and keep it out of screenshots and logs.
+5. To return to stock, download the active profile first if you need it later. Select **WireGuard**, test and confirm. Choose **Restore official client**. The panel downloads the current stable release and checks the device identity, addresses and settings.
+
+**Updates.** Stock clients use Stable. With Tailscale-AWG installed, the AmneziaWG page checks its own channel even in WireGuard mode and displays the official version for comparison. When an upstream release is not yet verified, update TailScaleKeen to a release that includes its pinned digests. Checking for updates never changes the installed client.
+
+Use `tailscalekeen awg-status` over SSH for status. For manual recovery over a connection independent of Tailscale, `tailscalekeen restore-official-client` reinstalls the official client and restarts the daemon. Verify `tailscale status` and connectivity to the devices you need.
 
 ## Sharing an Entware router with other networking tools
 
@@ -125,7 +137,7 @@ For recognized legacy KGTS installations the installer migrates policy reconcili
 
 After signing in, open **System monitor**. The panel checks the stable releases of Tailscale and TailScaleKeen in the background. When an update is available, the monitor shows the component, its installed and available versions, and an update button. Select the button, review the change and choose **Apply** to install it. Checking at sign-in does not start an installation. Updating the Tailscale client briefly interrupts the tunnel.
 
-Open **Release notes** in the notice to see the panel release or the official Tailscale changelog. The panel footer links to the GitHub project.
+Open **Release notes** in the notice to see the panel release, the AWG release or the official Tailscale changelog. The panel footer links to the GitHub project.
 
 Open **Client and panel → Update TailScaleKeen WebUI**, review the version and click **Apply**. The update checks the release, keeps the previous code, restarts the web panel and probes its HTTP API. The result appears in the update window. Sign back in after restart. The panel account, port and client registration are preserved. Allow at least 64 MB of free space for a panel-only update.
 
@@ -139,7 +151,7 @@ tailscalekeen update
 tailscalekeen status
 ```
 
-The separate **Update Tailscale client** button fetches an official ARM64 build and restarts `tailscaled`. If your only path is through that client, arrange a LAN or independent management path first.
+On the standard channel the **Update Tailscale client** button fetches an official ARM64 build and restarts `tailscaled`. If your only path is through that client, arrange a LAN or independent management path first.
 
 ## Remove
 

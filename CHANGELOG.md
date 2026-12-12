@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.9.0
+
+**Русский**
+
+- Новые установки используют официальный Tailscale Stable. Обновление панели сохраняет выбранную сборку.
+- В разделе **Интернет → AmneziaWG** можно отдельно установить проверенную по SHA-256 сборку LiuTangLei для ARM64, обновить её и вернуться на официальный клиент. Сборка v1.106.4-r4 использует базу 1.106.4. Понижение требует отдельного согласия и подтверждённого выключенного Tailnet Lock.
+- Добавлены создание, импорт и экспорт JSON, пробное включение AmneziaWG 3.1 и автоматическая попытка возврата через 120 секунд без подтверждения. Режим применяется ко всему узлу, для связи нужен совместимый профиль с обеих сторон. [Инструкция](README.ru.md)
+
+**English**
+
+- Fresh installations use official Tailscale Stable. Panel upgrades keep the chosen client.
+- **Internet → AmneziaWG** offers optional installation and updates of the SHA-256 pinned LiuTangLei ARM64 build and a return to the official client. Release v1.106.4-r4 uses base 1.106.4. Downgrades require explicit consent and confirmed disabled Tailnet Lock.
+- Generate, import or export JSON profiles and try AmneziaWG 3.1. The panel attempts to revert unconfirmed changes after 120 seconds. The transport applies to the whole node and peers need a compatible profile. [Guide](README.md)
+
 ## 1.8.0
 
 **Русский**

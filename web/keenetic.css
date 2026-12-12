@@ -394,3 +394,34 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 #drop-result:not(.error){color:var(--text)}
 @media(max-width:1100px){.drop-layout{grid-template-columns:1fr;gap:8px}.drop-out{border:0;padding:0;max-width:560px}}
 @media(max-width:530px){.drop-row>div:first-child{flex-basis:100%}.drop-row .actions{width:100%}.drop-row .actions>*{flex:1}.drop-out .form-actions{gap:8px}}
+
+/* AmneziaWG is an opt-in client channel, separate from ordinary updates. */
+.awg-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:48px;align-items:start}
+.awg-grid>div{min-width:0;padding-left:32px;border-left:1px solid var(--line)}
+.awg-grid h2,#awg-section>.section-heading h2{margin:0}
+.awg-grid p,#awg-trial strong{line-height:1.55}
+.awg-grid .outlined-field{max-width:none}
+.awg-grid .section-heading,#awg-section>.section-heading,.awg-version,.awg-grid .actions,#awg-trial .actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.awg-version{margin:16px 0;font-size:14px}
+.awg-grid .form-actions{margin-top:16px}
+.awg-grid .error:empty{display:none}
+.awg-return,.awg-help{padding-top:20px;border-top:1px solid var(--line)}
+.awg-help summary{color:var(--blue);font-size:14px;cursor:pointer}
+#awg-section,#awg-trial{overflow-wrap:anywhere}
+#awg-section [hidden]{display:none!important}
+#awg-section button,#awg-trial button{max-width:100%;height:auto;min-height:36px;white-space:normal;line-height:20px;padding-block:6px}
+#awg-trial{margin:16px 24px 0;padding:16px}
+#awg-remaining{display:block;margin:6px 0 12px}
+@media(max-width:1050px){
+ .awg-grid{grid-template-columns:1fr;gap:0}
+ .awg-grid>div{padding:24px 0 0;border:0;border-top:1px solid var(--line)}
+ #awg-trial{margin:12px 12px 0}
+}
+.awg-active{margin-bottom:14px}
+.awg-grid p.awg-privacy,.awg-return h2,.awg-setup .surface>h2{margin-block:12px}
+.awg-return h2,.awg-setup .surface>h2{margin-top:0}
+#awg-comparison .note{margin:12px 0}
+.awg-consent{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:20px;cursor:pointer;color:var(--text);margin:0}
+#awg-downgrade{appearance:auto;width:16px;height:16px;accent-color:var(--blue);margin:2px 0}
+#awg-downgrade::after{content:none}
+#awg-downgrade-note p{margin:8px 0 12px}

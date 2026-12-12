@@ -469,6 +469,8 @@ func (a *App) doGet(r *http.Request) reply {
 	switch {
 	case path == "/api/dashboard":
 		data, err = svc.dashboard()
+	case path == "/api/awg":
+		data, err = svc.readOperation("awg", nil)
 	case path == "/api/update-notices":
 		data = svc.updateNotices(query.Get("fresh") == "1")
 	case path == "/api/health":
@@ -604,6 +606,21 @@ func (a *App) doPost(r *http.Request) reply {
 		return rp
 	case path == "/api/actions/plan":
 		result, err = svc.plan(data)
+	case path == "/api/awg/generate", path == "/api/awg/export":
+		if len(data) != 0 {
+			return errReply(E("Это действие не принимает параметров"), generic)
+		}
+		if path == "/api/awg/generate" {
+			result, err = generateAWGProfile()
+		} else {
+			result, err = svc.readOperation("awg-export", nil)
+		}
+	case path == "/api/awg/confirm":
+		result, err = svc.confirmAWG(gs(data, "id"))
+	case path == "/api/awg/rollback":
+		result, err = svc.jobs.start("Возврат прежнего транспорта", func(log func(string)) (any, error) {
+			return svc.awgOperations().finish(gs(data, "id"), false)
+		})
 	case path == "/api/actions/apply":
 		id, _ := data["plan_id"].(string)
 		result, err = svc.apply(id)

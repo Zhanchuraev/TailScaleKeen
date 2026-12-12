@@ -110,3 +110,19 @@ func TestClientStableNeverDowngrades(t *testing.T) {
 		}
 	}
 }
+
+func TestAWGNoticeKeepsRevisionAndNeverOffersCachedInstall(t *testing.T) {
+	info := M{"channel": "awg", "current": "v1.106.4-r1", "latest": awgTag, "available": true}
+	fresh := releaseNotice(info, nil)
+	if !gb(fresh, "available") || gs(fresh, "channel") != "awg" || gs(fresh, "latest") != awgTag {
+		t.Fatal(fresh)
+	}
+	stale := releaseNotice(info, errors.New("offline"))
+	if gb(stale, "available") || gs(stale, "channel") != "awg" || gs(stale, "status") != "stale" {
+		t.Fatal(stale)
+	}
+	info["blocked"], info["available"] = true, false
+	if limited := releaseNotice(info, nil); !gb(limited, "blocked") || gb(limited, "available") {
+		t.Fatal(limited)
+	}
+}
