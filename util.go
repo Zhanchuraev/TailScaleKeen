@@ -234,13 +234,31 @@ func run(args []string, timeout time.Duration, check bool, input string) (*RunRe
 // ---- межпроцессная блокировка операций ----
 
 func withOpLock(state string, fn func() error) error {
+	return withOpLockWait(state, 0, fn)
+}
+
+// Only wait for the lock itself. An error after entering fn must never
+// cause the operation (which may already have modified rules) to run twice.
+func withOpLockWait(state string, wait time.Duration, fn func() error) error {
 	f, err := os.OpenFile(filepath.Join(state, ".operation.lock"), os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return E("Выполняется другая операция Tailscale", 409)
+	deadline := time.Now().Add(wait)
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return err
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			return E("Выполняется другая операция Tailscale", 409)
+		}
+		time.Sleep(min(left, 50*time.Millisecond))
 	}
 	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 	return fn()

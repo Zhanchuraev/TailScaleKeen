@@ -86,10 +86,12 @@ func nativeExitPolicies() (M, error) {
 	e = json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&p)
 	return p, e
 }
-func (n *networkRuntime) exitChoices() []M {
-	options := []M{{"id": "system", "label": "Как настроено в роутере", "available": true, "kind": "system"}}
+func (n *networkRuntime) proxyChoice() M {
 	ready := n.proxyReady("iptables")
-	options = append(options, M{"id": "xkeen", "label": "XKeen — весь TCP/UDP через прокси", "kind": "proxy", "available": ready, "ipv6": ready && n.proxyReady("ip6tables")})
+	return M{"id": "xkeen", "label": "XKeen — весь TCP/UDP через прокси", "kind": "proxy", "available": ready, "ipv6": ready && n.proxyReady("ip6tables")}
+}
+func (n *networkRuntime) exitChoices() []M {
+	options := []M{{"id": "system", "label": "Как настроено в роутере", "available": true, "kind": "system"}, n.proxyChoice()}
 	policies, e := nativeExitPolicies()
 	if e != nil {
 		return options
@@ -140,9 +142,17 @@ func (n *networkRuntime) exitChoices() []M {
 	return options
 }
 func (n *networkRuntime) resolveExit(id string, strict bool) (M, error) {
-	for _, o := range n.exitChoices() {
-		if gs(o, "id") == id && (!strict || gb(o, "available")) {
+	// NDM can itself be waiting for our netfilter hook. XKeen does not
+	// require a round trip through RCI and "show running-config".
+	if id == "xkeen" {
+		if o := n.proxyChoice(); !strict || gb(o, "available") {
 			return o, nil
+		}
+	} else {
+		for _, o := range n.exitChoices() {
+			if gs(o, "id") == id && (!strict || gb(o, "available")) {
+				return o, nil
+			}
 		}
 	}
 	return nil, E("Выход недоступен. Для VPN создайте его политику подключений в Keenetic; Tailscale-петли исключены.", 409)
@@ -219,6 +229,49 @@ func (n *networkRuntime) exitSpecs(choice M) ([]exitSpec, error) {
 	}
 	return specs, nil
 }
+func exitChainMissing(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "No chain/target/match") ||
+		strings.Contains(msg, "Couldn't load target `xkeen_force':No such file or directory") ||
+		strings.Contains(msg, "Couldn't load target 'xkeen_force':No such file or directory")
+}
+
+// Keep the hold in place across an XKeen reload. Never retry a partial
+// install until cleanup succeeded and both proxy targets are present again.
+func (n *networkRuntime) replaceExitRules(specs []exitSpec) error {
+	if err := n.clearExitRules(); err != nil {
+		return err
+	}
+	for attempt := 0; ; attempt++ {
+		err := n.installExit(specs)
+		if err == nil {
+			return nil
+		}
+		if cleanup := n.clearExitRules(); cleanup != nil {
+			return netFinish(err, cleanup)
+		}
+		if attempt != 0 || !exitChainMissing(err) {
+			return err
+		}
+		ready := false
+		for _, delay := range []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond} {
+			time.Sleep(delay)
+			ready = !slices.ContainsFunc(specs, func(f exitSpec) bool {
+				return f.Proxy && f.Enabled && !n.proxyReady(f.Tool)
+			})
+			if ready {
+				break
+			}
+		}
+		if !ready {
+			return err
+		}
+	}
+}
+
 func (n *networkRuntime) syncExit(force bool) (M, error) {
 	saved := n.exitCurrent()
 	target := gs(saved, "target")
@@ -254,21 +307,8 @@ func (n *networkRuntime) syncExit(force bool) (M, error) {
 	if e = n.holdExit(specs, true); e != nil {
 		return nil, e
 	}
-	for attempt := 0; attempt < 2; attempt++ {
-		if e = n.clearExitRules(); e != nil {
-			return nil, e
-		}
-		e = n.installExit(specs)
-		if e == nil {
-			break
-		}
-		if restore := n.clearExitRules(); restore != nil {
-			return nil, netFinish(e, restore)
-		}
-		if attempt > 0 || !strings.Contains(e.Error(), "No chain/target/match") {
-			return nil, e
-		}
-		time.Sleep(100 * time.Millisecond)
+	if e = n.replaceExitRules(specs); e != nil {
+		return nil, e
 	}
 	result := M{"fingerprint": fingerprint, "target": target, "active": true, "ipv6": gb(choice, "ipv6")}
 	if e = writeJSON(runtime, result); e != nil {

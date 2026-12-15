@@ -1,5 +1,17 @@
 # Изменения
 
+## 1.10.1
+
+**Русский**
+
+- Обработчики LAN и выхода Tailscale до двух секунд ждут освобождения панели. При ошибке в журнале панели фиксируются имя обработчика и этап сбоя без вывода сетевых команд.
+- При перезагрузке XKeen панель проверяет готовность цепочек перед повторной установкой правил. Защита от непредусмотренного выхода в интернет остаётся включённой. Для выхода через XKeen больше не требуется опрашивать список политик Keenetic из обработчика.
+
+**English**
+
+- LAN and egress hooks wait up to two seconds for the operation lock. The audit log identifies a failed hook and stage without storing command output.
+- During XKeen reloads, verify proxy targets before retrying an interrupted install, keeping the exit guard in place. XKeen synchronization no longer queries the router's native policy list.
+
 ## 1.10.0
 
 **Русский**

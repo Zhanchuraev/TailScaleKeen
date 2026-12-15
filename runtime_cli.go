@@ -61,6 +61,46 @@ func (s *Service) lanCLI(input io.Reader, apply bool) (any, error) {
 	return result, err
 }
 
+// NDM can fire both hooks while maintenance is reconciling the same rules.
+// Bound the wait and keep the original failure visible to NDM. The legacy
+// wrappers discard stderr, so record the stage, never command output.
+func networkHookCLI(state, name string, wait time.Duration) error {
+	op := "lan-sync"
+	if name == "egress-sync" {
+		op = "egress-sync"
+	} else if name != "lan-access-sync" {
+		return E("Неизвестный сетевой обработчик")
+	}
+	var result any
+	var s *Service
+	stage := "lock"
+	err := withOpLockWait(state, wait, func() error {
+		s = NewService(state)
+		if s.updateActive() {
+			stage = "update"
+			return E("Сначала дождитесь завершения обновления панели", 409)
+		}
+		stage = "sync"
+		var err error
+		result, err = networkOp(s, op, M{})
+		return err
+	})
+	if err != nil {
+		if stage == "sync" && exitChainMissing(err) {
+			stage = "missing_chain"
+		}
+		if s == nil {
+			if os.IsNotExist(err) {
+				return err
+			}
+			s = NewService(state)
+		}
+		s.event("network_hook_failed", M{"hook": name, "stage": stage})
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
+}
+
 func manageCLI(args []string) error {
 	if len(args) == 0 {
 		return E("Требуется команда")
@@ -100,6 +140,9 @@ func manageCLI(args []string) error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(M{"received": len(files), "targets": len(targets), "path": dir})
+	}
+	if name == "lan-access-sync" || name == "egress-sync" {
+		return networkHookCLI(panelState, name, 2*time.Second)
 	}
 	s := NewService(panelState)
 	if name == "serve-status" {
@@ -158,10 +201,6 @@ func manageCLI(args []string) error {
 				op = "egress-plan"
 			}
 			result, err = networkOp(s, op, M{"target": args[1]})
-		case "lan-access-sync":
-			_, err = networkOp(s, "lan-sync", M{})
-		case "egress-sync":
-			_, err = networkOp(s, "egress-sync", M{})
 		case "integration-sync":
 			_, err = routerOp(s, "integration-sync", M{})
 		default:
