@@ -85,5 +85,5 @@ jobs:
               fi
             done
           else
-            gh release create "$RELEASE_TAG" dist/tailscalekeen-linux-arm64 dist/tailscalekeen-linux-arm64.sha256 dist/tailscalekeen.tar.gz dist/tailscalekeen.tar.gz.sha256 --title "TailScaleKeen $RELEASE_TAG" --notes-file CHANGELOG.md
+            gh release create "$RELEASE_TAG" dist/tailscalekeen-linux-arm64 dist/tailscalekeen-linux-arm64.sha256 dist/tailscalekeen.tar.gz dist/tailscalekeen.tar.gz.sha256 --title "TailscaleKeen $RELEASE_TAG" --notes-file CHANGELOG.md
           fi

@@ -10,7 +10,7 @@ import (
 )
 
 // Only migrated hooks can be identified by this journal. Generic netfilter hook
-// filenames are not reserved for TailScaleKeen.
+// filenames are not reserved for TailscaleKeen.
 func (r *keenRouter) legacyPurgePaths() ([]string, error) {
 	rec, err := r.legacyRecord()
 	if err != nil {

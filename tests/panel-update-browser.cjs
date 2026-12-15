@@ -102,7 +102,7 @@ async function fixture(t, { completedWithoutMarker = false, holdApply = false, s
     await page.goto(origin + '/?lang=' + language + '#' + section);
     const dialog = page.locator('#panel-update-dialog');
     if (!completedWithoutMarker && !notices) {
-        await page.getByRole('button', { name: 'Обновить WebUI TailScaleKeen' }).click();
+        await page.getByRole('button', { name: 'Обновить WebUI TailscaleKeen' }).click();
         await page.locator('#confirm-apply').click();
         await dialog.waitFor({ state: 'visible' });
         await until(() => state.apply === 1, 'Apply must start once');
@@ -201,7 +201,7 @@ test('browser follows the same update across download, loss of session, restart 
     report('done', 'Установка завершена, запущена старая версия');
     await nextPoll();
     assert.equal(state.loads, loads, 'An outdated running binary must not be reported as an updated frontend');
-    assert.equal(await dialog.locator('#panel-update-heading').innerText(), 'Обновление TailScaleKeen');
+    assert.equal(await dialog.locator('#panel-update-heading').innerText(), 'Обновление TailscaleKeen');
     state.version = latest;
     report('done', 'Обновление завершено');
     await until(() => state.loads > loads, 'A verified new version should load its new frontend');

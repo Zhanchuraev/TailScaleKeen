@@ -118,7 +118,7 @@ func main() {
 		}
 		svc.maintain(stop)
 	}()
-	log.Printf("TailScaleKeen %s слушает %s:%d", Version, bind, port)
+	log.Printf("TailscaleKeen %s слушает %s:%d", Version, bind, port)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, os.Interrupt)
 	<-sig

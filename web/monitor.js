@@ -32,7 +32,7 @@ const panelMonitor=(()=>{
  const stamp=at=>at?new Date(at*1000).toLocaleTimeString(panelLocale):'—';
  const sections=()=>({map:t('Карта сети','Network map'),routes:t('Маршруты','Routes'),checks:t('Проверки','Checks'),history:t('История','History')});
  const tag=(str,kind='')=>`<span class="status-badge ${kind}">${E(str)}</span>`;
- const badges=()=>({ok:t('В порядке','OK'),warn:t('Проверить','Check'),unknown:t('Нет данных','Unknown'),off:t('Выключено','Off'),na:t('Неприменимо','N/A')});
+ const badges=()=>({ok:t('В порядке','OK'),warn:t('Проверить','Check'),unknown:t('Нет данных','Unknown'),unreachable:t('Нет пути','No path'),off:t('Выключено','Off'),na:t('Неприменимо','N/A')});
  const facts=['control4','control6','dns','magic','adguard','derp','mtu_state'];
  const conflicts=['local-overlap','overlay-overlap','duplicate','nested'];
  const hasIssue=r=>r.issues?.some(v=>conflicts.includes(v));
@@ -43,13 +43,16 @@ const panelMonitor=(()=>{
   const expiry=Date.parse(self.KeyExpiry);
   if(self.Expired||expiry>0&&expiry<=Date.now())warnings.push(t('Срок действия ключа роутера истёк. Войдите в сеть заново.','Router key expired. Sign in again.'));
   else if(expiry>0&&expiry-Date.now()<=14*86400000)warnings.push(t('Ключ роутера истекает ','Router key expires ')+date(expiry/1000));
-  const n=routes().filter(hasIssue).length;
+  // One source on each overlay often means intentional redundancy.
+  // Show those prefixes in Routes, not a double warning on the overview.
+  const n=new Set(routes().filter(r=>r.issues?.includes('local-overlap')).map(r=>r.prefix)).size;
   if(ts().prefs?.RouteAll===true&&routes().some(r=>r.source==='peer'&&r.primary&&r.online&&r.installed===false&&!r.prefix.endsWith('/0')))
    warnings.push(t('Основная подсеть отсутствует в таблице 52. Проверьте приём маршрутов и интерфейс туннеля.','A primary subnet is missing from table 52. Check route acceptance and the tunnel interface.'));
-  if(n)warnings.push(t('Маршрутов с пересечениями — ','Overlapping route entries — ')+n+t('. Сверьте источники во вкладке «Маршруты».','. Compare sources under Routes.'));
+  if(n)warnings.push(t('Пересечений с LAN — ','LAN overlaps — ')+n+t('. Сверьте источники во вкладке «Маршруты».','. Compare sources under Routes.'));
   if(routing()&&(!routing().complete||routing().truncated))warnings.push(t('Часть маршрутов недоступна. Список пересечений может быть неполным.','Some routes are unavailable. Overlap detection may be incomplete.'));
   if(checkError)warnings.push(t('Не удалось завершить проверку. Повторите позже.','Check failed. Try again later.'));
-  const bad=facts.filter(k=>results()?.[k]==='warn').map(k=>checkNames()[k]);
+  const checks=results();
+  const bad=facts.filter(k=>checks?.[k]==='warn'||(checks?.[k]==='unreachable'&&!['control4','control6'].some(f=>checks[f]==='ok'))).map(k=>checkNames()[k]);
   if(bad.length)warnings.push(t('Требуют внимания — ','Check ')+bad.join(', '));
   return warnings;
  }
@@ -85,7 +88,7 @@ const panelMonitor=(()=>{
    ${metrics?.state==='ok'?t('Счётчики накоплены по всем устройствам для каждого пути. Снимок в ','Counters cover all devices on each path. Sampled at ')+stamp(snapshot.sample.at):t('Счётчики по путям недоступны.','Path counters unavailable.')}</p>`;
  }
  function routeNames(){
-  return {'local-overlap':t('Пересечение с LAN','LAN overlap'),'overlay-overlap':t('Пересечение с VPN','VPN overlap'),duplicate:t('Другой источник','Another source'),nested:t('Вложенная сеть','Nested subnet')};
+  return {'local-overlap':t('Пересечение с LAN','LAN overlap'),'overlay-overlap':t('Также в ZeroTier','Also in ZeroTier'),duplicate:t('Другой источник','Another source'),nested:t('Вложенная сеть','Nested subnet')};
  }
  function routeList(){
   const r=routing();
@@ -99,11 +102,13 @@ const panelMonitor=(()=>{
     !x.online?t('Не в сети','Offline'):x.primary?t('Основной','Primary'):t('Известен клиенту','Known to client');
    if(issuesOnly&&!hasIssue(x)||filter&&!(x.prefix+' '+via).toLowerCase().includes(filter.toLowerCase().trim()))return '';
    return `<div class="mon-row" role="row"><strong role="cell">${E(x.prefix)}</strong><span role="cell">${E(via)}</span><span role="cell">${state}${detail?`<small>${detail}</small>`:""}</span>
-    <div role="cell">${(x.issues||[]).filter(k=>conflicts.includes(k)).map(k=>tag(routeNames()[k],'warn')).join(' ')||'—'}</div></div>`;
+    <div role="cell">${(x.issues||[]).filter(k=>conflicts.includes(k)).map(k=>tag(routeNames()[k],k==='local-overlap'?'warn':'')).join(' ')||'—'}</div></div>`;
   }).filter(Boolean);
+  const shared=new Set(routes().filter(x=>x.source==='peer'&&x.issues?.includes('overlay-overlap')).map(x=>x.prefix)).size;
+  const sharedInfo=shared?t('Подсетей Tailscale с пересечениями в ZeroTier — ','Tailscale prefixes overlapping ZeroTier — ')+shared+t('. Сверьте приоритеты, если трафик идёт через другую сеть.','. Check route priorities if traffic takes an unexpected path.'):'';
   const accept=ts().prefs?.RouteAll;
   const mode=accept===true?t('Приём маршрутов включён','Accepting routes'):accept===false?t('Приём маршрутов выключен','Route acceptance is off'):t('Состояние приёма неизвестно','Route acceptance unknown');
-  return `<p class="mon-note">${mode} · <a href="#routes">${uiText('Подсети и DNS')} ›</a></p><div role="table" aria-label="${sections().routes}"><div role="row" class="mon-row mon-heading">${[t('Подсеть','Subnet'),t('Источник','Source'),t('Статус','Status'),t('Пересечения','Overlaps')].map(v=>`<span role="columnheader">${v}</span>`).join('')}</div>${rows.join('')}</div>
+  return `<p class="mon-note">${mode} · <a href="#routes">${uiText('Подсети и DNS')} ›</a></p>${sharedInfo?`<p class="mon-note">${sharedInfo}</p>`:''}<div role="table" aria-label="${sections().routes}"><div role="row" class="mon-row mon-heading">${[t('Подсеть','Subnet'),t('Источник','Source'),t('Статус','Status'),t('Пересечения','Overlaps')].map(v=>`<span role="columnheader">${v}</span>`).join('')}</div>${rows.join('')}</div>
     ${rows.length?'':`<p>${t('Нет подходящих маршрутов.','No matching routes.')}</p>`}
     <p class="mon-note">${t('Таблица 52 показывает, есть ли подсеть на интерфейсе Tailscale. Выбор пути из LAN зависит от правил доступа. Несколько источников могут служить резервом. Для вложенных сетей проверьте более точный маршрут.','Table 52 shows whether the Tailscale interface has the prefix. LAN traffic depends on access rules. Duplicate sources can provide redundancy. For nested networks, check the more specific route.')} ${t('Снимок в ','Sampled at ')}${stamp(snapshot.sample.at)}</p>
     <h2>${t('Другие сетевые службы','Other networking services')}</h2>
@@ -115,7 +120,7 @@ const panelMonitor=(()=>{
   const evidence={hook:t('Обработчик','Hook'),service:t('Служба','Service'),binary:t('Программа','Binary'),interface:t('Интерфейс','Interface'),route:t('Маршрут','Route')};
   const overlap=i.state==='overlap';
   return `<div class="mon-check"><strong>${E(names[i.id]||i.id)}</strong><span>${E((i.evidence||[]).map(v=>evidence[v]||v).join(' · ')||'—')}</span>
-   ${tag(overlap?t('Есть пересечение','Overlap'):i.state==='detected'?t('Обнаружено','Detected'):badges().unknown,overlap?'warn':'')}</div>`;
+   ${tag(overlap?t('Есть пересечение','Overlap'):i.state==='detected'?t('Обнаружено','Detected'):badges().unknown)}</div>`;
  }
 
  function pending(){return `<p class="mon-note">${failed||!ts().monitor_epoch?t('Нет актуальных данных.','No current data.'):t('Получаем данные…','Loading…')}</p>`}
@@ -124,6 +129,7 @@ const panelMonitor=(()=>{
  function hint(k,r){
   const v=r[k];
   if(k.startsWith('control')){
+   if(v==='unreachable')return t('Роутер не смог выбрать доступный путь или исходный адрес для этого протокола.','The router could not use a route or source address for this protocol.');
    if(v==='na')return t('Нет адреса этого семейства или используется Tailscale Cloud.','No address in this family or using Tailscale Cloud.');
    if(v==='ok')return t('Сервер подтвердил готовность по HTTPS.','Server reported healthy over HTTPS.');
    if(r['https'+k.slice(-1)])return t('HTTPS отвечает, но /health не подтвердил готовность.','HTTPS responded, but /health did not confirm readiness.');

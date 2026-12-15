@@ -50,8 +50,10 @@ test('header wordmark and controls fit without clipping in both languages', asyn
         await page.goto(origin + '/?lang=' + language);
         await page.locator('#main h1').waitFor();
         await page.evaluate(() => document.fonts.ready);
-        const brand = page.getByRole('link', {name:'TailScaleKeen', exact:true});
-        assert.equal(await brand.textContent(), 'TailScaleKeen');
+        const brand = page.getByRole('link', {name:'TailscaleKeen', exact:true});
+        assert.equal(await brand.textContent(), 'TailscaleKeen');
+        assert.ok((await page.title()).startsWith('TailscaleKeen'));
+        assert.equal(await page.locator('a[aria-label*="GitHub"][href="https://github.com/Zhanchuraev/TailscaleKeen"]').count(), 1);
         const fits = await brand.evaluate(link => {
             const range = document.createRange();
             range.selectNodeContents(link);
@@ -85,7 +87,7 @@ test('RU/EN at login persists after reload and translates server validation', as
     const language = page.locator('#login-form #login-language');
     assert.equal(await language.inputValue(),'ru');
     await language.selectOption('en');
-    await page.getByRole('heading',{name:'Sign in to TailScaleKeen'}).waitFor();
+    await page.getByRole('heading',{name:'Sign in to TailscaleKeen'}).waitFor();
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('lang'),'en');
     assert.equal(await language.inputValue(),'en');

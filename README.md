@@ -1,10 +1,10 @@
-# TailScaleKeen
+# TailscaleKeen
 
 **[Русская инструкция](README.ru.md) · English guide**
 
 Manage Tailscale or your own Headscale network from a Keenetic or Netcraze router. The local web panel shows devices and connections, controls which LAN clients can reach remote subnets and lets you choose how exit-node traffic leaves the router. The interface is available in Russian and English.
 
-One ARM64 Go executable serves the panel and handles the CLI, accounts, routing, installation, updates and removal. Python is not required. Run `tailscalekeen licenses` to read third-party notices. By default the official `tailscaled` service runs separately. The release contains no personal control server, account or enrollment key. [Releases](https://github.com/Zhanchuraev/TailScaleKeen/releases) · [Changelog](CHANGELOG.md) · [Licenses](THIRD_PARTY.md)
+One ARM64 Go executable serves the panel and handles the CLI, accounts, routing, installation, updates and removal. Python is not required. Run `tailscalekeen licenses` to read third-party notices. By default the official `tailscaled` service runs separately. The release contains no personal control server, account or enrollment key. [Releases](https://github.com/Zhanchuraev/TailscaleKeen/releases) · [Changelog](CHANGELOG.md) · [Licenses](THIRD_PARTY.md)
 
 ## Network health
 
@@ -26,7 +26,7 @@ Under **Network rules → Ports and services**, forward incoming HTTP, HTTPS or 
 
 ## Panel screenshots
 
-[![TailScaleKeen system monitor showing the router, connected devices and routes](docs/screenshots/en/overview.png)](docs/screenshots/README.md)
+[![Network map in TailscaleKeen 1.11.1](docs/screenshots/en/network-map.png)](docs/screenshots/README.md)
 
 See how to choose a Keenetic device, give it access to specific subnets, configure an exit node or review an update. The screenshots use a fictional network. [Browse in English](docs/screenshots/README.md) · [Смотреть на русском](docs/screenshots/README.ru.md)
 
@@ -36,13 +36,21 @@ See how to choose a Keenetic device, give it access to specific subnets, configu
 2. Run the installer in that shell:
 
    ```sh
-   (set -e; opkg update; opkg install curl ca-bundle; mkdir -p /opt/tmp; f="$(mktemp /opt/tmp/tailscalekeen.XXXXXX)"; trap 'rm -f "$f"' EXIT; curl -fLsS --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/Zhanchuraev/TailScaleKeen/main/install.sh -o "$f"; sh "$f")
+   (set -e; opkg update; opkg install curl ca-bundle; mkdir -p /opt/tmp; f="$(mktemp /opt/tmp/tailscalekeen.XXXXXX)"; trap 'rm -f "$f"' EXIT; curl -fLsS --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/Zhanchuraev/TailscaleKeen/main/install.sh -o "$f"; sh "$f")
    ```
 
 3. Open `http://<router-LAN-IP>:8092/` from your trusted LAN. Use the language list below the sign-in button. On first use, enter a username and password, confirm the password and click **Create account**. The panel signs you in. On later visits, use **Sign in**. The account is separate from the firmware administrator. Each browser remembers its language.
 4. Open **Client and panel → Connect to a network**. For the official service use `https://controlplane.tailscale.com`. For Headscale enter your own HTTPS URL, for example `https://headscale.example.com`. Enter a **Device name**. For browser login leave **Auth key** blank, or paste a one-time key for the selected server. Click **Connect**, review the changes and click **Apply**. For browser login, complete the authorization on your controller.
 
 On a fresh install the panel listens on all IPv4 interfaces on port 8092. Router routing and firewall policy determine which networks can reach it. Use a trusted LAN, VPN or your own HTTPS reverse proxy for administration. To choose a different port during installation, run the downloaded script with `--port 8093`. Upgrades preserve the configured bind address, port and account.
+
+### Upgrading to TailscaleKeen 1.11.1
+
+The project name now uses a lowercase **s**. Version 1.11.0 and earlier may report `Incomplete release assets` after the repository name change. If that happens, update the panel once over SSH. This command assumes an existing ARM64 installation with curl and preserves your current panel port and Tailscale client.
+
+~~~sh
+(set -e; f="$(mktemp /opt/tmp/tsk-update.XXXXXX)"; trap 'rm -f "$f"' EXIT; curl -fLsS --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/Zhanchuraev/TailscaleKeen/main/install.sh -o "$f"; sh "$f" --panel-only)
+~~~
 
 ## Client controls and access
 
@@ -123,7 +131,7 @@ New installations use [official Tailscale Stable](https://pkgs.tailscale.com/sta
 4. Apply the profile, test a peer and the required subnets and confirm within 120 seconds. Without confirmation the panel attempts to restore the previous transport. The JSON contains a shared secret. Use a trusted channel and keep it out of screenshots and logs.
 5. To return to stock, download the active profile first if you need it later. Select **WireGuard**, test and confirm. Choose **Restore official client**. The panel downloads the current stable release and checks the device identity, addresses and settings.
 
-**Updates.** Stock clients use Stable. With Tailscale-AWG installed, the AmneziaWG page checks its own channel even in WireGuard mode and displays the official version for comparison. When an upstream release is not yet verified, update TailScaleKeen to a release that includes its pinned digests. Checking for updates never changes the installed client.
+**Updates.** Stock clients use Stable. With Tailscale-AWG installed, the AmneziaWG page checks its own channel even in WireGuard mode and displays the official version for comparison. When an upstream release is not yet verified, update TailscaleKeen to a release that includes its pinned digests. Checking for updates never changes the installed client.
 
 Use `tailscalekeen awg-status` over SSH for status. For manual recovery over a connection independent of Tailscale, `tailscalekeen restore-official-client` reinstalls the official client and restarts the daemon. Verify `tailscale status` and connectivity to the devices you need.
 
@@ -159,19 +167,19 @@ For recognized legacy KGTS installations the installer migrates policy reconcili
 
 ## Upgrade an existing panel
 
-When updating the panel, the installer also restarts an active S07 routing service previously migrated to Go by TailScaleKeen. It checks the executable, routing table, mark, route count and exit state. A failed check triggers rollback. Custom and inactive S07 services are left alone.
+When updating the panel, the installer also restarts an active S07 routing service previously migrated to Go by TailscaleKeen. It checks the executable, routing table, mark, route count and exit state. A failed check triggers rollback. Custom and inactive S07 services are left alone.
 
 When updating the **client**, the panel records working tunnel routes in table 52. It rechecks routes still advertised by the network and previously working Tailscale rules after startup. Persistent loss triggers rollback. Diagnostics check iptables chains in `nodivert` mode and also check jumps in `on` mode. The check is skipped for `off` and unknown firewall backends.
 
 **If session validation prevents sign-in on 1.9.1**, connect to the Entware shell over SSH and run `tailscalekeen update`. Wait for the panel update to finish, check `tailscalekeen --version` (1.9.2 or later) and reopen the sign-in page. Your password and Tailscale settings are preserved.
 
-After signing in, open **System monitor**. The panel checks the stable releases of Tailscale and TailScaleKeen in the background. When an update is available, the monitor shows the component, its installed and available versions, and an update button. Select the button, review the change and choose **Apply** to install it. Checking at sign-in does not start an installation. Updating the Tailscale client briefly interrupts the tunnel.
+After signing in, open **System monitor**. The panel checks the stable releases of Tailscale and TailscaleKeen in the background. When an update is available, the monitor shows the component, its installed and available versions, and an update button. Select the button, review the change and choose **Apply** to install it. Checking at sign-in does not start an installation. Updating the Tailscale client briefly interrupts the tunnel.
 
 Open **Release notes** in the notice to see the panel release, the AWG release or the official Tailscale changelog. The panel footer links to the GitHub project.
 
-Open **Client and panel → Update TailScaleKeen WebUI**, review the version and click **Apply**. The update checks the release, keeps the previous code, restarts the web panel and probes its HTTP API. The result appears in the update window. Sign back in after restart. The panel account, port and client registration are preserved. Allow at least 64 MB of free space for a panel-only update.
+Open **Client and panel → Update TailscaleKeen WebUI**, review the version and click **Apply**. The update checks the release, keeps the previous code, restarts the web panel and probes its HTTP API. The result appears in the update window. Sign back in after restart. The panel account, port and client registration are preserved. Allow at least 64 MB of free space for a panel-only update.
 
-When upgrading with the built-in updater from 1.2.0, keep the old installation and its Python in place until the update succeeds. The old updater starts the transition once. The new service, CLI and all subsequent updates run without Python. To migrate from SSH, run the installer above with `--panel-only` when Tailscale is already installed. The previous code is retained for rollback.
+For version 1.2.0, use the SSH command with `--panel-only` above. Keep Python until the migration succeeds in case you need to roll back. The new service, CLI and updates run without Python.
 
 The equivalent SSH commands are:
 
@@ -225,4 +233,4 @@ go run -mod=vendor ./scripts/buildrelease
 
 On an ARM64 Linux host with Docker, run `sh tests/no-python.sh` to exercise the installer and CLI in a Python-free container.
 
-Use the Go version pinned by the release workflow when reproducing published files. `dist/` contains the release assets for the router. The router does not need the Go compiler. TailScaleKeen is an independent MIT-licensed project for Keenetic and Netcraze users.
+Use the Go version pinned by the release workflow when reproducing published files. `dist/` contains the release assets for the router. The router does not need the Go compiler. TailscaleKeen is an independent MIT-licensed project for Keenetic and Netcraze users.

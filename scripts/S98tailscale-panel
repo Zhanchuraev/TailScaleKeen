@@ -19,7 +19,7 @@ guard_running_panel() {
     read_panel_pid || return 0
     # The executable inode check in alive gates signals.
     [ "$(tr '\000' '\n' 2>/dev/null < "/proc/$panel_pid/cmdline" | sed -n '1p')" = "$SERVER" ] || return 0
-    echo "TailScaleKeen is still running with a different executable inode. The service PID was preserved." >&2
+    echo "TailscaleKeen is still running with a different executable inode. The service PID was preserved." >&2
     return 1
 }
 start() {
@@ -43,7 +43,7 @@ start() {
         rm -f "$PID"
         return 1
     fi
-    echo "TailScaleKeen started"
+    echo "TailscaleKeen started"
 }
 stop() {
     if ! alive; then

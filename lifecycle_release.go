@@ -25,7 +25,7 @@ const appPath = "/opt/share/tailscale-panel"
 const liveState = "/opt/etc/tailscale-panel"
 const serverFile = "tailscalekeen-server"
 const binaryAsset = "tailscalekeen-linux-arm64"
-const releaseRepo = "Zhanchuraev/TailScaleKeen"
+const releaseRepo = "Zhanchuraev/TailscaleKeen"
 const releaseBase = "https://github.com/" + releaseRepo + "/releases/download/v"
 const panelInit = "/opt/etc/init.d/S98tailscale-panel"
 const clientInit = "/opt/etc/init.d/S06tailscaled"
@@ -48,7 +48,7 @@ func downloadWithin(ctx context.Context, url string, w io.Writer, limit int64) e
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "TailScaleKeen/"+Version)
+	req.Header.Set("User-Agent", "TailscaleKeen/"+Version)
 	res, err := nativeHTTP.Do(req)
 	if err != nil {
 		return err
@@ -153,6 +153,14 @@ func newer(a, b string) bool {
 	}
 	return false
 }
+
+// Match only the two GitHub repository spellings, keeping the host, tag and asset name exact.
+func panelAssetURLMatches(url, version, name string) bool {
+	const legacy = "https://github.com/Zhanchuraev/TailScaleKeen/releases/download/v"
+	suffix := version + "/" + name
+	return url == releaseBase+suffix || url == legacy+suffix
+}
+
 func panelReleaseInfo() (M, error) {
 	raw, err := releaseMetadata("https://api.github.com/repos/"+releaseRepo+"/releases/latest", 512<<10)
 	if err != nil {
@@ -175,7 +183,7 @@ func panelReleaseInfo() (M, error) {
 	}
 	assets := M{}
 	for _, item := range r.Assets {
-		if item.URL == releaseBase+ver+"/"+item.Name {
+		if panelAssetURLMatches(item.URL, ver, item.Name) {
 			if _, dup := assets[item.Name]; dup {
 				return nil, E("Duplicate release asset")
 			}

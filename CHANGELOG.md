@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.11.1
+
+**Русский**
+
+- Панель и проект на GitHub теперь называются **TailscaleKeen**. Обновлятор поддерживает оба написания. Если в версии 1.11.0 или более ранней проверка выдаёт ошибку `Incomplete release assets`, [один раз обновите панель через SSH](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.11.1/README.ru.md#переход-на-tailscalekeen-1111).
+- Диагностика распознаёт вариант запуска XKeen WebUI от umarcheh001. Общие подсети Tailscale и ZeroTier остаются в списке пересечений. Панель считает их по префиксам и показывает отдельно от предупреждений о пересечениях с LAN.
+- Проверка Headscale различает недоступность сетевого пути и ошибку HTTPS. Когда другой протокол отвечает, отсутствие пути по одному семейству адресов видно в деталях проверки.
+
+**English**
+
+- The panel and GitHub project are now **TailscaleKeen**. The updater accepts both repository spellings. If 1.11.0 or earlier reports `Incomplete release assets`, [upgrade once via SSH](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.11.1/README.md#upgrading-to-tailscalekeen-1111).
+- Recognize the umarcheh001 XKeen WebUI init script. Count Tailscale prefixes overlapping ZeroTier once and keep them in the Routes view, separate from LAN warnings.
+- Distinguish an unavailable route or source address from an HTTPS failure. When the other address family works, the affected one remains visible in check details.
+
 ## 1.11.0
 
 **Русский**
@@ -43,14 +57,14 @@
 - В «Сетевых правилах» появился раздел «Порты и сервисы». Настройте HTTP, HTTPS, TCP или TLS → TCP на локальное приложение, скопируйте адрес и измените назначение. Удаление учитывает конкретный путь. Для именованных сервисов есть приостановка и возобновление объявления.
 - Панель читает правила Serve с роутера, проверяет конфликты и сверяет конфигурацию до и после применения. Funnel, временные и неподдерживаемые правила защищены от редактирования. Команда `tailscalekeen serve-status` показывает состояние в JSON.
 - Добавлены проверка DNS и MagicDNS, запросы A и AAAA, проверка связи с узлом по ICMP и PeerAPI, рекомендация выходного узла с подтверждением. Монитор показывает график скорости за последнюю минуту. Обновлены меню, таблицы и мобильная вёрстка.
-- Установка панели сама не создаёт правил, не обновляет клиент и не меняет nginx. [Инструкция и ограничения](https://github.com/Zhanchuraev/TailScaleKeen/blob/v1.10.0/docs/client-coverage.ru.md).
+- Установка панели сама не создаёт правил, не обновляет клиент и не меняет nginx. [Инструкция и ограничения](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.10.0/docs/client-coverage.ru.md).
 
 **English**
 
 - **Network rules → Ports and services** supports private HTTP, HTTPS, TCP and TLS-terminated TCP forwarding, address copying, target editing and path-specific removal. Pause and resume named service advertisements.
 - Review conflicts and verify the live configuration before and after applying a rule. Funnel, temporary listeners and unsupported handlers stay read-only. Run `tailscalekeen serve-status` for JSON status.
 - Check DNS and MagicDNS, A and AAAA records, ICMP and PeerAPI connectivity, and review an exit node suggestion. View one minute of traffic history in the monitor. Navigation, tables and small screens have been refined.
-- Panel installation leaves existing listeners, nginx and the Tailscale client intact. [Guide and limitations](https://github.com/Zhanchuraev/TailScaleKeen/blob/v1.10.0/docs/client-coverage.md).
+- Panel installation leaves existing listeners, nginx and the Tailscale client intact. [Guide and limitations](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.10.0/docs/client-coverage.md).
 
 ## 1.9.3
 
@@ -62,7 +76,7 @@
 
 **English**
 
-- Panel updates now restart the active S07 routing service from the new executable, verify its routing state and restore the previous version on failure. Only services previously migrated to Go by TailScaleKeen are eligible.
+- Panel updates now restart the active S07 routing service from the new executable, verify its routing state and restore the previous version on failure. Only services previously migrated to Go by TailscaleKeen are eligible.
 - Tailscale client updates verify routes to devices, accepted subnets and the selected exit node. If previously working routes or firewall rules are still missing after a recheck, the updater starts a rollback.
 - Diagnostics now warn about stale executables and missing iptables chains or jumps. Firewall checks respect the netfilter mode and leave router rules unchanged.
 
@@ -180,15 +194,15 @@ All subnets now respects an earlier routing decision that sends overlapping addr
 
 ## 1.4.0
 
-**Русский.** После входа панель проверяет стабильные версии Tailscale и TailScaleKeen. В системном мониторе для каждого доступного обновления показаны установленная и новая версии. Кнопка открывает просмотр изменений перед установкой. Если источник обновлений недоступен, монитор и проверка второго компонента продолжают работать.
+**Русский.** После входа панель проверяет стабильные версии Tailscale и TailscaleKeen. В системном мониторе для каждого доступного обновления показаны установленная и новая версии. Кнопка открывает просмотр изменений перед установкой. Если источник обновлений недоступен, монитор и проверка второго компонента продолжают работать.
 
-**English.** After sign-in, the panel checks the stable releases of Tailscale and TailScaleKeen. The system monitor shows the installed and available versions for each update. Its button opens a review before installation. If one release source is unavailable, the monitor and the other component's check remain available.
+**English.** After sign-in, the panel checks the stable releases of Tailscale and TailscaleKeen. The system monitor shows the installed and available versions for each update. Its button opens a review before installation. If one release source is unavailable, the monitor and the other component's check remain available.
 
 ## 1.3.1
 
-**Русский.** В шапке осталось название TailScaleKeen. На телефоне адреса и действия клиентов помещаются на экране, а длинные имена устройств и подсетей переносятся. Улучшены навигация с клавиатуры, вход, диалоги и отображение панели при включённой в системе повышенной контрастности. Светлая и тёмная темы сохраняют оформление Keenetic / Netcraze.
+**Русский.** В шапке осталось название TailscaleKeen. На телефоне адреса и действия клиентов помещаются на экране, а длинные имена устройств и подсетей переносятся. Улучшены навигация с клавиатуры, вход, диалоги и отображение панели при включённой в системе повышенной контрастности. Светлая и тёмная темы сохраняют оформление Keenetic / Netcraze.
 
-**English.** The header now shows TailScaleKeen. On narrow screens, device addresses and actions fit within the page, and long names wrap. This release improves keyboard navigation, sign-in, dialogs and support for increased system contrast. The light and dark themes retain the Keenetic / Netcraze styling.
+**English.** The header now shows TailscaleKeen. On narrow screens, device addresses and actions fit within the page, and long names wrap. This release improves keyboard navigation, sign-in, dialogs and support for increased system contrast. The light and dark themes retain the Keenetic / Netcraze styling.
 
 ## 1.3.0
 
@@ -272,7 +286,7 @@ All subnets now respects an earlier routing decision that sends overlapping addr
 
 ## 1.0.2
 
-- Вверху раздела «Клиент и панель» постоянно видны две отдельные кнопки: «Обновить WebUI TailScaleKeen» и «Обновить клиент Tailscale».
+- Вверху раздела «Клиент и панель» постоянно видны две отдельные кнопки: «Обновить WebUI TailscaleKeen» и «Обновить клиент Tailscale».
 - Каждая кнопка проверяет свой компонент и показывает подтверждение перед установкой; скрытых кнопок обновления больше нет.
 - Проверка актуальности клиента учитывает версию CLI, файл daemon и версию работающего daemon.
 
@@ -285,7 +299,7 @@ All subnets now respects an earlier routing decision that sends overlapping addr
 
 ## 1.0.0
 
-Первый публичный выпуск TailScaleKeen для Entware ARM64.
+Первый публичный выпуск TailscaleKeen для Entware ARM64.
 
 - Подключение Tailscale/Headscale, устройства, Exit node, маршруты, DNS и OpkgTun.
 - Для чистых установок: выбор свободного TUN, собственная интеграция NDM/firewall с проверкой конфликтов и защитой штатной LAN. Существующие обработчики сохраняются.

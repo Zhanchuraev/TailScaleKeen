@@ -12,7 +12,7 @@ var actionLabels = map[string]string{
 	"settings":         "Настройки клиента", "restore": "Восстановление копии", "egress": "Выход для клиентов Exit node",
 	"lan_access": "Доступ локальных устройств", "native_create": "Подключение Keenetic", "connect": "Подключение к сети",
 	"disconnect": "Отключение клиента", "resume": "Возобновление", "restart": "Перезапуск", "logout": "Выход из сети",
-	"update_client": "Обновление клиента", "update_panel": "Обновление TailScaleKeen",
+	"update_client": "Обновление клиента", "update_panel": "Обновление TailscaleKeen",
 	"awg": "Транспорт Tailscale", "install_awg": "Установка клиента с поддержкой AWG",
 	"update_awg": "Обновление Tailscale-AWG",
 }
@@ -103,7 +103,7 @@ func (s *Service) plan(fields M) (M, error) {
 		record["transaction"] = tx
 		preview["version"] = version
 		preview["transaction"] = tx
-		preview["changes"] = []M{{"name": "TailScaleKeen", "before": Version, "after": version}}
+		preview["changes"] = []M{{"name": "TailscaleKeen", "before": Version, "after": version}}
 		preview["message"] = "Код панели будет загружен из официального репозитория проекта и проверен. Панель перезапустится; войдите снова. Клиент Tailscale и его настройки сохранятся."
 	} else {
 		snap, err := s.ts.snapshot(true)

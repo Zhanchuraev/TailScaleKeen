@@ -15,6 +15,28 @@ import (
 	"time"
 )
 
+func TestPanelAssetURLSpelling(t *testing.T) {
+	const current = "https://github.com/Zhanchuraev/TailscaleKeen/releases/download/v1.11.1/tailscalekeen-linux-arm64"
+	old := strings.Replace(current, "TailscaleKeen", "TailScaleKeen", 1)
+	for _, url := range []string{current, old} {
+		if !panelAssetURLMatches(url, "1.11.1", binaryAsset) ||
+			!panelAssetURLMatches(url+".sha256", "1.11.1", binaryAsset+".sha256") {
+			t.Fatal("expected official asset", url)
+		}
+		for _, bad := range []string{
+			strings.Replace(url, "Zhanchuraev", "someone", 1),
+			strings.Replace(url, "github.com/", "github.com.example.org/", 1),
+			strings.Replace(url, "/v1.11.1/", "/v1.10.0/", 1),
+			strings.Replace(url, "-arm64", "-ARM64", 1),
+			url + "?download=1", url + ".sha256",
+		} {
+			if panelAssetURLMatches(bad, "1.11.1", binaryAsset) {
+				t.Fatal("unexpected match", bad)
+			}
+		}
+	}
+}
+
 func TestActivationRollbackRestoresLegacyPanel(t *testing.T) {
 	root := t.TempDir()
 	at := func(path string) string { return filepath.Join(root, strings.TrimPrefix(path, "/")) }

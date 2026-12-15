@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -85,6 +86,21 @@ func TestMonitorProbeControlGuards(t *testing.T) {
 type probeTestRoundTrip func(*http.Request) (*http.Response, error)
 
 func (f probeTestRoundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestMonitorProbeFamilyUnavailable(t *testing.T) {
+	for _, e := range []error{syscall.ENETUNREACH, syscall.EHOSTUNREACH, syscall.EADDRNOTAVAIL, syscall.ECONNREFUSED} {
+		state, https := probeHealthHTTP(t.Context(), "https://control.example/health", probeTestRoundTrip(func(*http.Request) (*http.Response, error) {
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: e}
+		}))
+		want := "unreachable"
+		if e == syscall.ECONNREFUSED {
+			want = "warn"
+		}
+		if state != want || https {
+			t.Fatalf("dial %v: got %q", e, state)
+		}
+	}
+}
 
 func TestMonitorProbeHealthHTTP(t *testing.T) {
 	for _, test := range []struct {

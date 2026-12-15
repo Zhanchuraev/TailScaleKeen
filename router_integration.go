@@ -14,6 +14,8 @@ import (
 )
 
 const integrationHook = "/opt/etc/ndm/netfilter.d/96-tailscale-panel.sh"
+
+// Keep the original marker byte-for-byte so pre-1.11.1 installs and rollbacks recognize our hook.
 const integrationHookText = "#!/bin/sh\n# TailScaleKeen managed integration\n/opt/bin/tailscalekeen integration-sync >/dev/null 2>&1\n"
 
 func (r *keenRouter) installHook() error {

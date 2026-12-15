@@ -11,7 +11,7 @@ after(async()=>{await browser?.close()});
 async function fixture(t,width,lang){
  const page=await browser.newPage({viewport:{width,height:960},colorScheme:width===1490?'dark':'light'});
  page.setDefaultTimeout(6000);
- const errors=[],calls=[],fixture={epoch:'first',delay:null,age:0};
+ const errors=[],calls=[],fixture={epoch:'first',delay:null,age:0,control6:'warn',snap:null};
  page.on('pageerror',e=>errors.push(e.message));
  t.after(async()=>{await page.context().close();assert.deepEqual(errors,[])});
  const peers=['Notebook','Gateway','Files','Phone','Tablet','Branch'].map((HostName,i)=>({
@@ -28,6 +28,7 @@ async function fixture(t,width,lang){
    {prefix:'10.77.88.0/24',source:'advertised',issues:[]}
   ],integrations:['xkeen','xkeenwebui','zerotier','hydraroute','neofit'].map((id,i)=>({id,state:i<3?'detected':'unknown',evidence:i===2?['interface','route']:i<2?['service']:[]}))}
  }};
+ fixture.snap=snap;
  await page.route('**/*',async route=>{
   const request=route.request(),u=new URL(request.url()),send=(data,status=200)=>route.fulfill({json:data,status});
   if(u.origin!==origin){errors.push(u.origin);return route.abort()}
@@ -36,15 +37,15 @@ async function fixture(t,width,lang){
   const epoch=fixture.epoch;
   if(request.method()==='POST')assert.equal(request.headers()['x-csrf-token'],'fixture');
   switch(u.pathname){
-   case '/api/session':return send({configured:true,authenticated:true,version:'1.11.0',user:'fixture',csrf:'fixture'});
-   case '/api/dashboard':return send({panel_version:'1.11.0',config:{auth_source:'Local',tun:'opkgtun0',port:8092},system:{uptime:300},metrics:{rx_bytes:12000,tx_bytes:3000},
+   case '/api/session':return send({configured:true,authenticated:true,version:'1.11.1',user:'fixture',csrf:'fixture'});
+   case '/api/dashboard':return send({panel_version:'1.11.1',config:{auth_source:'Local',tun:'opkgtun0',port:8092},system:{uptime:300},metrics:{rx_bytes:12000,tx_bytes:3000},
     tailscale:{monitor_epoch:epoch,backend_state:'Running',online:true,version:'1.106.6',health:[],prefs:{RouteAll:true,ControlURL:'https://private.invalid'},self:{ID:'self',HostName:'Keenetic Ultra',TailscaleIPs:['100.64.10.1'],KeyExpiry:new Date(Date.now()+86400000).toISOString()},peers},
     devices:{},jobs:[]});
    case '/api/monitor':calls.push('passive');return send({epoch,sample:snap,checks:null});
    case '/api/monitor/check':
     assert.deepEqual(request.postDataJSON(),{});calls.push('active');
     await fixture.delay;
-    return send({epoch,sample:snap,server_time:now+600,checks:{at:now+600-fixture.age,data:{dns:'ok',control4:'ok',control6:'warn',magic:'ok',derp:'ok',adguard:'unknown',adguard_configured:true,mtu_state:'ok',mtu:1280,regions:[{code:'901',ms:14.25}],notes:'never-in-report'}}});
+    return send({epoch,sample:snap,server_time:now+600,checks:{at:now+600-fixture.age,data:{dns:'ok',control4:'ok',control6:fixture.control6,magic:'ok',derp:'ok',adguard:'unknown',adguard_configured:true,mtu_state:'ok',mtu:1280,regions:[{code:'901',ms:14.25}],notes:'never-in-report'}}});
    case '/api/client-tools':{
     const req=request.postDataJSON();
     assert.deepEqual(req,{kind:'icmp',id:'device0',target:'100.64.10.2'});
@@ -166,4 +167,21 @@ test('reject stale network reply after account switch',async t=>{
  await page.click('[data-mon="checks"]');
  assert.equal(await page.locator('.mon-regions').count(),0);
  assert.doesNotMatch(await page.locator('#mon-notice').innerText(),/IPv6/);
+});
+
+test('duplicate ZeroTier paths are informational and IPv4 success stays visible',async t=>{
+ const {page,fixture:state}=await fixture(t,390,'ru');
+ state.control6='unreachable';
+ for(const r of state.snap.data.routing.routes){
+  if(r.issues.length)r.issues=['overlay-overlap'];
+  if(r.source==='peer')r.installed=true;
+ }
+ await page.click('#mon-run');
+ await page.locator('.mon-regions').waitFor();
+ assert.doesNotMatch(await page.locator('#mon-notice').innerText(),/IPv6|пересечен|LAN/i);
+ assert.match(await page.locator('#mon-body').innerText(),/Нет пути/);
+ await page.click('[data-mon="routes"]');
+ assert.match(await page.locator('#mon-body').innerText(),/в ZeroTier — 1/);
+ await page.check('#mon-overlap');
+ assert.equal(await page.locator('.mon-row:not(.mon-heading)').count(),2);
 });

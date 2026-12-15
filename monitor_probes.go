@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -155,7 +156,7 @@ func probeControl(ctx context.Context, raw string, lookup probeLookup, health pr
 					reply.state = "ok"
 					return
 				}
-				if attempts == 0 || state == "warn" {
+				if attempts == 0 || state == "warn" || (reply.state == "unreachable" && state != "unreachable") {
 					reply.state = state
 				}
 				attempts++
@@ -208,6 +209,9 @@ func probeHealthHTTP(ctx context.Context, target string, transport http.RoundTri
 	// new endpoint to contact.
 	resp, err := transport.RoundTrip(req)
 	if err != nil {
+		if errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EADDRNOTAVAIL) {
+			return "unreachable", false
+		}
 		return "warn", false
 	}
 	defer resp.Body.Close()

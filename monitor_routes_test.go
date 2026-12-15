@@ -109,6 +109,14 @@ func TestMonitorRoutesIntegrationEvidence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	touch("/opt/etc/init.d/S99xkeen-ui-umarcheh001.bak")
+	if gs(r.monitorIntegrations(false, false)[1], "state") != "unknown" {
+		t.Fatal("backup reported as live installation")
+	}
+	touch("/opt/etc/init.d/S99xkeen-ui-umarcheh001")
+	if gs(r.monitorIntegrations(false, false)[1], "state") != "detected" {
+		t.Fatal("missed umarcheh001 init file")
+	}
 	touch("/opt/sbin/xkeen-ui")
 	touch("/opt/etc/init.d/S99xkeen-ui")
 	touch("/opt/etc/init.d/xkeen-ui")

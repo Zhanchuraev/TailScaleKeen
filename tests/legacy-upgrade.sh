@@ -40,7 +40,7 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
-want="https://github.com/Zhanchuraev/TailScaleKeen/releases/download/v$(cat /fixture/VERSION)/tailscalekeen-linux-arm64"
+want="https://github.com/Zhanchuraev/TailscaleKeen/releases/download/v$(cat /fixture/VERSION)/tailscalekeen-linux-arm64"
 [ "$url" = "$want" ]
 cp /fixture/tailscalekeen-linux-arm64 "$destination"
 CURL
@@ -60,6 +60,7 @@ target = (root/"VERSION").read_text().strip()
 password = "fixture-router-password"
 write_json(state/"auth.json", {"username":"owner","password_hash":accounts.password_hash(password)})
 auth = (state/"auth.json").read_bytes()
+# Match the archived Python client, which predates the repository case change.
 base = "https://github.com/Zhanchuraev/TailScaleKeen/releases/download/v" + target + "/"
 names = ["tailscalekeen.tar.gz", "tailscalekeen.tar.gz.sha256", "tailscalekeen-linux-arm64"]
 def download(url, limit):

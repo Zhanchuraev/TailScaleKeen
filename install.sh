@@ -4,7 +4,7 @@ set -eu
 umask 077
 PATH=/opt/bin:/opt/sbin:/usr/bin:/usr/sbin:/bin:/sbin
 export PATH
-repo=https://github.com/Zhanchuraev/TailScaleKeen/releases
+repo=https://github.com/Zhanchuraev/TailscaleKeen/releases
 source_dir=""
 port=8092
 only=""
@@ -65,4 +65,4 @@ if [ -n "$worker" ]; then
     exec "$file" panel-worker
 fi
 "$tmp/$asset" install --port "$port" ${only:+--panel-only}
-printf 'TailScaleKeen is installed. Open your configured panel address (default port %s).\n' "$port"
+printf 'TailscaleKeen is installed. Open your configured panel address (default port %s).\n' "$port"

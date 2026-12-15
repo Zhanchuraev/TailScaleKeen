@@ -30,13 +30,13 @@ func main() {
 			return
 		}
 		version := strings.TrimSpace(string(raw))
-		prefix := "/Zhanchuraev/TailScaleKeen/releases/download/v" + version + "/"
+		prefix := "/Zhanchuraev/TailscaleKeen/releases/download/v" + version + "/"
 		panel := []string{"tailscalekeen-linux-arm64", "tailscalekeen-linux-arm64.sha256", "tailscalekeen.tar.gz", "tailscalekeen.tar.gz.sha256"}
 		client := "tailscale_" + version + "_arm64.tgz"
 		serve := func(name string) { http.ServeFile(w, r, filepath.Join(dir, name)) }
 		switch r.Host {
 		case "api.github.com":
-			if r.URL.Path == "/repos/Zhanchuraev/TailScaleKeen/releases/latest" {
+			if r.URL.Path == "/repos/Zhanchuraev/TailscaleKeen/releases/latest" {
 				var assets []map[string]string
 				for _, n := range panel {
 					assets = append(assets, map[string]string{"name": n, "browser_download_url": "https://github.com" + prefix + n})

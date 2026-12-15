@@ -306,6 +306,7 @@ func (r *keenRouter) monitorIntegrations(zt, overlap bool) []M {
 		{"xkeen", "binary", "/opt/sbin/xkeen"},
 		{"xkeenwebui", "binary", "/opt/sbin/xkeen-ui"},
 		{"xkeenwebui", "service", "/opt/etc/init.d/S99xkeen-ui"},
+		{"xkeenwebui", "service", "/opt/etc/init.d/S99xkeen-ui-umarcheh001"},
 		{"xkeenwebui", "service", "/opt/etc/init.d/xkeen-ui"},
 		{"hydraroute", "service", "/opt/etc/init.d/S99hrneo"},
 		{"hydraroute", "hook", "/opt/etc/ndm/netfilter.d/015-hrneo.sh"},

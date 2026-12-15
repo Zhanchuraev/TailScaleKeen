@@ -186,6 +186,6 @@ func purgeInstalled(s *Service) error {
 			return e
 		}
 	}
-	fmt.Println("TailScaleKeen and the managed client were removed.")
+	fmt.Println("TailscaleKeen and the managed client were removed.")
 	return nil
 }

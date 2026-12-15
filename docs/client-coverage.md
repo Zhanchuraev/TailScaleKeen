@@ -1,4 +1,4 @@
-# What you can configure in TailScaleKeen
+# What you can configure in TailscaleKeen
 
 [Installation and setup](../README.md) · [Русский](client-coverage.ru.md)
 
@@ -45,7 +45,7 @@ The panel accepts a port number or a target on `127.0.0.1`, `localhost` or `[::1
 **Before tagging the router**, check how it will retain access to your networks. Official Tailscale requires a [tagged Service host](https://tailscale.com/docs/features/tags). Tagging replaces the user identity and changes which permissions apply. Tagged nodes cannot use [Taildrop](https://tailscale.com/docs/features/taildrop). If you need file transfers to this router, consider Serve on the device name.
 
 1. In the Tailscale admin console open **Services → Advertise → Define a Service**. Create `photos` and `music`, specifying `tcp:80` for each one. Grant the intended users access to these Services.
-2. In TailScaleKeen open **Network rules → Ports and services → Services → Add rule**. Create, review and apply each of the following rules separately.
+2. In TailscaleKeen open **Network rules → Ports and services → Services → Add rule**. Create, review and apply each of the following rules separately.
 
    | Service name | Protocol | Listening port | Path | Local target |
    | --- | --- | --- | --- | --- |
