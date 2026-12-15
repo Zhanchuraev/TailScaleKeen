@@ -67,6 +67,10 @@ The panel accepts a port number or a target on `127.0.0.1`, `localhost` or `[::1
 - **Read-only entries** protect configurations the editor cannot fully represent, including Funnel, temporary foreground rules or shared files. Manage them with the original tool. To check over SSH, use `tailscale serve status --json`. Review the output before sharing it.
 - **If the site won't load**, check the local app, rule address and protocol, host approval and recipient permissions. Check whether **Subnets and DNS** blocks incoming connections. A successful ping to the router alone does not verify HTTP access.
 
+## Find a subnet source
+
+[Network health](../README.md#network-health) lets you search devices and prefixes, compare overlaps and check table 52. Both IPv4 and IPv6 host and subnet routes are shown. Default routes are excluded from overlap detection. A prefix on the tunnel interface cannot identify which redundant peer carries traffic.
+
 ## Check connectivity
 
 Open **Management → Diagnostics → Test a device**. Choose a device, select **Full device check** and click **Test device**. You can also repeat each test individually.

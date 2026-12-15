@@ -14,6 +14,7 @@ const panelLanguage = preferredLanguage();
 const panelLocale = panelLanguages[panelLanguage];
 let panelLanguageReload = false;
 const enMessages = {
+    "Состояние сети": "Network health",
     "Tailscale не подтвердил изменение. Обновите список и проверьте параметры Serve.": "Tailscale did not confirm the change. Refresh the list and check the Serve settings.",
     "Назначение правила не изменилось.": "The target has not changed.",
     "Не удалось подтвердить результат Serve. Обновите список перед повтором.": "Could not verify the Serve change. Refresh the list before trying again.",

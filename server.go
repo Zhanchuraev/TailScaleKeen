@@ -39,6 +39,8 @@ var staticFiles = map[string]string{
 	"i18n.js":          "text/javascript; charset=utf-8",
 	"app.js":           "text/javascript; charset=utf-8",
 	"app.css":          "text/css; charset=utf-8",
+	"monitor.js":       "text/javascript; charset=utf-8",
+	"monitor.css":      "text/css; charset=utf-8",
 	"traffic.css":      "text/css; charset=utf-8",
 	"traffic.js":       "text/javascript; charset=utf-8",
 	"keenetic.css":     "text/css; charset=utf-8",
@@ -480,6 +482,8 @@ func (a *App) doGet(r *http.Request) reply {
 		data, err = svc.readOperation("serve", nil)
 	case path == "/api/update-notices":
 		data = svc.updateNotices(query.Get("fresh") == "1")
+	case path == "/api/monitor":
+		data, err = svc.networkSnapshot(false)
 	case path == "/api/health":
 		data = svc.healthReport()
 	case path == "/api/support-report":
@@ -634,6 +638,11 @@ func (a *App) doPost(r *http.Request) reply {
 	case path == "/api/actions/cancel":
 		id, _ := data["plan_id"].(string)
 		result, err = svc.cancelPlan(id)
+	case path == "/api/monitor/check":
+		if len(data) != 0 {
+			return errReply(E("Это действие не принимает параметров"), generic)
+		}
+		result, err = svc.networkSnapshot(true)
 	case path == "/api/client-tools":
 		result, err = svc.clientTools(data)
 	case path == "/api/diagnostics":

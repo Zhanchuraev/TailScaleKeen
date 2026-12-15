@@ -36,6 +36,7 @@ type Service struct {
 	audit          string
 	panelReleases  releaseCache
 	clientReleases releaseCache
+	monitor        networkMonitor
 	healthMu       sync.Mutex
 	health         M
 	healthAt       time.Time

@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.11.0
+
+**Русский**
+
+- Появился раздел **Статус → Состояние сети** с картой активных соединений, счётчиками Direct, DERP и Peer Relay и предупреждением об истечении ключа роутера. У неактивных клиентов последнее имя DERP больше не выдаётся за текущий путь.
+- Добавлен поиск источников подсетей, пересечений LAN и ZeroTier, дубликатов и вложенных сетей. Проверяется наличие префикса в таблице 52. Отдельно показаны признаки установки XKeen, XKeen WebUI, HydraRoute Neo и NeoFit.
+- По запросу доступны проверки Headscale по IPv4 и IPv6, DNS, MagicDNS, признаков AdGuard, регионов DERP, MTU интерфейса и серий ICMP. Добавлен сводный отчёт без сетевых идентификаторов. Поддержаны обе темы и языки панели.
+
+**English**
+
+- Added **Status → Network health** with active connection paths, Direct, DERP and Peer Relay counters and router key expiry warnings. Idle peers no longer show an old DERP region as an active transport.
+- Added searchable route sources, LAN and ZeroTier overlaps, duplicate and nested networks, exact prefix checks in table 52 and installation indicators for XKeen, XKeen WebUI, HydraRoute Neo and NeoFit.
+- Added on-demand IPv4 and IPv6 Headscale checks, DNS, MagicDNS, AdGuard indicators, DERP timings, interface MTU, ICMP history and a summary export without network identifiers. Both languages and themes are supported.
+
 ## 1.10.2
 
 **Русский**

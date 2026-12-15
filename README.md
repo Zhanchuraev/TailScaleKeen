@@ -6,6 +6,18 @@ Manage Tailscale or your own Headscale network from a Keenetic or Netcraze route
 
 One ARM64 Go executable serves the panel and handles the CLI, accounts, routing, installation, updates and removal. Python is not required. Run `tailscalekeen licenses` to read third-party notices. By default the official `tailscaled` service runs separately. The release contains no personal control server, account or enrollment key. [Releases](https://github.com/Zhanchuraev/TailScaleKeen/releases) · [Changelog](CHANGELOG.md) · [Licenses](THIRD_PARTY.md)
 
+## Network health
+
+Open **Status → Network health** to troubleshoot a peer that appears online but whose subnet is unreachable. The overview links to this page and warns 14 days before the router key expires when the client reports an expiry date.
+
+1. **Network map** groups active connections by direct, DERP or Peer Relay path. An idle device may still be online. Byte counters are cumulative totals across all peers for each transport.
+2. In **Routes**, search by subnet or device. Compare the source, Tailscale's primary route and the exact prefix via the tunnel in table 52. Multiple sources can provide redundancy. LAN and ZeroTier overlaps can explain unexpected routing. Check per-device LAN access separately. Verify approval of local advertisements on the control server.
+3. **Run checks** tests IPv4 and IPv6 HTTPS and Headscale health, DNS, MagicDNS, AdGuard indicators, DERP region timings and interface MTU. Headscale checks do not apply to Tailscale Cloud. Results stay in memory for up to five minutes. Requests within 15 seconds reuse the previous check.
+4. **History** shows a minute of throughput. Select an online peer and **Measure latency** to send five ICMP requests. The tab keeps up to 30 samples. Changing peers clears the series. Leaving the view stops it. A working VPN can still filter ICMP.
+5. **Download report** on this page saves a local JSON summary without addresses, device names, domains, raw messages, keys or subnet lists.
+
+Tabs share the route and counter snapshot for 20 seconds while settings are unchanged. The view shows up to 256 route entries and flags partial data. Files from XKeen, XKeen WebUI, HydraRoute Neo, NeoFit or a ZeroTier interface alone cannot establish a conflict. AdGuard filtering, path MTU and end-to-end forwarding via individual DERPs require separate tests. Diagnostics never change settings or run netfilter hooks.
+
 ## Ports and services
 
 Under **Network rules → Ports and services**, forward incoming HTTP, HTTPS or TCP to an application on the router. For example, choose **Router → Add rule**, select HTTP, listening port `18080`, path `/` and local target `8080`. Review the address before applying. For two applications with distinct names, use **Services** if your control server supports Tailscale Services. The panel reads existing SSH rules from the client. It leaves nginx and public internet access unchanged.

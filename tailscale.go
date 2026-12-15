@@ -17,12 +17,12 @@ var prefKeys = []string{
 
 var peerKeys = []string{
 	"ID", "HostName", "DNSName", "OS", "TailscaleIPs", "Online", "LastSeen",
-	"Active", "RxBytes", "TxBytes", "CurAddr", "Relay", "ExitNode",
+	"Active", "RxBytes", "TxBytes", "CurAddr", "PeerRelay", "Relay", "ExitNode",
 	"ExitNodeOption", "PrimaryRoutes", "AllowedIPs", "Tags",
 }
 
 var selfKeys = []string{
-	"ID", "HostName", "DNSName", "OS", "TailscaleIPs", "RxBytes", "TxBytes", "ExitNodeOption", "Tags",
+	"ID", "HostName", "DNSName", "OS", "TailscaleIPs", "RxBytes", "TxBytes", "ExitNodeOption", "Tags", "KeyExpiry", "Expired",
 }
 
 type Tailscale struct {
@@ -132,6 +132,7 @@ func (t *Tailscale) snapshot(fresh bool) (M, error) {
 		"exit_advertised": exitAdv,
 		"updated_at":      time.Now().Unix(),
 	}
+	r["monitor_epoch"] = monitorEpoch(r)
 	t.cache = r
 	t.cached = time.Now()
 	return r, nil

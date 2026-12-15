@@ -89,7 +89,9 @@ func (s *Service) clientTools(in M) (M, error) {
 				continue
 			}
 			if awgLocal(socket, "POST", "ping?"+query.Encode(), nil, &ping) != nil {
-				result[typ] = M{"state": "no-reply"}
+				// LocalAPI did not report a probe. Don't charge an API failure
+				// against the peer's ICMP response statistics.
+				result[typ] = M{"state": "unsupported"}
 				continue
 			}
 			result[typ] = ping.summary(target)
