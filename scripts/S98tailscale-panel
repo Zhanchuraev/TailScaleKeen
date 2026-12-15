@@ -31,9 +31,8 @@ start() {
     [ -L "$LOG" ] && return 1
     [ ! -f "$LOG" ] || { [ "$(wc -c < "$LOG")" -lt 1048576 ] || mv "$LOG" "$LOG.1"; }
     cd "$APP" || return 1
-    if [ -x /opt/etc/ndm/netfilter.d/94-tailscalekeen-lan.sh ]; then
-        /opt/etc/ndm/netfilter.d/94-tailscalekeen-lan.sh
-    fi
+    # Startup LAN sync runs in the server after HTTP is available. The
+    # installer may still hold the operation lock while it checks health.
     [ -x "$SERVER" ] || { echo "Missing Go panel: $SERVER" >&2; return 1; }
     nohup "$SERVER" --state /opt/etc/tailscale-panel >> "$LOG" 2>&1 < /dev/null &
     panel_pid=$!

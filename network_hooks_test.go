@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,7 +50,7 @@ func TestNetworkHookContentionIsBoundedAndAudited(t *testing.T) {
 			dir := t.TempDir()
 			if err := withOpLock(dir, func() error {
 				start := time.Now()
-				err := networkHookCLI(dir, name, 25*time.Millisecond)
+				err := runNetworkHook(dir, name, 25*time.Millisecond, io.Discard)
 				if e, ok := asError(err); !ok || e.Status != 409 || time.Since(start) < 25*time.Millisecond {
 					t.Fatalf("unexpected contention result: %v", err)
 				}
@@ -63,11 +64,69 @@ func TestNetworkHookContentionIsBoundedAndAudited(t *testing.T) {
 				t.Fatalf("unexpected audit: %v", record)
 			}
 			// No configured LAN or exit: an uncontended run must be a no-op.
-			if err := networkHookCLI(dir, name, time.Second); err != nil {
+			if err := runNetworkHook(dir, name, time.Second, io.Discard); err != nil {
 				t.Fatal(err)
 			}
 		})
 	}
+}
+
+func TestStartupLANWaitsForInstaller(t *testing.T) {
+	dir := t.TempDir()
+	hook := filepath.Join(dir, "lan.sh")
+	if err := os.WriteFile(hook, []byte(lanHookScript), 0755); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	err := withOpLock(dir, func() error {
+		go func() { done <- syncStartupLAN(dir, hook) }()
+		select {
+		case err := <-done:
+			t.Fatalf("startup returned before the installer unlocked: %v", err)
+		case <-time.After(2100 * time.Millisecond):
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err = <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("startup did not resume after the installer unlocked")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "audit.jsonl")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected startup failure audit: %v", err)
+	}
+}
+
+func TestStartupLANIgnoresUnmanagedHooks(t *testing.T) {
+	dir := t.TempDir()
+	hook := filepath.Join(dir, "lan.sh")
+	check := func() {
+		t.Helper()
+		if err := syncStartupLAN(dir, hook); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".operation.lock")); !os.IsNotExist(err) {
+			t.Fatal("unmanaged hook triggered network synchronization")
+		}
+	}
+	check()
+	if err := os.WriteFile(hook, []byte(lanHookScript), 0644); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if err := os.WriteFile(hook, []byte(strings.Repeat("x", len(lanHookScript))), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(hook, 0755); err != nil {
+		t.Fatal(err)
+	}
+	check()
 }
 
 func TestExitReloadOnlyRetriesConfirmedMissingTargets(t *testing.T) {

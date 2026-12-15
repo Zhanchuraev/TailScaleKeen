@@ -1,5 +1,15 @@
 # Изменения
 
+## 1.10.2
+
+**Русский**
+
+- При обновлении установщик и стартовый обработчик LAN больше не ждут друг друга. Панель начинает отвечать по HTTP, а затем проверяет правила LAN в фоне после освобождения блокировки. Отключённые и сторонние обработчики не запускаются.
+
+**English**
+
+- Break the installer/startup lock cycle. The server starts accepting HTTP requests before the background LAN sync waits for the installer to finish. Disabled and third-party hooks are left alone.
+
 ## 1.10.1
 
 **Русский**

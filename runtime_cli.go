@@ -64,7 +64,7 @@ func (s *Service) lanCLI(input io.Reader, apply bool) (any, error) {
 // NDM can fire both hooks while maintenance is reconciling the same rules.
 // Bound the wait and keep the original failure visible to NDM. The legacy
 // wrappers discard stderr, so record the stage, never command output.
-func networkHookCLI(state, name string, wait time.Duration) error {
+func runNetworkHook(state, name string, wait time.Duration, output io.Writer) error {
 	op := "lan-sync"
 	if name == "egress-sync" {
 		op = "egress-sync"
@@ -98,7 +98,27 @@ func networkHookCLI(state, name string, wait time.Duration) error {
 		s.event("network_hook_failed", M{"hook": name, "stage": stage})
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(result)
+	return json.NewEncoder(output).Encode(result)
+}
+
+// The installer holds .operation.lock until the new server passes its HTTP
+// health check. Do not make starting that server depend on acquiring it.
+func syncStartupLAN(state, hook string) error {
+	st, err := os.Lstat(hook)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0111 == 0 || st.Size() != int64(len(lanHookScript)) {
+		return nil
+	}
+	body, err := os.ReadFile(hook)
+	if err != nil || string(body) != lanHookScript {
+		return err
+	}
+	return runNetworkHook(state, "lan-access-sync", 10*time.Second, io.Discard)
 }
 
 func manageCLI(args []string) error {
@@ -142,7 +162,7 @@ func manageCLI(args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(M{"received": len(files), "targets": len(targets), "path": dir})
 	}
 	if name == "lan-access-sync" || name == "egress-sync" {
-		return networkHookCLI(panelState, name, 2*time.Second)
+		return runNetworkHook(panelState, name, 2*time.Second, os.Stdout)
 	}
 	s := NewService(panelState)
 	if name == "serve-status" {

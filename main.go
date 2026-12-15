@@ -109,7 +109,15 @@ func main() {
 	svc.jobs.recoverPending()
 	stop := make(chan struct{})
 	finished := make(chan struct{})
-	go func() { defer close(finished); svc.maintain(stop) }()
+	go func() {
+		defer close(finished)
+		if svc.state == panelState {
+			if err := syncStartupLAN(svc.state, lanHook); err != nil {
+				log.Print("Startup LAN sync failed; check the network hook audit and LAN settings")
+			}
+		}
+		svc.maintain(stop)
+	}()
 	log.Printf("TailScaleKeen %s слушает %s:%d", Version, bind, port)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, os.Interrupt)
