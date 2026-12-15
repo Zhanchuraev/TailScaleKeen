@@ -136,6 +136,7 @@ func activatePanelAt(root, binary string, cfg M, rec M,
 	previous := filepath.Join(filepath.Dir(appDir), ".tailscale-panel-previous")
 	had := fileExists(appDir)
 	stopped, swapped, moved := false, false, false
+	policy := legacyUpdate{r: routerAt(&Service{state: state}, root), control: control}
 	if had && !fileExists(init) {
 		return E("Existing panel service is missing; examine installation before migration")
 	}
@@ -156,6 +157,18 @@ func activatePanelAt(root, binary string, cfg M, rec M,
 				failure = errors.Join(failure, fmt.Errorf("stop new panel for rollback: %w", e))
 				return
 			}
+			if policy.attempted {
+				if e := policy.stop(); e != nil {
+					e = fmt.Errorf("stop new S07 policy for rollback: %w", e)
+					if policy.daemon() != legacyInactive {
+						// Keep both trees and bring the panel back on the same
+						// version as the daemon that refused to stop.
+						failure = errors.Join(failure, e, control(init, "start", 35*time.Second))
+						return
+					}
+					errs = append(errs, e)
+				}
+			}
 			if e := os.RemoveAll(appDir); e != nil {
 				errs = append(errs, e)
 			}
@@ -168,6 +181,11 @@ func activatePanelAt(root, binary string, cfg M, rec M,
 		for _, file := range originals {
 			if e := file.restore(); e != nil {
 				errs = append(errs, e)
+			}
+		}
+		if policy.stopped {
+			if e := policy.start(); e != nil {
+				errs = append(errs, fmt.Errorf("restore previous S07 policy: %w", e))
 			}
 		}
 		if stopped {
@@ -187,6 +205,9 @@ func activatePanelAt(root, binary string, cfg M, rec M,
 			return err
 		}
 		stopped = true
+		if err = policy.stop(); err != nil {
+			return fmt.Errorf("stop S07 policy for upgrade: %w", err)
+		}
 		if err = os.RemoveAll(previous); err != nil {
 			return err
 		}
@@ -237,6 +258,11 @@ func activatePanelAt(root, binary string, cfg M, rec M,
 	if rec != nil {
 		if err = updateJournal(state, rec, "checking", nil); err != nil {
 			return err
+		}
+	}
+	if policy.stopped {
+		if err = policy.start(); err != nil {
+			return fmt.Errorf("start updated S07 policy: %w", err)
 		}
 	}
 	if err = control(init, "start", 35*time.Second); err != nil {

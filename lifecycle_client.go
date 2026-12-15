@@ -409,6 +409,7 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 		}
 	}
 	var control func(string) error
+	var network clientNetworkGuard
 	if !fresh {
 		control = func(action string) error { return localService(clientInit, action, 65*time.Second) }
 		if s.awgPending() {
@@ -423,6 +424,7 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 				return nil, err
 			}
 		}
+		network = captureClientNetwork(s, before)
 		if err = control("stop"); err != nil {
 			if active, probeErr := verifiedRunningTUN("/"); before != nil && probeErr == nil && active == "" {
 				err = clientRollbackFailure(err, control("start"))
@@ -522,6 +524,9 @@ func installClientPair(s *Service, fresh, awg bool, awgPlan M) (result M, failur
 			}
 		}
 		if _, err = routerOp(s, "policy-sync", M{"policies": policies, "has_exit": gs(gm(after, "prefs"), "ExitNodeID") != ""}); err != nil {
+			return nil, err
+		}
+		if err = network.verify(s, after); err != nil {
 			return nil, err
 		}
 	}

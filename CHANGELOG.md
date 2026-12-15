@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.9.3
+
+**Русский**
+
+- При обновлении панели служба маршрутизации S07 теперь переходит на новый исполняемый файл вместе с панелью. Установщик проверяет запуск и состояние маршрутов. При ошибке он восстанавливает прежнюю версию. Изменение касается только работающей службы, которую ранее перенесла на Go сама панель.
+- Обновление клиента Tailscale проверяет сохранность маршрутов к устройствам, принятым подсетям и выбранному Exit Node. Если после повторной проверки ранее работавшие маршруты или правила Tailscale отсутствуют, запускается откат клиента.
+- В диагностике появились предупреждения о запуске из старого файла и о пропавших цепочках или переходах iptables. Проверка учитывает режим netfilter и не меняет правила роутера.
+
+**English**
+
+- Panel updates now restart the active S07 routing service from the new executable, verify its routing state and restore the previous version on failure. Only services previously migrated to Go by TailScaleKeen are eligible.
+- Tailscale client updates verify routes to devices, accepted subnets and the selected exit node. If previously working routes or firewall rules are still missing after a recheck, the updater starts a rollback.
+- Diagnostics now warn about stale executables and missing iptables chains or jumps. Firewall checks respect the netfilter mode and leave router rules unchanged.
+
 ## 1.9.2
 
 **Русский**

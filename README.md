@@ -141,6 +141,10 @@ For recognized legacy KGTS installations the installer migrates policy reconcili
 
 ## Upgrade an existing panel
 
+When updating the panel, the installer also restarts an active S07 routing service previously migrated to Go by TailScaleKeen. It checks the executable, routing table, mark, route count and exit state. A failed check triggers rollback. Custom and inactive S07 services are left alone.
+
+When updating the **client**, the panel records working tunnel routes in table 52. It rechecks routes still advertised by the network and previously working Tailscale rules after startup. Persistent loss triggers rollback. Diagnostics check iptables chains in `nodivert` mode and also check jumps in `on` mode. The check is skipped for `off` and unknown firewall backends.
+
 **If session validation prevents sign-in on 1.9.1**, connect to the Entware shell over SSH and run `tailscalekeen update`. Wait for the panel update to finish, check `tailscalekeen --version` (1.9.2 or later) and reopen the sign-in page. Your password and Tailscale settings are preserved.
 
 After signing in, open **System monitor**. The panel checks the stable releases of Tailscale and TailScaleKeen in the background. When an update is available, the monitor shows the component, its installed and available versions, and an update button. Select the button, review the change and choose **Apply** to install it. Checking at sign-in does not start an installation. Updating the Tailscale client briefly interrupts the tunnel.

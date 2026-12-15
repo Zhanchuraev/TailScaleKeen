@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -27,6 +28,17 @@ func firstLine(s string) string {
 		}
 	}
 	return s
+}
+
+// A reinstalled binary may keep the same version string. Report a stale
+// process only when both executable identities can actually be checked.
+func staleExecutable(process, installed string) bool {
+	running, err := os.Stat(process)
+	if err != nil || !running.Mode().IsRegular() {
+		return false
+	}
+	file, err := os.Stat(installed)
+	return err == nil && file.Mode().IsRegular() && !os.SameFile(running, file)
 }
 
 func (s *Service) inspect() M {
@@ -64,9 +76,24 @@ func (s *Service) inspect() M {
 		}
 	}
 	same := gs(versions, "cli") != "" && gs(versions, "cli") == gs(versions, "daemon_file") && gs(versions, "cli") == gs(versions, "running")
-	add("versions", "Версии клиента и демона", same,
-		"CLI, файл демона и работающий клиент совпадают",
-		"Версии различаются или компонент недоступен; проверьте обновление клиента")
+	if staleExecutable("/proc/self/exe", filepath.Join(appPath, serverFile)) {
+		add("panel_binary", "Файл панели", false, "", "Панель работает из прежнего файла. Проверьте запуск службы S98.")
+	}
+	stale := false
+	if same {
+		if p, err := run([]string{"pidof", "tailscaled"}, 2*time.Second, false, ""); err == nil && p.Code == 0 {
+			if id, err := strconv.Atoi(strings.TrimSpace(p.Stdout)); err == nil && id > 1 {
+				stale = staleExecutable(filepath.Join("/proc", strconv.Itoa(id), "exe"), filepath.Join(filepath.Dir(s.ts.bin), "tailscaled"))
+			}
+		}
+	}
+	if stale {
+		add("versions", "Версии клиента и демона", false, "", "Служба tailscaled работает из прежнего файла. Проверьте запуск службы S06.")
+	} else {
+		add("versions", "Версии клиента и демона", same,
+			"CLI, файл демона и работающий клиент совпадают",
+			"Версии различаются или компонент недоступен; проверьте обновление клиента")
+	}
 	tunOK := false
 	if tunRE.MatchString(s.tun) {
 		if st, err := os.Stat(filepath.Join("/sys/class/net", s.tun)); err == nil && st.IsDir() {
@@ -74,6 +101,13 @@ func (s *Service) inspect() M {
 		}
 	}
 	add("tun", "Сетевой интерфейс", tunOK, "Интерфейс клиента существует", "Интерфейс клиента пока не создан")
+	if tunOK {
+		if missing, checked := inspectNetfilter(snap, s.tun); checked {
+			add("netfilter", "Правила Tailscale", len(missing) == 0,
+				"Проверенные цепочки и правила Tailscale на месте",
+				"Отсутствуют цепочки или переходы Tailscale. Повторите проверку после завершения настройки сети. "+strings.Join(missing, ", "))
+		}
+	}
 	cur := readJSON(filepath.Join(s.state, "auth.json"))
 	configured := gs(cur, "password_hash") != ""
 	add("account", "Учётная запись панели", configured,

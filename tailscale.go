@@ -12,7 +12,7 @@ var prefKeys = []string{
 	"ControlURL", "RouteAll", "CorpDNS", "ExitNodeID", "ExitNodeIP",
 	"ExitNodeAllowLANAccess", "Hostname", "AdvertiseRoutes", "AdvertiseTags",
 	"ShieldsUp", "RunSSH", "RunWebClient", "NoSNAT", "NoStatefulFiltering",
-	"NetfilterMode", "WantRunning",
+	"NetfilterMode", "NetfilterKind", "WantRunning",
 }
 
 var peerKeys = []string{
