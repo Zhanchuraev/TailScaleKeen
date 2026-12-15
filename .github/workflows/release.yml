@@ -24,7 +24,7 @@ jobs:
       - run: go test ./...
       - name: Check LAN forwarding in disposable Linux network namespaces
         run: sh tests/lan-netns.sh
-      - run: node --check web/app.js && node --check web/i18n.js
+      - run: for script in web/*.js; do node --check "$script"; done
       - name: Check sign-in, first setup and sign-in after logout in Chrome
         env:
           TSK_CHROMIUM_CHANNEL: chrome
@@ -34,6 +34,7 @@ jobs:
           cp tests/package.json tests/package-lock.json "$deps/"
           npm ci --prefix "$deps" --ignore-scripts --no-audit --no-fund
           NODE_PATH="$deps/node_modules" node --test --test-name-pattern='uses the current form token' tests/language-browser.cjs
+          NODE_PATH="$deps/node_modules" node --test --test-concurrency=1 tests/serve-browser.cjs tests/client-extra-browser.cjs
       - run: sh -n install.sh && sh -n scripts/S98tailscale-panel
       - run: go run -mod=vendor ./scripts/buildrelease
   verify-arm64:

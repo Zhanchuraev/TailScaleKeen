@@ -1,5 +1,21 @@
 # Изменения
 
+## 1.10.0
+
+**Русский**
+
+- В «Сетевых правилах» появился раздел «Порты и сервисы». Настройте HTTP, HTTPS, TCP или TLS → TCP на локальное приложение, скопируйте адрес и измените назначение. Удаление учитывает конкретный путь. Для именованных сервисов есть приостановка и возобновление объявления.
+- Панель читает правила Serve с роутера, проверяет конфликты и сверяет конфигурацию до и после применения. Funnel, временные и неподдерживаемые правила защищены от редактирования. Команда `tailscalekeen serve-status` показывает состояние в JSON.
+- Добавлены проверка DNS и MagicDNS, запросы A и AAAA, проверка связи с узлом по ICMP и PeerAPI, рекомендация выходного узла с подтверждением. Монитор показывает график скорости за последнюю минуту. Обновлены меню, таблицы и мобильная вёрстка.
+- Установка панели сама не создаёт правил, не обновляет клиент и не меняет nginx. [Инструкция и ограничения](https://github.com/Zhanchuraev/TailScaleKeen/blob/v1.10.0/docs/client-coverage.ru.md).
+
+**English**
+
+- **Network rules → Ports and services** supports private HTTP, HTTPS, TCP and TLS-terminated TCP forwarding, address copying, target editing and path-specific removal. Pause and resume named service advertisements.
+- Review conflicts and verify the live configuration before and after applying a rule. Funnel, temporary listeners and unsupported handlers stay read-only. Run `tailscalekeen serve-status` for JSON status.
+- Check DNS and MagicDNS, A and AAAA records, ICMP and PeerAPI connectivity, and review an exit node suggestion. View one minute of traffic history in the monitor. Navigation, tables and small screens have been refined.
+- Panel installation leaves existing listeners, nginx and the Tailscale client intact. [Guide and limitations](https://github.com/Zhanchuraev/TailScaleKeen/blob/v1.10.0/docs/client-coverage.md).
+
 ## 1.9.3
 
 **Русский**

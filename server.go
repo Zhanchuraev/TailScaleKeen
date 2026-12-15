@@ -34,9 +34,13 @@ type asset struct {
 }
 
 var staticFiles = map[string]string{
+	"serve.js":         "text/javascript; charset=utf-8",
+	"client_extra.js":  "text/javascript; charset=utf-8",
 	"i18n.js":          "text/javascript; charset=utf-8",
 	"app.js":           "text/javascript; charset=utf-8",
 	"app.css":          "text/css; charset=utf-8",
+	"traffic.css":      "text/css; charset=utf-8",
+	"traffic.js":       "text/javascript; charset=utf-8",
 	"keenetic.css":     "text/css; charset=utf-8",
 	"favicon.svg":      "image/svg+xml",
 	"fonts/Roboto.ttf": "font/ttf",
@@ -472,6 +476,8 @@ func (a *App) doGet(r *http.Request) reply {
 		data, err = svc.dashboard()
 	case path == "/api/awg":
 		data, err = svc.readOperation("awg", nil)
+	case path == "/api/serve":
+		data, err = svc.readOperation("serve", nil)
 	case path == "/api/update-notices":
 		data = svc.updateNotices(query.Get("fresh") == "1")
 	case path == "/api/health":
@@ -628,6 +634,8 @@ func (a *App) doPost(r *http.Request) reply {
 	case path == "/api/actions/cancel":
 		id, _ := data["plan_id"].(string)
 		result, err = svc.cancelPlan(id)
+	case path == "/api/client-tools":
+		result, err = svc.clientTools(data)
 	case path == "/api/diagnostics":
 		kind, _ := data["kind"].(string)
 		target, _ := data["target"].(string)

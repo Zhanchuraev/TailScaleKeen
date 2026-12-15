@@ -12,7 +12,7 @@ var prefKeys = []string{
 	"ControlURL", "RouteAll", "CorpDNS", "ExitNodeID", "ExitNodeIP",
 	"ExitNodeAllowLANAccess", "Hostname", "AdvertiseRoutes", "AdvertiseTags",
 	"ShieldsUp", "RunSSH", "RunWebClient", "NoSNAT", "NoStatefulFiltering",
-	"NetfilterMode", "NetfilterKind", "WantRunning",
+	"NetfilterMode", "NetfilterKind", "WantRunning", "AdvertiseServices",
 }
 
 var peerKeys = []string{
@@ -22,7 +22,7 @@ var peerKeys = []string{
 }
 
 var selfKeys = []string{
-	"ID", "HostName", "DNSName", "OS", "TailscaleIPs", "RxBytes", "TxBytes", "ExitNodeOption",
+	"ID", "HostName", "DNSName", "OS", "TailscaleIPs", "RxBytes", "TxBytes", "ExitNodeOption", "Tags",
 }
 
 type Tailscale struct {
@@ -117,6 +117,8 @@ func (t *Tailscale) snapshot(fresh bool) (M, error) {
 		tailnet = M{}
 	}
 	r := M{
+		"cert_domains":    strList(s["CertDomains"]),
+		"service_hosts":   gl(gm(own, "CapMap"), "service-host"),
 		"awg_capable":     awgCapable,
 		"version":         gs(s, "Version"),
 		"backend_state":   state,

@@ -461,3 +461,71 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 #awg-downgrade{appearance:auto;width:16px;height:16px;accent-color:var(--blue);margin:2px 0}
 #awg-downgrade::after{content:none}
 #awg-downgrade-note p{margin:8px 0 12px}
+
+/* Compact navigation and monitor geometry from the Netcraze reference. */
+@media(min-width:761px){
+ .menu-collapsed{--menu-width:72px}
+ .menu-collapsed .nav-group-title{height:72px;padding:0 24px;gap:24px}
+ .menu-collapsed .nav-group-title .icon{width:24px;height:24px}
+ .menu-collapsed .nav-group-title::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:linear-gradient(90deg,transparent,var(--button-line),transparent);pointer-events:none}
+ .menu-collapsed .menu-collapse{padding-left:24px}
+ .menu-collapsed .nav-group:has(a[aria-current="page"]) .nav-group-title{box-shadow:none;background:var(--raised)}
+ .page-overview .split,.page-overview .stack{gap:12px}
+ .page-overview .split{margin-bottom:12px}
+}
+@media(min-width:1260px){.page-overview .split{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.page-overview .surface{border-radius:8px}
+.page-overview .network-head .identity{font-size:16px;line-height:24px;font-weight:700}
+.page-overview .network-head small{font-weight:400}
+.page-overview .network-head .status-badge{font-size:12px;text-transform:uppercase}
+.page-overview .stack{align-content:start}
+.page-overview .surface h2{margin-bottom:16px}
+.page-overview .section-heading h2{margin:0}
+.page-serve .page-intro{margin-bottom:20px}
+.serve-tabs{display:flex;align-items:end;border-bottom:1px solid var(--line);margin:0 0 24px}
+.serve-tabs button{font-weight:400;font-size:16px;min-height:42px;border:0;border-bottom:2px solid transparent;border-radius:0;margin-bottom:-1px;padding:8px 14px;background:none;color:var(--muted)}
+.serve-tabs button[aria-pressed=true]{border-bottom-color:var(--blue);color:var(--text)}
+.serve-tabs button:hover{color:var(--link)}
+#serve-content{container:serve / inline-size}
+#serve-content h2{margin-bottom:12px}
+.serve-hint{max-width:880px;margin:0 0 20px}
+#serve-content .actions{display:flex;gap:12px;flex-wrap:wrap}
+#serve-content .actions button{min-height:32px}
+#serve-content .primary span{font-size:18px;margin-right:4px}
+#serve-content .note{margin:12px 0 20px}
+.serve-table{min-width:0;table-layout:fixed}
+.serve-table th:nth-child(2){width:21%}
+.serve-table th:last-child{width:124px}
+.serve-table td,.serve-table th{overflow-wrap:anywhere;white-space:normal;text-align:left}
+.serve-table td small{display:block;color:var(--muted);font-size:12px;line-height:18px}
+.serve-table td.serve-empty{padding:24px 12px;color:var(--muted);text-align:center}
+.serve-tools,.serve-endpoint,.serve-host{display:flex;align-items:center;gap:6px}
+.serve-host{margin:16px 0 0;padding:12px 0;gap:16px;border-bottom:1px solid var(--line);flex-wrap:wrap;overflow-wrap:anywhere}
+.serve-host button{margin-left:auto}
+.serve-tools{justify-content:flex-end}
+.serve-table .icon-button{flex:none;color:var(--link)}
+.serve-table .icon-button .icon{width:19px;height:19px}
+.serve-table [data-serve=remove]:hover{color:var(--danger)}
+#serve-form{margin:20px 0 24px;padding:20px 24px 24px;border:1px solid var(--line);border-radius:8px}
+#serve-form h3{margin:0 0 24px;font-size:18px}
+.serve-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:22px 16px}
+.serve-fields .outlined-field{margin:0;min-width:0;max-width:none}
+.serve-fields .serve-target{grid-column:span 2}
+#serve-form .small{margin:8px 0}
+.serve-preview{border-left:3px solid var(--blue);padding:10px 12px;background:var(--table-head);margin:16px 0;overflow-wrap:anywhere}
+@container serve (max-width:740px){
+ .serve-table,.serve-table tbody,.serve-table tr,.serve-table td{display:block;width:100%}
+ .serve-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .serve-table tr{border-block-end:1px solid var(--line);padding:10px 0}
+ .serve-table tr td,.serve-table tr td:first-child,.serve-table tr td:last-child{padding:2px 0;min-height:0;border:none;text-align:left}
+ .serve-table tr td:nth-child(2){color:var(--muted);font-size:13px}
+ .serve-table .serve-endpoint{justify-content:space-between;font-weight:500}
+ .serve-host button{margin-left:0}
+ .serve-tools{gap:16px}
+ #serve-form{padding:16px}
+}
+@container serve (max-width:405px){
+ .serve-fields{grid-template-columns:minmax(0,1fr)}
+ .serve-fields .serve-target{grid-column:auto}
+ .serve-host{gap:8px}
+}

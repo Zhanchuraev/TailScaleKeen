@@ -1,0 +1,95 @@
+/* One minute of real traffic in the same card as the interface counters. */
+#traffic-chart {
+ margin: 22px 0 18px;
+ min-width: 0;
+ color: var(--muted);
+ font-variant-numeric: tabular-nums;
+ font-size: 12px;
+ line-height: 18px;
+}
+#traffic-chart figcaption {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: baseline;
+ gap: 4px 16px;
+ margin-bottom: 12px;
+}
+#traffic-chart figcaption strong {
+ margin-right: auto;
+ color: var(--text);
+ font-size: 14px;
+ font-weight: 500;
+}
+.traffic-rx { --trace: var(--link); }
+.traffic-tx { --trace: var(--good); }
+.traffic-legend {
+ display: inline-flex;
+ flex-wrap: wrap;
+ align-items: center;
+ gap: 0 5px;
+}
+.traffic-legend::before {
+ content: "";
+ display: inline-block;
+ width: 14px;
+ border-top: 2px solid var(--trace);
+}
+.traffic-legend.traffic-tx::before { border-top-style: dashed; }
+.traffic-legend b { color: var(--text); font-weight: 500; white-space: nowrap; }
+.traffic-plot, .traffic-wait {
+ display: flex;
+ align-items: center;
+ gap: 10px;
+ min-height: 132px;
+}
+.traffic-wait {
+ justify-content: center;
+ border-block: 1px dashed var(--line);
+}
+.traffic-axis {
+ align-self: flex-start;
+ display: flex;
+ flex-direction: column;
+ justify-content: space-between;
+ height: 118px;
+ text-align: right;
+ font-size: 11px;
+ white-space: nowrap;
+}
+.traffic-traces {
+ flex: 1;
+ min-width: 0;
+ padding-top: 9px;
+}
+.traffic-traces svg {
+ display: block;
+ width: 100%;
+ height: 100px;
+ overflow: visible;
+}
+.traffic-traces path {
+ fill: none;
+ stroke: var(--trace);
+ stroke-width: 2;
+ stroke-linejoin: round;
+ vector-effect: non-scaling-stroke;
+}
+.traffic-traces .traffic-grid {
+ stroke: var(--line);
+ stroke-dasharray: 3 3;
+ stroke-width: 1;
+}
+.traffic-traces .traffic-line.traffic-tx { stroke-dasharray: 6 3; }
+.traffic-traces .traffic-area { fill: var(--trace); opacity: .09; stroke: none; }
+.traffic-ticks {
+ display: flex;
+ justify-content: space-between;
+ gap: 2px;
+ margin-top: 6px;
+ font-size: 11px;
+}
+@media (forced-colors: active) {
+ .traffic-traces .traffic-line { stroke: CanvasText; }
+ .traffic-legend::before { border-top-color: CanvasText; }
+ .traffic-traces .traffic-grid { stroke: GrayText; }
+}

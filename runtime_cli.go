@@ -102,6 +102,13 @@ func manageCLI(args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(M{"received": len(files), "targets": len(targets), "path": dir})
 	}
 	s := NewService(panelState)
+	if name == "serve-status" {
+		view, err := s.serveInfo()
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(view)
+	}
 	if name == "awg-status" {
 		return json.NewEncoder(os.Stdout).Encode(s.awgInfo())
 	}

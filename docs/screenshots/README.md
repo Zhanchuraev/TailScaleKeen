@@ -2,7 +2,7 @@
 
 [User guide](../../README.md) · [Скриншоты на русском](README.ru.md)
 
-TailScaleKeen 1.3.1 in Chrome. Device names, domains, addresses and log entries are fictional. Client versions and check results are illustrative. Select an image to open it at full size.
+Ports and services shows TailScaleKeen 1.10.0 in Chrome. The other screens show 1.3.1. Device names, domains, addresses and log entries are fictional. Client versions and check results are illustrative. Select an image to open it at full size.
 
 - [Monitor and devices](#monitor)
 - [Subnet routes, DNS and device access](#routing)
@@ -10,6 +10,14 @@ TailScaleKeen 1.3.1 in Chrome. Device names, domains, addresses and log entries 
 - [Client, updates and maintenance](#client)
 - [Sign-in, panel port and appearance](#account)
 - [Diagnostics, logs and backups](#diagnostics)
+
+## Ports and services
+
+[Guide with examples](../client-coverage.md)
+
+| Router port forwarding | Named service |
+| --- | --- |
+| [![Serve rule](en/ports.png)](en/ports.png) | [![Tailscale Services](en/services.png)](en/services.png) |
 
 <a name="monitor"></a>
 

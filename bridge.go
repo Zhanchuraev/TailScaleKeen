@@ -7,6 +7,7 @@ import (
 )
 
 var actionLabels = map[string]string{
+	"serve":            "Порты и сервисы",
 	"restore_official": "Возврат официального клиента",
 	"settings":         "Настройки клиента", "restore": "Восстановление копии", "egress": "Выход для клиентов Exit node",
 	"lan_access": "Доступ локальных устройств", "native_create": "Подключение Keenetic", "connect": "Подключение к сети",
@@ -26,6 +27,8 @@ func (s *Service) readOperation(op string, p M) (any, error) {
 		return nil, E("Роутер занят. Повторите запрос.", 503)
 	}
 	switch op {
+	case "serve":
+		return s.serveInfo()
 	case "awg":
 		return s.awgInfo(), nil
 	case "awg-export":
@@ -109,6 +112,10 @@ func (s *Service) plan(fields M) (M, error) {
 		}
 		record["prefs_revision"] = policyRevision(gm(snap, "prefs"))
 		switch action {
+		case "serve":
+			if err = s.planServe(params, snap, record, preview); err != nil {
+				return nil, err
+			}
 		case "update_awg":
 			if len(params) != 0 {
 				return nil, E("Это действие не принимает параметров")
@@ -321,6 +328,8 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 	action := gs(r, "action")
 	log(actionLabels[action])
 	switch action {
+	case "serve":
+		return s.applyServe(r, log)
 	case "restore_official":
 		return installClientPair(s, false, false, r)
 	case "update_awg", "install_awg":
