@@ -29,6 +29,7 @@ type Service struct {
 	devices *Devices
 	jobs    *Jobs
 	reboot  *routerReboot
+	hooks   policyHookFiles
 
 	profileGate sync.RWMutex // exclude network changes during Taildrop and profile reads
 	plansMu     sync.Mutex
@@ -58,6 +59,7 @@ func NewService(state string) *Service {
 
 		devices: NewDevices(state, ts),
 		jobs:    NewJobs(state),
+		hooks:   newPolicyHookFiles("/opt", state),
 		exit:    exitMonitor{wake: make(chan struct{}, 1)},
 		plans:   map[string]*Plan{},
 		audit:   filepath.Join(state, "audit.jsonl"),
@@ -202,6 +204,7 @@ func (s *Service) dashboard() (M, error) {
 		"client_channel": channel,
 		"client_release": release,
 		"panel_version":  Version,
+		"policy_hook":    s.hooks.inspect().public(),
 		"tailscale":      snap,
 		"exit_failover":  s.exitInfo(snap),
 		"devices":        devs,

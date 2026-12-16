@@ -168,6 +168,9 @@ func manageCLI(args []string) error {
 		return runNetworkHook(panelState, name, 2*time.Second, os.Stdout)
 	}
 	s := NewService(panelState)
+	if name == "policy-hook-status" {
+		return json.NewEncoder(os.Stdout).Encode(s.hooks.inspect().public())
+	}
 	if name == "public-routes-status" {
 		snap, e := s.ts.snapshot(true)
 		if e != nil {

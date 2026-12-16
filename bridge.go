@@ -7,6 +7,8 @@ import (
 )
 
 var actionLabels = map[string]string{
+	hookFix:         "Исправить обработчик",
+	hookRestore:     "Восстановить из копии",
 	"device_egress": "Выход для устройств",
 	"app_connector": "App Connector",
 	"site_route":    "Маршруты сайтов",
@@ -137,6 +139,10 @@ func (s *Service) plan(fields M) (M, error) {
 			return nil, err
 		}
 		record["device_config"] = change.original
+	} else if action == hookFix || action == hookRestore {
+		if err := s.hooks.prepare(action, params, preview); err != nil {
+			return nil, err
+		}
 	} else if action == "router_reboot" {
 		if len(params) != 0 {
 			return nil, E("Это действие не принимает параметров")
@@ -385,6 +391,9 @@ func (s *Service) validatePlan(r M) error {
 	if action == "exit_failover" && gm(r, "params")["enabled"] == false {
 		return nil
 	}
+	if action == hookFix || action == hookRestore {
+		return s.hooks.inspect().validate(action, gm(r, "params"))
+	}
 	// Device policies recheck their own revision under the job lock. Restoring
 	// a client to its segment must work even when tailscaled is down.
 	if action != "update_panel" && action != "router_reboot" && action != "device_egress" && action != "site_route" && action != "app_connector" {
@@ -434,6 +443,8 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 	action := gs(r, "action")
 	log(actionLabels[action])
 	switch action {
+	case hookFix, hookRestore:
+		return s.hooks.apply(action, p)
 	case "app_connector":
 		return s.appConnector().apply(r)
 	case "public_routes":

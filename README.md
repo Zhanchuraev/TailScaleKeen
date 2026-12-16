@@ -136,6 +136,16 @@ Listing and adding profiles depend on the installed client’s capabilities. Pro
 
 ## Routes, DNS and LAN access
 
+### Delays during network rule refresh
+
+In TailscaleKeen 1.19.3 open **Diagnostics → Network rule updates**. On some legacy Entware installations, a DHCP renewal triggers `95-tailscale-policy.sh`, which restarts `S07tailscale-policy`. Waiting for a missing exit route can delay subsequent callbacks such as XKeen by 20 seconds. The warning identifies a possible delay. It does not measure throughput.
+
+1. Run the check again in the panel or run `tailscalekeen policy-hook-status` over SSH. The check reads the scripts without running them. Installing the update leaves them unchanged.
+2. If a repair is available, review and confirm the change. The panel saves the original and checksums to `/opt/etc/tailscale-panel/policy-hook-v1.bak`. Only `/opt/etc/ndm/netfilter.d/95-tailscale-policy.sh` is replaced. S07 startup, XKeen settings and exit node selection are preserved. The next network event uses the fast path.
+3. Restore from the saved copy to recover the original callback and permissions. This can bring back the delay. The backup is retained. Both scripts are checked before any replacement.
+
+Repairs require a known template and trusted directory permissions. Review custom or subsequently edited scripts manually. If S07 changes, the generated stand-alone callback skips synchronization to avoid applying stale rules.
+
 ### Choosing XKeen services
 
 From version 1.19.2, open **XKeen** under **Network rules** in the sidebar. **Subnets and DNS** keeps a summary, the managed addresses and a link to the editor. Existing entries, exclusions and rules are preserved. Advertising manual destinations does not require installing XKeen.

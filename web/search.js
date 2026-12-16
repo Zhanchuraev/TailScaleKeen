@@ -54,6 +54,7 @@ function initSettingsSearch(){
   ['diagnostics','[data-diag=routes]','Правила маршрутизации','таблица маршрутов rules routing'],
   ['diagnostics','#client-dns','Проверка DNS','magicdns resolver диагностика'],
   ['diagnostics','#check-health','Состояние панели и клиента','отчёт диагностика health report'],
+  ['diagnostics','#policy-hook','Обновление правил сети','обработчик 95 исправить восстановить откат задержки netfilter s07 restart exit node policy hook repair restore'],
   ['logs','#log-kind','Журналы','лог логи события ошибки audit logs events'],
   ['backups','h1','Резервные копии','импорт экспорт восстановить восстановление бэкап backup restore import export'],
   ['appearance','#theme-mode','Настройки интерфейса','цвет оформление тема тёмная светлая язык перезагрузка роутера консоль журнал dark light theme language reboot restart rci cli']

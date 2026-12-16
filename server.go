@@ -507,6 +507,8 @@ func (a *App) doGet(r *http.Request) reply {
 		data, err = svc.readOperation("profiles", nil)
 	case path == "/api/dashboard":
 		data, err = svc.dashboard()
+	case path == "/api/policy-hook":
+		data = svc.hooks.inspect().public()
 	case path == "/api/awg":
 		data, err = svc.readOperation("awg", nil)
 	case path == "/api/serve":

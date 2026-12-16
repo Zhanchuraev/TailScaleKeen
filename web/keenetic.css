@@ -445,6 +445,11 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
   color:var(--text);
 }
 #connection-warning button { margin-inline-start:auto; }
+#policy-hook-warning { color:var(--text); }
+#policy-hook .section-heading { flex-wrap:wrap; }
+#policy-hook-result { max-width:76ch; line-height:24px; }
+#policy-hook-result .status-badge { margin-inline-end:6px; }
+#policy-hook-action { margin-top:16px; }
 @media (max-width:760px) {
   #connection-warning:not([hidden]) { margin:16px 20px 0; }
 }

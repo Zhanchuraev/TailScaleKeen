@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.19.3
+
+**Русский**
+
+- На главной странице появится предупреждение, если старый обработчик 95 при обновлении сетевых правил перезапускает S07 и ждёт Exit Node. Это ожидание может задерживать запуск следующих обработчиков, включая XKeen.
+- В разделе **Диагностика → Обновление правил сети** можно повторить проверку. Для проверенных вариантов доступно исправление с резервной копией и возврат к исходному файлу. После ручных правок панель блокирует автоматическую замену.
+- Установка версии 1.19.3 только добавляет проверку. Для замены обработчика нужно отдельно подтвердить действие. Панель не перезапускает VPN и не меняет конфигурацию XKeen.
+
+**English**
+
+- The dashboard warns when an old netfilter callback restarts S07 and waits for an exit node. That wait can delay other callbacks, including XKeen.
+- **Diagnostics → Network rule updates** offers a fresh check and, for recognized versions, a backed-up repair and restore. The panel refuses to overwrite edits made after the backup.
+- Installing this update enables detection only. Replacing the callback requires separate confirmation. The panel leaves the VPN running and preserves XKeen settings.
+
 ## 1.19.2
 
 **Русский**
