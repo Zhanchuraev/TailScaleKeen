@@ -294,6 +294,9 @@ func (s *Service) applyProfile(r M, log func(string)) (any, error) {
 		}
 	}
 	if action != "remember_profile" {
+		if err := s.cancelExit(); err != nil {
+			return nil, err
+		}
 		s.jobs.clearLogin()
 	}
 	if action == "connect" {

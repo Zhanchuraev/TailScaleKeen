@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.15.0
+
+**Русский**
+
+- В разделе «Выход в интернет» можно назначить резервный Exit Node для текущего профиля. После трёх последовательных сбоев панель проверит доступность резерва и попробует переключиться один раз. Возврат на основной узел выполняется вручную. По умолчанию резервирование выключено.
+- Кнопка «Проверить интернет» проверяет IPv4 через выбранный выход. После выбора узла в панели проверка запускается автоматически. Отдельно показаны проблемы с DNS, маршрутом и контрольными точками.
+- При переходе между двумя внешними узлами сохраняется выбор «Доступ к своей LAN». Переключение не использует промежуточный прямой выход.
+
+**English**
+
+- In Internet access, assign a standby exit node to the active profile. After three consecutive failures the panel verifies the backup and attempts a single switch. Select the primary again to return. Failover is off by default.
+- Check internet access tests IPv4 through the selected exit. The panel runs the same check after a selection and distinguishes DNS, route and connectivity problems.
+- Switching between external exit nodes preserves the LAN access setting without selecting direct internet access in between.
+
 ## 1.14.5
 
 **Русский**

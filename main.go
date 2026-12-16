@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log"
@@ -108,6 +109,9 @@ func main() {
 	// An interrupted process may still have an active worker. Never rewrite
 	// that worker's receipt while it holds the shared operation lock.
 	svc.jobs.recoverPending()
+	exitCtx, stopExit := context.WithCancel(context.Background())
+	exitDone := make(chan struct{})
+	go func() { defer close(exitDone); svc.watchExit(exitCtx) }()
 	stop := make(chan struct{})
 	finished := make(chan struct{})
 	go func() {
@@ -124,9 +128,11 @@ func main() {
 	signal.Notify(sig, syscall.SIGTERM, os.Interrupt)
 	<-sig
 	app.stopping.Store(true)
+	stopExit()
 	close(stop)
 	app.ports.close()
 	svc.jobs.lock.Lock()
 	svc.jobs.lock.Unlock()
 	<-finished
+	<-exitDone
 }

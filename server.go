@@ -489,6 +489,12 @@ func (a *App) doGet(r *http.Request) reply {
 		data, err = svc.routerClients()
 	case path == "/api/wake":
 		data, err = svc.readOperation("wake", nil)
+	case path == "/api/exit-failover":
+		var snap M
+		snap, err = svc.ts.snapshot(false)
+		if err == nil {
+			data = svc.exitInfo(snap)
+		}
 	case path == "/api/profiles":
 		data, err = svc.readOperation("profiles", nil)
 	case path == "/api/dashboard":
@@ -655,6 +661,8 @@ func (a *App) doPost(r *http.Request) reply {
 	case path == "/api/actions/cancel":
 		id, _ := data["plan_id"].(string)
 		result, err = svc.cancelPlan(id)
+	case path == "/api/exit-check":
+		result, err = svc.exitCheck(r.Context(), data)
 	case path == "/api/monitor/check":
 		if len(data) != 0 {
 			return errReply(E("Это действие не принимает параметров"), generic)

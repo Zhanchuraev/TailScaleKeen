@@ -128,3 +128,141 @@ for(const [width,lang] of [[320,'ru'],[390,'en'],[1024,'en'],[1490,'ru']]){
   assert.equal(await chart.locator('svg').count(),0);
  });
 }
+
+// Independent fixture of the two exit roles. No traffic leaves the browser.
+async function exitFixture(t,width,lang){
+ const {page,url}=await fixture(t,width,lang);
+ const plans=[],writes=[],probes=[];
+ const state={enabled:false,revision:'a',state:'off'};
+ const ts={backend_state:'Running',online:true,version:'1.106.6',health:[],
+  prefs:{ExitNodeID:'peer',ExitNodeAllowLANAccess:false},self:{ID:'self'},
+  peers:['peer','spare','other','offline','self','denied','expired'].map((ID,i)=>({
+   ID,HostName:ID==='spare'?'test-node-'+'a'.repeat(48)+'<img>':ID,
+   TailscaleIPs:['100.64.0.'+(10+i)],Online:ID!=='offline',ExitNodeOption:ID!=='denied',Expired:ID==='expired'}))};
+ const dashboard={panel_version:'1.15.0',config:{auth_source:'Local',tun:'opkgtun0',port:8092},system:{},tailscale:ts,exit_failover:state,devices:{},jobs:[]};
+ await page.route('**/api/dashboard',r=>r.fulfill({json:dashboard}));
+ await page.route('**/api/exit-check',r=>{
+  const req=r.request();
+  assert.equal(req.method(),'POST');assert.equal(req.headers()['x-csrf-token'],'fixture');
+  probes.push(req.postDataJSON());
+  Object.assign(state,{checked_id:ts.prefs.ExitNodeID,checked_at:12345,result:'ok'});
+  return r.fulfill({json:state});
+ });
+ await page.route('**/api/actions/*',r=>{
+  const req=r.request(),body=req.postDataJSON();
+  assert.equal(req.headers()['x-csrf-token'],'fixture');
+  if(req.url().endsWith('/cancel'))return r.fulfill({json:{}});
+  if(req.url().endsWith('/plan')){
+   plans.push(body);
+   const name='Резервный выход';
+   const message=body.params.enabled?'После трёх неудачных проверок роутер перейдёт на резервный узел. Вернуться на основной можно вручную.':'Текущий выход останется выбранным.';
+   return r.fulfill({json:{id:'id'+plans.length,message,commands:[],changes:[{name,before:'Выкл.',after:'spare'}]}});
+  }
+  writes.push(body);
+  const params=plans.at(-1).params;
+  Object.assign(state,{...params,revision:'a'+writes.length,state:params.enabled?'primary':'off'});
+  if(!params.enabled){delete state.primary;delete state.backup}
+  return r.fulfill({json:{id:'job'}});
+ });
+ await page.route('**/api/jobs/job',r=>r.fulfill({json:{id:'job',label:'Резервный выход',state:'done'}}));
+ await page.goto(url+'exit');
+ await page.locator('#exit-failover').waitFor();
+ return {page,ts,state,plans,writes,probes,dashboard};
+}
+
+for(const [width,lang] of [[320,'ru'],[390,'en'],[1024,'en'],[1440,'ru']]){
+ test(`exit failover and path checks fit at ${width} px (${lang})`,async t=>{
+  const {page,plans,writes,probes}=await exitFixture(t,width,lang);
+  const select=page.getByRole('combobox',{name:lang==='ru'?'Резервный узел':'Backup exit node'});
+  assert.deepEqual(await select.locator('option').evaluateAll(all=>all.map(x=>x.value)),['','spare','other']);
+  assert.ok(await page.locator('#exit-backup-form [type=submit]').isDisabled());
+  assert.equal(await page.locator('#exit-failover img').count(),0);
+  await page.locator('#exit-check').evaluate(b=>{b.click();b.click()});
+  await page.locator('#exit-result.exit-ok').waitFor();
+  assert.deepEqual(probes,[{id:'peer'}]);assert.equal(plans.length,0);
+  await select.selectOption('spare');
+  for(const theme of ['light','dark']){
+   await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+   await checkWidth(page);
+   assert.ok(await page.locator('#exit-failover').evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+  }
+  await page.locator('#exit-backup-form [type=submit]').click();
+  await page.locator('#confirm[open]').waitFor();
+  assert.match(await page.locator('#confirm-description').innerText(),lang==='ru'?/трёх/:/three/);
+  if(lang==='en')assert.doesNotMatch(await page.locator('#confirm').innerText()+await page.locator('#exit-failover').innerText(),/[а-яё]/i);
+  assert.deepEqual(plans,[{action:'exit_failover',params:{enabled:true,primary:'peer',backup:'spare',revision:'a'}}]);
+  await page.keyboard.press('Escape');
+  await page.locator('#confirm').waitFor({state:'hidden'});
+  assert.equal(writes.length,0);
+  assert.equal(await select.inputValue(),'spare');
+ });
+}
+
+test('exit failover saves and changes a backup and can be disabled on the backup without changing exit',async t=>{
+ const {page,ts,state,plans,writes}=await exitFixture(t,390,'ru');
+ for(const id of ['spare','other']){
+  await page.locator('#exit-backup-form select').selectOption(id);
+  await page.locator('#exit-backup-form [type=submit]').click();
+  await page.locator('#confirm[open] #confirm-apply').evaluate(b=>{b.click();b.click()});
+  await page.locator('#job-state.good').waitFor();
+  await page.locator('#job-close').click();
+  await page.locator('#exit-backup-form [type=submit]:disabled').waitFor();
+  assert.equal(plans.at(-1).params.backup,id);
+ }
+ assert.equal(writes.length,2);
+ ts.prefs.ExitNodeID='other';
+ Object.assign(state,{state:'backup',checked_id:'other',checked_at:3000,result:'dns'});
+ await page.evaluate(()=>refresh());
+ assert.equal(await page.locator('#exit-mode').innerText(),'На резерве');
+ assert.match(await page.locator('#exit-result').innerText(),/DNS/);
+ assert.equal(await page.locator('#exit-backup-form').count(),0);
+ await page.locator('#exit-backup-off').click();
+ await page.locator('#confirm-apply').click();
+ await page.locator('#job-state.good').waitFor();
+ await page.locator('#job-close').click();
+ await page.reload();
+ await page.locator('#exit-check').waitFor();
+ assert.deepEqual(plans.at(-1),{action:'exit_failover',params:{enabled:false,revision:'a2'}});
+ assert.equal(writes.length,3);
+ assert.equal(await page.locator('#exit-mode').innerText(),'Выключено');
+ assert.ok(await page.locator('[data-exit=other]').isDisabled());
+});
+
+test('direct, unavailable or changed exit cannot silently become a new primary',async t=>{
+ const {page,ts,plans,writes,state}=await exitFixture(t,320,'en');
+ await page.locator('#exit-backup-form select').selectOption('spare');
+ ts.prefs.ExitNodeID='other';
+ await page.evaluate(()=>refresh());
+ await page.locator('#exit-stale').waitFor();
+ assert.ok(await page.locator('#exit-backup-form [type=submit]').isDisabled());
+ ts.prefs.ExitNodeID='';
+ await page.reload();
+ await page.locator('#exit-failover').waitFor();
+ assert.equal(await page.locator('#exit-check,#exit-backup-form').count(),0);
+ ts.prefs.ExitNodeID='offline';
+ Object.assign(state,{enabled:true,primary:'offline',backup:'spare',state:'unavailable'});
+ await page.evaluate(()=>refresh());
+ assert.equal(await page.locator('#exit-backup-form').count(),0);
+ assert.ok(await page.locator('#exit-backup-off').isEnabled());
+ assert.deepEqual([plans.length,writes.length],[0,0]);
+});
+
+test('manual probe errors and late results stay in the original network',async t=>{
+ const {page,ts}=await exitFixture(t,390,'en');
+ await page.route('**/api/exit-check',r=>r.fulfill({json:{}}),{times:1});
+ await page.locator('#exit-check').click();
+ await page.getByText('Check inconclusive').waitFor();
+ assert.ok(await page.locator('#exit-check').isEnabled());
+ let release;
+ const late=new Promise(resolve=>{release=resolve});
+ await page.route('**/api/exit-check',r=>release(r),{times:1});
+ await page.locator('#exit-check').click();
+ const route=await late;
+ ts.self.ID='different';
+ await page.evaluate(()=>refresh());
+ const finished=page.waitForEvent('requestfinished',r=>r===route.request());
+ await route.fulfill({json:{result:'ok',checked_at:5000,checked_id:'peer'}});
+ await finished;
+ assert.equal(await page.locator('#exit-result').innerText(),'');
+ assert.ok(await page.locator('#exit-check').isEnabled());
+});

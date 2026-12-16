@@ -44,6 +44,15 @@ func boolStr(b bool) string {
 	return "false"
 }
 
+func changesExit(args []string) bool {
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--exit-node=") {
+			return true
+		}
+	}
+	return false
+}
+
 // setArgs строит аргументы `tailscale set` и список изменений.
 func setArgs(in M, s M) ([]string, []M, error) {
 	p := gm(s, "prefs")
@@ -136,7 +145,7 @@ func setArgs(in M, s M) ([]string, []M, error) {
 				if node == nil {
 					return nil, nil, E("Узел не объявлен как доступный Exit node")
 				}
-				if !gb(node, "Online") {
+				if !gb(node, "Online") || gb(node, "Expired") {
 					return nil, nil, E("Выходной узел сейчас не в сети")
 				}
 			}
@@ -158,6 +167,9 @@ func setArgs(in M, s M) ([]string, []M, error) {
 						address = ips[0]
 					}
 				}
+				if node != nil && address == "" {
+					return nil, nil, E(exitFirst, 409)
+				}
 				args = append(args, "--exit-node="+address)
 				after := "Не используется"
 				if node != nil {
@@ -170,7 +182,10 @@ func setArgs(in M, s M) ([]string, []M, error) {
 				changes = append(changes, M{"name": "Exit node", "before": before, "after": after})
 				_, hasLAN := fields["allow_lan"]
 				if node != nil && !hasLAN {
-					args = append(args, "--exit-node-allow-lan-access=true")
+					// Keep the current preference when changing providers. First
+					// selection still enables LAN access to preserve local management.
+					allow := gs(p, "ExitNodeID") == "" || gb(p, "ExitNodeAllowLANAccess")
+					args = append(args, "--exit-node-allow-lan-access="+boolStr(allow))
 				}
 				if node == nil && gb(p, "ExitNodeAllowLANAccess") && !hasLAN {
 					args = append(args, "--exit-node-allow-lan-access=false")

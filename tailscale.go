@@ -10,7 +10,7 @@ import (
 
 var prefKeys = []string{
 	"ControlURL", "RouteAll", "CorpDNS", "ExitNodeID", "ExitNodeIP",
-	"ExitNodeAllowLANAccess", "Hostname", "AdvertiseRoutes", "AdvertiseTags",
+	"ExitNodeAllowLANAccess", "ExitNodeExpression", "Hostname", "AdvertiseRoutes", "AdvertiseTags",
 	"ShieldsUp", "RunSSH", "RunWebClient", "NoSNAT", "NoStatefulFiltering",
 	"NetfilterMode", "NetfilterKind", "WantRunning", "AdvertiseServices",
 }
@@ -18,7 +18,7 @@ var prefKeys = []string{
 var peerKeys = []string{
 	"ID", "HostName", "DNSName", "OS", "TailscaleIPs", "Online", "LastSeen",
 	"Active", "RxBytes", "TxBytes", "CurAddr", "PeerRelay", "Relay", "ExitNode",
-	"ExitNodeOption", "PrimaryRoutes", "AllowedIPs", "Tags",
+	"ExitNodeOption", "Expired", "PrimaryRoutes", "AllowedIPs", "Tags",
 }
 
 var selfKeys = []string{
@@ -131,6 +131,9 @@ func (t *Tailscale) snapshot(fresh bool) (M, error) {
 		"tailnet":         tailnet,
 		"exit_advertised": exitAdv,
 		"updated_at":      time.Now().Unix(),
+	}
+	if status := gm(s, "ExitNodeStatus"); status != nil {
+		r["exit_status"] = pick(status, []string{"ID", "Online"})
 	}
 	r["monitor_epoch"] = monitorEpoch(r)
 	t.cache = r

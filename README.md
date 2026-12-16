@@ -225,6 +225,15 @@ XKeen, its web UI and ZeroTier were checked on routers. For HydraRoute Neo and N
 
 With a LAN access policy enabled, keep local network access enabled for the selected exit node. Device and segment permissions control access to the configured IPv4 subnets. If a subnet route disappears, access to that subnet pauses until the route returns.
 
+**Exit node failover** (since 1.15.0)
+
+1. In **Internet access → Internet through another device**, choose a primary exit node. The panel checks connectivity after the change. Use **Check internet access** to repeat the test.
+2. Choose a different online **Backup exit node**, enable failover and confirm the preview. Both nodes must be approved for exit use. The pair is bound to the current profile and stable node IDs. This feature is off by default.
+3. Checks run about once a minute. After three consecutive failures the panel verifies the profile, current settings and standby availability, then tries a direct switch to the backup with the same LAN preference. It does not select direct internet access if both exits are down.
+4. Check the result on the standby. To switch back, select the primary manually and enable failover again if needed. Manual selection disarms the old pair. **Disable failover** leaves the current selection unchanged. If a switch is unconfirmed, check the selected node and configure the pair again. The panel will not replay an uncertain command on restart.
+
+HTTPS checks originate on the router, bound to its Tailscale interface, and target `www.gstatic.com/generate_204` and `cp.cloudflare.com/`. One HTTP 204 is sufficient. A failure requires two independent network failures or a confirmed offline node with no successful probe. A DNS or certificate error, an unverified route or missing external IPv6 alone will not trigger a switch. Manual checks cannot trigger failover. This verifies IPv4 via the selected exit. Test clients using a separate Keenetic LAN policy from those devices as well.
+
 **Offer this router as an exit node.** Open **Internet access**, enable **Share internet with Tailscale devices**, click **Review and apply**, approve it on the controller and select the router on a second device. The router can either use another exit node or advertise itself as one. The preview shows any related changes. For incoming exit traffic, select system routing, an available WAN, a Keenetic policy or an existing compatible XKeen configuration. With an explicit exit selected, the panel blocks that traffic if the exit becomes unavailable. LAN and private destinations are excluded from this selection.
 
 The supported Entware client layout uses `/opt/bin/tailscale`, `/opt/bin/tailscaled`, `S06tailscaled` and `opkgtun0` through `opkgtun15`. Existing supported policy integrations retain ownership of their routing. Fresh installations use dedicated hooks and chains. Conflicts with existing routing rules require review.

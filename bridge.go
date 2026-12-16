@@ -7,6 +7,7 @@ import (
 )
 
 var actionLabels = map[string]string{
+	"exit_failover": "Резервный выход",
 	"router_reboot": "Перезагрузка роутера",
 	"wake":          "Пробуждение по сети",
 	"routing":       "Маршруты площадки",
@@ -66,7 +67,8 @@ func (s *Service) checkLANSettings(p, snap M) error {
 	if !changed {
 		exit = gm(snap, "prefs")["ExitNodeID"]
 	}
-	if truthy(exit) && p["allow_lan"] == false && !truthy(p["advertise_exit"]) {
+	keepDisabled := changed && p["allow_lan"] == nil && exitSelected(snap) != "" && !gb(gm(snap, "prefs"), "ExitNodeAllowLANAccess")
+	if truthy(exit) && (p["allow_lan"] == false || keepDisabled) && !truthy(p["advertise_exit"]) {
 		return E(lanExitAccessRequired, 409)
 	}
 	return nil
@@ -96,7 +98,11 @@ func (s *Service) plan(fields M) (M, error) {
 	id := randHex(16)
 	preview := M{"id": id, "action": action, "changes": []M{}, "commands": [][]string{}, "expires_in": 180}
 	record := M{"action": action, "params": params}
-	if action == "router_reboot" {
+	if action == "exit_failover" && params["enabled"] == false {
+		if err := s.planExit(params, nil, record, preview); err != nil {
+			return nil, err
+		}
+	} else if action == "router_reboot" {
 		if len(params) != 0 {
 			return nil, E("Это действие не принимает параметров")
 		}
@@ -132,6 +138,10 @@ func (s *Service) plan(fields M) (M, error) {
 		record["prefs_revision"] = policyRevision(gm(snap, "prefs"))
 		record["realm"] = lanPeerRealm(snap)
 		switch action {
+		case "exit_failover":
+			if err := s.planExit(params, snap, record, preview); err != nil {
+				return nil, err
+			}
 		case "wake":
 			if err = s.wake().plan(params, preview); err != nil {
 				return nil, err
@@ -201,6 +211,13 @@ func (s *Service) plan(fields M) (M, error) {
 				preview["commands"] = [][]string{append([]string{"tailscale", "set"}, args...)}
 			}
 			preview["message"] = "Изменятся только выбранные параметры. Остальные настройки сохранятся."
+			if changesExit(args) {
+				c := readJSON(s.exitPath())
+				record["exit_revision"] = policyRevision(c)
+				if gb(c, "enabled") {
+					preview["message"] = "Ручная смена выхода отключит резервирование."
+				}
+			}
 		case "native_create", "lan_access", "egress":
 			var value any
 			if action == "native_create" {
@@ -323,6 +340,12 @@ func (s *Service) validatePlan(r M) error {
 	if err := s.checkReboot(action, false); err != nil {
 		return err
 	}
+	if rev := gs(r, "exit_revision"); rev != "" && rev != policyRevision(readJSON(s.exitPath())) {
+		return E(exitChanged, 409)
+	}
+	if action == "exit_failover" && gm(r, "params")["enabled"] == false {
+		return nil
+	}
 	if action != "update_panel" && action != "router_reboot" {
 		snap, err := s.ts.snapshot(true)
 		if err != nil {
@@ -370,6 +393,8 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 	action := gs(r, "action")
 	log(actionLabels[action])
 	switch action {
+	case "exit_failover":
+		return s.applyExit(r)
 	case "router_reboot":
 		return s.rebootRouter()
 	case "wake":
@@ -414,6 +439,9 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 		cmd := "down"
 		msg := "Клиент отключён, настройки сохранены"
 		if action == "logout" {
+			if err := s.cancelExit(); err != nil {
+				return nil, err
+			}
 			cmd = "logout"
 			msg = "Выполнен выход из сети"
 		}
@@ -470,6 +498,11 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 						return nil, err
 					}
 				}
+				if changesExit(args) {
+					if err = s.cancelExit(); err != nil {
+						return nil, err
+					}
+				}
 				if _, err = s.ts.run(40*time.Second, true, append([]string{"set"}, args...)...); err != nil {
 					return nil, err
 				}
@@ -477,6 +510,9 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 			snap, err = s.ts.snapshot(true)
 			if err != nil {
 				return nil, err
+			}
+			if changesExit(args) && exitSelected(snap) != "" && exitSelected(snap) != exitSelected(before) && lanPeerRealm(snap) == lanPeerRealm(before) {
+				s.requestExitCheck(snap)
 			}
 			if action == "routing" {
 				if err = confirmRouting(before, snap, p); err != nil {

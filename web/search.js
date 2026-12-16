@@ -29,6 +29,7 @@ function initSettingsSearch(){
   ['routes','[name=stateful]','Фильтрация перенаправленных соединений','stateful filtering'],
   ['routes','[name=shields_up]','Блокировать входящие подключения','shields up блокировка'],
   ['routing','h1','Карта маршрутов','подсети конфликты пересечения routes subnets conflicts'],
+  ['exit','#exit-failover','Резервный выход','exit node backup failover интернет проверка переключение резервный узел check internet'],
   ['exit','#advertise-form','Этот роутер — Exit node','раздача раздавать интернет выходной узел advertise'],
   ['exit','[name=allow_lan]','Доступ к своей LAN при использовании внешнего Exit node','allow lan локальная сеть'],
   ['exit','#egress-section','Через что раздавать интернет','egress политика провайдер'],

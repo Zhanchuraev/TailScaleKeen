@@ -39,6 +39,7 @@ type Service struct {
 	panelReleases  releaseCache
 	clientReleases releaseCache
 	monitor        networkMonitor
+	exit           exitMonitor
 	healthMu       sync.Mutex
 	health         M
 	healthAt       time.Time
@@ -57,6 +58,7 @@ func NewService(state string) *Service {
 
 		devices: NewDevices(state, ts),
 		jobs:    NewJobs(state),
+		exit:    exitMonitor{wake: make(chan struct{}, 1)},
 		plans:   map[string]*Plan{},
 		audit:   filepath.Join(state, "audit.jsonl"),
 	}
@@ -201,6 +203,7 @@ func (s *Service) dashboard() (M, error) {
 		"client_release":      release,
 		"panel_version":       Version,
 		"tailscale":           snap,
+		"exit_failover":       s.exitInfo(snap),
 		"devices":             devs,
 		"lan_access":          lan,
 		"lan_access_revision": lanRevision(lan),

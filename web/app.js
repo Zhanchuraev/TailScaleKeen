@@ -194,7 +194,127 @@ function peerTable(peers,short=false){return `<div class="table-wrap device-tabl
 function authLink(){const url=data.tailscale.auth_url;if(!url||!/^https:\/\//.test(url))return '';return `<div class="note warn">${uiText("Подтвердите вход в браузере:")} <a href="${E(url)}" target="_blank" rel="noopener noreferrer">${uiText("Открыть страницу регистрации")}</a></div>`}
 function overview(){const s=data.tailscale,p=s.prefs,exit=selectedExit(),own=s.self;return intro(uiText("Системный монитор"),uiText("Tailscale на роутере: устройства, защищённые маршруты и выход в интернет."),`<button data-action="${s.backend_state==='Running'?'disconnect':'resume'}">${s.backend_state==='Running'?uiText("Отключить"):uiText("Подключить")}</button><button data-action="restart" class="quiet">${uiText("Перезапустить")}</button>`,
  `<button type="button" id="refresh" class="icon-button" aria-label="${uiText("Обновить данные")}" title="${uiText("Обновить данные")}">${icon('refresh')}</button>`)+health()+authLink()+`<div id="update-notices" aria-live="polite">${updateNoticeRows()}</div>${panelMonitor.summary()}<div class="split"><section class="surface"><div class="network-head"><div class="identity">${E(own.HostName||p.Hostname||uiText("Роутер"))}<small>${E(own.DNSName||uiText("Узел Keenetic / Netcraze"))}</small></div><span id="overview-state" class="status-badge ${s.backend_state==='Running'&&s.online?'good':'warn'}">${E(connectionLabel(s))}</span></div><div class="network-path"><div class="path-node"><strong>${uiText("Ваш роутер")}</strong><small>${E(address(own))}</small></div><span class="path-connector">⟷</span><div class="path-node"><strong>${exit?E(exit.HostName):uiText("Сеть Tailscale")}</strong><small>${exit?uiText("Выход через Exit node"):(s.peers.filter(n=>n.Online).length+` ${uiText("устройств в сети")}`)}</small></div><span class="path-connector">⟷</span><div class="path-node"><strong>${exit?uiText("Интернет"):uiText("Другие устройства")}</strong><small>${exit?uiText("Защищённый выход"):uiText("Прямые связи / DERP")}</small></div></div>${trafficView()}${pairs([[uiText("Сервер управления"),E(p.ControlURL||'—')],[uiText("Выходной узел"),exit?`<a href="#exit">${E(exit.HostName)}</a>`:`<a href="#exit">${uiText("Не используется")}</a>`],[uiText("Адрес IPv6"),E((own.TailscaleIPs||[]).find(x=>x.includes(':'))||'—')],[uiText("Версия клиента"),E(data.client_channel==='awg'?'Tailscale-AWG '+(data.client_release||uiText("Не проверен")):s.version.split('-')[0]||uiText("Не установлен"))]])}<div class="stat-row"><div><strong>${s.peers.filter(n=>n.Online).length}<span> / ${s.peers.length}</span></strong><span>${uiText("Устройств в сети")}</span></div><div><strong>${bytes(data.metrics?.rx_bytes)}</strong><span>${uiText("Получено")}</span></div><div><strong>${bytes(data.metrics?.tx_bytes)}</strong><span>${uiText("Отправлено")}</span></div></div></section><div class="stack"><section class="surface"><h2>${uiText("Состояние роутера")}</h2>${pairs([[uiText("Работает"),E(duration(data.system.uptime))],[uiText("Интерфейс"),E(data.config.tun)],[uiText("Архитектура"),E(data.system.architecture)],[uiText("Подсети"),E((p.AdvertiseRoutes||[]).filter(x=>!x.endsWith('/0')).length)],[uiText("Выход через роутер"),s.exit_advertised?uiText("Объявлен в сети"):uiText("Выключен")]])}<p class="muted small">${uiText("Одобрение маршрутов и Exit node задаётся на сервере вашей сети.")}</p><a href="#native">${uiText("Подключение в Keenetic")}</a></section><section class="surface"><h2>${uiText("Последние операции")}</h2><ul class="job-list">${jobRows()}</ul></section></div></div><section class="surface"><div class="section-heading"><h2>${uiText("Клиенты в сети")}</h2><a href="#peers">${uiText("Все клиенты")}</a></div>${peerTable(s.peers.filter(n=>n.Online).slice(0,5),true)}</section>`}
-function exitView(){const s=data.tailscale,p=s.prefs,selected=selectedExit(),nodes=s.peers.filter(n=>n.ExitNodeOption);return intro(uiText("Выход в интернет"),uiText("Настройка внешнего Exit node и раздачи интернета через этот роутер."))+`<div class="split"><section class="surface"><div class="section-heading"><h2 id="exit-chooser">${uiText("Выход через другое устройство")}</h2><span class="pill">${nodes.length} ${uiText("доступно")}</span></div><div class="node-choice ${!selected?'selected':''}"><div><h3>${uiText("Прямое подключение")}</h3><p>${uiText("Не использовать другой Exit node")}</p></div><button data-exit="" ${!selected?'disabled':''}>${!selected?uiText("Выбрано"):uiText("Выбрать")}</button></div>${nodes.map(n=>`<div class="node-choice ${n.ID===p.ExitNodeID?'selected':''}"><div><h3>${E(n.HostName)} ${n.ID===p.ExitNodeID?`<span class="pill">${uiText("Текущий")}</span>`:''}</h3><p>${goodBadge(n.Online)} · ${E(address(n))} · ${E(n.OS||uiText("Устройство"))}</p></div><button data-exit="${E(n.ID)}" ${!n.Online||n.ID===p.ExitNodeID?'disabled':''}>${n.ID===p.ExitNodeID?uiText("Выбран"):uiText("Выбрать")}</button></div>`).join('')}${nodes.length?'':`<p class="empty">${uiText("В сети пока нет одобренных Exit nodes. Сначала включите эту роль на одном из устройств и разрешите её в консоли сервера.")}</p>`}<form id="exit-options">${check('allow_lan',uiText("Доступ к своей LAN"),uiText("Исключение для локальной сети при использовании внешнего Exit node. Не управляет объявлением подсетей."),p.ExitNodeAllowLANAccess)}<div class="form-actions"><button type="submit" ${!selected?'disabled':''}>${uiText("Сохранить доступ к LAN")}</button></div></form></section><section class="surface"><h2>${uiText("Этот роутер — Exit node")}</h2><p class="muted">${uiText("Другие устройства смогут использовать интернет-подключение вашего роутера.")}</p><form id="advertise-form">${check('advertise_exit',uiText("Раздавать интернет в Tailscale"),uiText("Объявить этот роутер как выходной узел."),s.exit_advertised)}<div class="note">${uiText("После включения разрешите маршруты")} <code>0.0.0.0/0</code> ${uiText("и")} <code>::/0</code> ${uiText("в консоли Tailscale / Headscale.")}</div><div class="form-actions"><button type="submit" class="primary">${uiText("Проверить и применить")}</button></div></form><div id="egress-section" class="egress-control"><h3>${uiText("Через что раздавать интернет")}</h3><p class="muted">${uiText("Получение политик подключений…")}</p></div><div class="keyline"></div><h3>${uiText("Проверка выхода")}</h3><p class="muted small">${uiText("HTTPS-запрос через интерфейс Tailscale без изменения настроек.")}</p><button data-diag="exit">${uiText("Проверить выход")}</button></section></div>`}
+// The dashboard owns the active exit. Never infer a working path from Online.
+const exitFailover=(()=>{
+ const title=n=>n.HostName||n.DNSName||address(n);
+ const name=id=>id?title(data.tailscale.peers.find(n=>n.ID===id)||{HostName:id}):'—';
+ const choices=s=>s.peers.filter(n=>n.ID&&n.ID!==s.self?.ID&&!n.is_self&&n.ExitNodeOption&&!n.Expired);
+ const signature=s=>JSON.stringify([s.prefs.ExitNodeID,s.prefs.ExitNodeExpression,s.exit_advertised,s.backend_state,s.online,data.exit_failover?.revision,
+  choices(s).map(n=>[n.ID,n.Online,title(n),address(n)])]);
+ function view(s){
+  const f=data.exit_failover;
+  if(!f)return '';
+  const id=s.prefs.ExitNodeID;
+  const online=choices(s).filter(n=>n.Online===true);
+  const fixed=id&&!s.exit_advertised&&!s.prefs.ExitNodeExpression;
+  const ready=fixed&&s.online&&s.backend_state==='Running'&&online.some(n=>n.ID===id);
+  const candidates=online.filter(n=>n.ID!==id);
+  const edit=ready&&(!f.enabled||id===f.primary)&&candidates.length>0;
+  const missing=f.enabled&&!candidates.some(n=>n.ID===f.backup);
+  const hint=s.exit_advertised?uiText("При выборе внешнего узла роутер перестанет раздавать интернет через Tailscale."):
+   !fixed?uiText("Выберите внешний узел ниже, чтобы проверить интернет и настроить резерв."):
+   f.enabled&&id===f.backup?uiText("Чтобы вернуться, выберите основной узел вручную. Резервирование отключится."):
+   !ready?uiText("Основной узел должен быть доступен."):
+   !candidates.length?uiText("Для резерва нужен ещё один выходной узел в сети."):
+   uiText("Проверка раз в минуту. После трёх сбоев подряд роутер перейдёт на резерв. Возврат вручную.");
+  return `<section id="exit-failover" aria-labelledby="exit-failover-heading">
+   <div class="section-heading"><h3 id="exit-failover-heading">${uiText("Резервный выход")}</h3>
+    <span id="exit-mode" class="status-badge" role="status"></span></div>
+   ${id||f.enabled?`<p class="exit-pair">${uiText("Основной узел")} · <strong>${E(name(f.enabled?f.primary:id))}</strong></p>`:''}
+   ${f.enabled&&!edit?`<p class="exit-pair">${uiText("Резервный узел")} · <strong>${E(name(f.backup))}</strong></p>`:''}
+   <p class="muted small" id="exit-hint">${hint}</p>
+   ${edit?`<form id="exit-backup-form">
+    <label>${uiText("Резервный узел")}<select name="backup" required aria-describedby="exit-hint">
+     ${!f.enabled?`<option value="">${uiText("Выберите устройство")}</option>`:missing?`<option disabled selected value="">${E(name(f.backup))} · ${uiText("Недоступен")}</option>`:''}
+     ${candidates.map(n=>`<option value="${E(n.ID)}" ${f.enabled&&n.ID===f.backup?'selected':''}>${E(title(n))} · ${E(address(n))}</option>`).join('')}
+    </select></label>
+    <button type="submit" class="primary" disabled>${f.enabled?uiText("Сменить резерв"):uiText("Включить резервирование")}</button>
+   </form>`:''}
+   ${f.enabled?`<button id="exit-backup-off" type="button" class="text-link">${uiText("Отключить резервирование")}</button>`:''}
+   ${fixed?`<div class="exit-health">
+    <button id="exit-check" type="button" aria-describedby="exit-scope">${uiText("Проверить интернет")}</button>
+    <span class="muted small" id="exit-scope">${uiText("IPv4 с роутера через")} ${E(name(id))}</span>
+    <div id="exit-result" role="status" aria-atomic="true"></div>
+   </div>`:''}
+   <div id="exit-stale" class="note" role="alert" hidden>${uiText("Выход или настройки резерва изменились. Обновите страницу.")}
+    <button type="button" class="text-link">${uiText("Обновить данные")}</button></div>
+  </section>`;
+ }
+ function status(f){
+  const mode=$('#exit-mode');
+  const label={
+   off:uiText("Выключено"),primary:uiText("Выбран основной"),backup:uiText("На резерве"),
+   paused:uiText("Резервирование приостановлено"),unavailable:uiText("Резерв недоступен"),
+   switch_error:uiText("Ошибка переключения"),checking:uiText("Проверяю…"),switching:uiText("Переключение…")
+  }[f.state]||uiText("Нет данных");
+  if(mode.textContent!==label)mode.textContent=label;
+  mode.className='status-badge '+({primary:'good',switch_error:'bad',paused:'warn',unavailable:'warn',backup:'warn'}[f.state]||'');
+  const button=$('#exit-check'),out=$('#exit-result');
+  if(!button||button.dataset.busy)return;
+  button.disabled=['checking','switching'].includes(f.state)||data.tailscale.backend_state!=='Running'||!data.tailscale.online;
+  if(!f.checked_at||f.checked_id!==data.tailscale.prefs.ExitNodeID){out.textContent='';return}
+  const msg={
+   ok:uiText("Интернет доступен"),failed:uiText("Нет ответа от обеих контрольных точек"),
+   dns:uiText("Нет ответа DNS"),route:uiText("Маршрут через Tailscale не подтверждён"),
+   timeout:uiText("Время проверки истекло"),offline:uiText("Узел не в сети")
+  }[f.result]||uiText("Проверка не дала однозначного результата");
+  const failures=f.enabled&&f.failures>0?` · ${uiText("Сбоев подряд")} ${f.failures}`:'';
+  const text=`${msg}${failures} · ${date(f.checked_at)}`;
+  out.className=f.result==='ok'?'exit-ok':'exit-warning';
+  if(out.textContent!==text)out.textContent=text;
+ }
+ function bind(){
+  const root=$('#exit-failover');
+  if(!root)return;
+  const s=data.tailscale,id=s.prefs.ExitNodeID,f=data.exit_failover,revision=f.revision;
+  root.dataset.source=signature(s);
+  $('#exit-stale button').onclick=()=>refresh(true);
+  const form=$('#exit-backup-form'),off=$('#exit-backup-off'),check=$('#exit-check');
+  if(form){
+   const select=form.elements.backup,submit=$('[type=submit]',form);
+   bindSettingsForm(form,['backup'],'exit_failover',({backup})=>({enabled:true,primary:id,backup,revision}));
+   form.addEventListener('change',()=>{submit.disabled=!select.value||select.value===f.backup});
+   $('.draft-actions button',form).addEventListener('click',()=>{submit.disabled=true});
+  }
+  if(off)off.onclick=()=>plan('exit_failover',{enabled:false,revision},undefined,form&&settingsEditors.get(form.id));
+  if(check)check.onclick=async()=>{
+   if(check.disabled||check.dataset.busy)return;
+   const out=$('#exit-result');
+   check.disabled=true;check.dataset.busy='1';
+   out.className='muted';out.textContent=uiText("Проверяю…");
+   try{
+    const reply=await api('/api/exit-check',{id});
+    if(!root.isConnected||!session.authenticated)return;
+    if(reply?.checked_id!==id||!reply.checked_at)throw Error(uiText("Проверка не дала однозначного результата"));
+    delete check.dataset.busy;
+    if(root.dataset.source===signature(data.tailscale)&&$('#exit-stale').hidden){
+     const latest=data.exit_failover;
+     status(latest.checked_at>reply.checked_at?latest:reply);
+    }
+   }catch(error){
+    if(!root.isConnected||!$('#exit-stale').hidden)return;
+    delete check.dataset.busy;
+    check.disabled=false;out.className='exit-warning';out.textContent=error.message;
+   }
+  };
+  status(f);
+ }
+ function tick(){
+  const root=$('#exit-failover');
+  if(!root||!data.exit_failover)return;
+  if(root.dataset.source===signature(data.tailscale)&&$('#exit-stale').hidden){status(data.exit_failover);return}
+  if(preparingPlan||pendingPlan||$('dialog[open]'))return;
+  if(!hasDrafts()){void render();return}
+  // A new selection must never silently become the primary of a pending edit.
+  $('#exit-stale').hidden=false;
+  $('#exit-mode').textContent=uiText("Нет данных");
+  $('#exit-mode').className='status-badge warn';
+  const out=$('#exit-result');if(out)out.textContent='';
+  for(const el of $$('#exit-backup-form select,#exit-backup-form [type=submit],#exit-backup-off,#exit-check,[data-exit],#exit-options [type=submit]'))el.disabled=true;
+ }
+ return {choices,view,bind,tick};
+})();
+function exitView(){const s=data.tailscale,p=s.prefs,selected=p.ExitNodeID||p.ExitNodeIP||p.ExitNodeExpression,nodes=exitFailover.choices(s);return intro(uiText("Выход в интернет"),uiText("Настройка внешнего Exit node и раздачи интернета через этот роутер."))+`<div class="split"><section class="surface"><div class="section-heading"><h2 id="exit-chooser">${uiText("Выход через другое устройство")}</h2><span class="pill">${nodes.length} ${uiText("доступно")}</span></div>${exitFailover.view(s)}<div class="node-choice ${!selected?'selected':''}"><div><h3>${uiText("Прямое подключение")}</h3><p>${uiText("Не использовать другой Exit node")}</p></div><button data-exit="" ${!selected?'disabled':''}>${!selected?uiText("Выбрано"):uiText("Выбрать")}</button></div>${nodes.map(n=>`<div class="node-choice ${n.ID===p.ExitNodeID?'selected':''}"><div><h3>${E(n.HostName)} ${n.ID===p.ExitNodeID?`<span class="pill">${uiText("Текущий")}</span>`:''}</h3><p>${goodBadge(n.Online)} · ${E(address(n))} · ${E(n.OS||uiText("Устройство"))}</p></div><button data-exit="${E(n.ID)}" ${!n.Online||n.ID===p.ExitNodeID?'disabled':''}>${n.ID===p.ExitNodeID?uiText("Выбран"):uiText("Выбрать")}</button></div>`).join('')}${nodes.length?'':`<p class="empty">${uiText("В сети пока нет одобренных Exit nodes. Сначала включите эту роль на одном из устройств и разрешите её в консоли сервера.")}</p>`}<form id="exit-options">${check('allow_lan',uiText("Доступ к своей LAN"),uiText("Исключение для локальной сети при использовании внешнего Exit node. Не управляет объявлением подсетей."),p.ExitNodeAllowLANAccess)}<div class="form-actions"><button type="submit" ${!selected?'disabled':''}>${uiText("Сохранить доступ к LAN")}</button></div></form></section><section class="surface"><h2>${uiText("Этот роутер — Exit node")}</h2><p class="muted">${uiText("Другие устройства смогут использовать интернет-подключение вашего роутера.")}</p><form id="advertise-form">${check('advertise_exit',uiText("Раздавать интернет в Tailscale"),uiText("Объявить этот роутер как выходной узел."),s.exit_advertised)}<div class="note">${uiText("После включения разрешите маршруты")} <code>0.0.0.0/0</code> ${uiText("и")} <code>::/0</code> ${uiText("в консоли Tailscale / Headscale.")}</div><div class="form-actions"><button type="submit" class="primary">${uiText("Проверить и применить")}</button></div></form><div id="egress-section" class="egress-control"><h3>${uiText("Через что раздавать интернет")}</h3><p class="muted">${uiText("Получение политик подключений…")}</p></div><div class="keyline"></div><h3>${uiText("Проверка выхода")}</h3><p class="muted small">${uiText("HTTPS-запрос через интерфейс Tailscale без изменения настроек.")}</p><button data-diag="exit">${uiText("Проверить выход")}</button></section></div>`}
 function peersView(){
  if(wakePanel.active())return wakePanel.view();
  const all=[{...data.tailscale.self,Online:data.tailscale.online,is_self:true},...data.tailscale.peers];const peers=all.filter(n=>[n.HostName,n.DNSName,...(n.TailscaleIPs||[]),data.devices?.[n.ID]?.notes].join(' ').toLowerCase().includes(query.toLowerCase()));return intro(uiText("Клиенты"),uiText("Клиенты сети Tailscale, их веб-интерфейсы и ваши личные заметки."))+wakePanel.tabs()+`<section class="surface"><div class="section-heading"><h2>${uiText("Узлы сети")} <span class="pill">${all.length}</span></h2><input id="peer-search" class="search" type="search" aria-label="${uiText("Найти клиента")}" placeholder="${uiText("Имя, IP или заметка")}" value="${E(query)}"></div>${peerTable(peers)}<p class="device-help">${uiText("«Панель» открывает управление этим роутером. «Веб» — адрес другого узла, обычно Tailscale :5252. Это ссылка, а не подтверждение доступности: нужен включённый веб-клиент и доступ через Tailscale. На Headscale 0.29.7 встроенный веб-клиент работает для просмотра сведений. Другой адрес и заметку можно задать в карточке.")}</p></section>`}
@@ -1358,6 +1478,7 @@ async function refresh(manual=false,completedJob=null){
   else if(page==='profiles'&&previous.tailscale.backend_state!==dashboard.tailscale.backend_state&&!preparingPlan&&!hasDrafts()&&!$('dialog[open]'))await render();
   else if(['overview','peers'].includes(page)&&!wakePanel.active()&&!preparingPlan&&!$('dialog[open]')&&!$('#main :focus'))await render();
   else if(page==='monitor'||page==='overview')panelMonitor.tick();
+  else if(page==='exit')exitFailover.tick();
   else if(page==='lan-access'&&!preparingPlan&&!$('dialog[open]'))lanDraft?.refreshPeers();
  }catch(e){
   if(owner!==session||!session.authenticated)return;
@@ -1409,6 +1530,7 @@ async function plan(action,params={},revision,editor=null){
  }catch(e){toast(e.message,true)}finally{preparingPlan=false;}
 }
 function formatValue(x,field){
+ if(field==='Резервный выход'&&x==='Выкл.')return uiText(x);
  if(typeof x==='string'&&field.startsWith('Ограничения IPv4 · ')){
   return x.replace(/Все протоколы|Без ограничений|Пн|Вт|Ср|Чт|Пт|Сб|Вс/g,word=>panelMessage(word));
  }
@@ -1558,7 +1680,7 @@ const settingsEditors=new Map();
 function hasDrafts(){
  return !!lanDraft?.changed()||[...settingsEditors.values()].some(editor=>editor.changed());
 }
-function bindSettingsForm(form,names,action='settings'){
+function bindSettingsForm(form,names,action='settings',params=values=>values){
  const read=()=>fields(form,names);
  const snapshot=()=>JSON.stringify(read());
  let initial=snapshot();
@@ -1586,7 +1708,7 @@ function bindSettingsForm(form,names,action='settings'){
   event.preventDefault();
   const values=read();
   if(form.id==='routes-form')values.routes=values.routes.split(/[\n,]+/).map(x=>x.trim()).filter(Boolean);
-  return plan(action,values,undefined,editor);
+  return plan(action,params(values),undefined,editor);
  };
 }
 function bindView(){
@@ -1600,6 +1722,7 @@ for(const [id,names] of Object.entries(forms)){
 if($('#ping-form'))$('#ping-form').onsubmit=e=>{e.preventDefault();diagnose(e.target.elements.kind.value,e.target.elements.target.value)};
 if($('#connect-form'))$('#connect-form').onsubmit=e=>{e.preventDefault();const f=e.target,params=fields(f,['server','hostname','auth_key']);plan('connect',params);f.elements.auth_key.value=''};
 if(page==='peers')wakePanel.bind();
+if(page==='exit')exitFailover.bind();
 if($('#peer-search'))$('#peer-search').oninput=e=>{query=e.target.value;const cursor=e.target.selectionStart;$('#main').innerHTML=peersView();bindView();$('#peer-search').focus();$('#peer-search').setSelectionRange(cursor,cursor)};
 if($('#load-logs')){$('#load-logs').onclick=loadLogs;$('#log-kind').onchange=loadLogs}
 if($('#create-backup'))bindBackups();
@@ -1870,7 +1993,8 @@ $('#confirm-apply').onclick=async()=>{
    $('#confirm .dialog-actions [value=cancel]').focus();
    return;
   }
-  if(preview.action==='wake'&&pendingPlan===preview){
+  if(['wake','exit_failover'].includes(preview.action)&&pendingPlan===preview){
+    if(preview.action==='exit_failover')void refresh();
    pendingPlan=null;
    button.hidden=true;
    $('#confirm-error').textContent=(!e.status||e.status>=500?uiText("Результат пока неизвестен")+'. ':'')+e.message;

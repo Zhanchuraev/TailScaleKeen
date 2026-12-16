@@ -760,3 +760,22 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
  #settings-search .dialog-head{margin-bottom:10px}
  #settings-search-status{margin-top:8px}
 }
+
+/* External exit selection and internet checks are independent of advertising this router. */
+.page-exit #exit-chooser + .pill { white-space:nowrap; }
+#exit-failover { margin:20px 0 16px; padding:0 0 20px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+#exit-failover .section-heading { flex-wrap:wrap; gap:4px 12px; margin-bottom:8px; }
+#exit-failover h3, #exit-failover .exit-pair { margin:0; }
+#exit-failover .status-badge { white-space:normal; }
+#exit-hint { margin:6px 0 0; }
+#exit-backup-form { margin-top:20px; display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+#exit-backup-form label { margin:0; flex:1 1 190px; min-width:0; max-width:100%; }
+#exit-backup-form select { min-width:0; text-overflow:ellipsis; }
+#exit-backup-form .draft-actions { width:100%; margin-top:0; }
+#exit-backup-off { margin-top:8px; }
+.exit-health { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-top:16px; }
+#exit-scope { flex:1 1 160px; }
+#exit-result { width:100%; font-size:13px; line-height:20px; }
+#exit-result:empty { display:none; }
+.exit-ok { color:var(--good); }
+.exit-warning { color:var(--warn); }
