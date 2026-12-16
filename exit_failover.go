@@ -285,18 +285,35 @@ func (s *Service) watchExit(ctx context.Context) {
 			if id == "" {
 				continue
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(1500 * time.Millisecond):
-			}
+			s.checkSelectedExit(ctx, id, realm, rev, s.probeExitInternet, 1500*time.Millisecond, 3*time.Second, 6*time.Second)
 		case <-tick:
-		}
-		if rev != "" && rev != policyRevision(readJSON(s.exitPath())) {
-			continue
+			_, _ = s.sampleExit(ctx, "", "", true, s.probeExitInternet)
 		}
 		next = time.Minute
-		_, _ = s.sampleExit(ctx, id, realm, true, s.probeExitInternet)
+	}
+}
+
+// A set can complete before the peer map reflects the new selection. Retry
+// only the readiness read, never the network probe or the mutation. Stop on
+// any later selection, policy change, account change or shutdown.
+func (s *Service) checkSelectedExit(ctx context.Context, id, realm, rev string, probe func(context.Context) string, delays ...time.Duration) {
+	for _, delay := range delays {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		if ctx.Err() != nil || rev != policyRevision(readJSON(s.exitPath())) {
+			return
+		}
+		started := false
+		_, err := s.sampleExit(ctx, id, realm, true, func(ctx context.Context) string {
+			started = true
+			return probe(ctx)
+		})
+		if started || err == nil || errMsg(err) == exitChanged {
+			return
+		}
 	}
 }
 

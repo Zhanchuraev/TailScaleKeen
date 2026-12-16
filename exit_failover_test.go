@@ -280,3 +280,36 @@ func TestExitManualCommandHasPriority(t *testing.T) {
 		t.Fatal("changed user choice")
 	}
 }
+
+func TestExitWaitForPeerMap(t *testing.T) {
+	s, dir := exitFixture(t, true)
+	snap, _ := s.ts.snapshot(true)
+	rev := policyRevision(readJSON(s.exitPath()))
+	realm := lanPeerRealm(snap)
+	// The first status has new prefs but the peer map is not ready yet.
+	cli := s.ts.bin
+	orig, err := os.ReadFile(cli)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := readJSON(filepath.Join(dir, "statea"))
+	gm(gm(stale, "Peer"), "a")["ExitNode"] = false
+	writeTestJSON(t, filepath.Join(dir, "stale-status"), stale)
+	script := strings.Replace(string(orig), `status) cat "state$id";;`, `status) if [ ! -e stale ]; then touch stale; cat stale-status; else cat "state$id"; fi;;`, 1)
+	if err = os.WriteFile(cli, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	check := func(context.Context) string { count++; return "failed" }
+	s.checkSelectedExit(t.Context(), "a", realm, rev, check, 0, 0, 0)
+	if _, err = os.Stat(filepath.Join(dir, "stale")); err != nil || count != 1 {
+		t.Fatal("missing or repeated probe", count, err)
+	}
+	if err = s.saveExit(M{"enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	s.checkSelectedExit(t.Context(), "a", realm, rev, check, 0, 0)
+	if count != 1 {
+		t.Fatal("stale policy was probed")
+	}
+}
