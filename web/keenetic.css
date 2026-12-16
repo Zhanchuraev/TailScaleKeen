@@ -430,6 +430,10 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
   #nav a[aria-current="page"] { border-inline-start: 3px solid Highlight; }
 }
 
+#wake-dialog .outlined-field { max-width: none; }
+#wake-dialog select { min-width: 0; text-overflow: ellipsis; }
+#wake-segment-hint { line-height: 1.5; margin-bottom: 12px; }
+
 /* Taildrop – keep the inbox and recipient picker usable on narrow screens. */
 .drop-layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:48px;align-items:start}
 .drop-layout h2{margin:0}.drop-inbox .section-heading{flex-wrap:wrap}

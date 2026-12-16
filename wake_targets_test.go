@@ -67,7 +67,7 @@ func TestWakeRejectAmbiguousAndInvalidTargets(t *testing.T) {
 	check("saved address changed", []wakeHost{a}, []wakeHost{{mac: a.mac, ip: "192.0.2.5", bridge: "br0"}}, nil, br)
 	check("saved VLAN changed", []wakeHost{a}, []wakeHost{{mac: a.mac, ip: a.ip, bridge: "br1"}}, nil, br)
 	check("no source", nil, nil, []wakeHost{a}, br)
-	for _, ip := range []string{"", "x", "0.0.0.0", "192.0.2.0", "192.0.2.1", "192.0.2.63", "192.0.2.96", "255.255.255.255", "::1"} {
+	for _, ip := range []string{"x", "192.0.2.0", "192.0.2.1", "192.0.2.63", "192.0.2.96", "255.255.255.255", "::1"} {
 		bad := a
 		bad.ip = ip
 		check("bad IP "+ip, []wakeHost{bad}, nil, nil, br)
@@ -89,4 +89,93 @@ func TestWakeRejectAmbiguousAndInvalidTargets(t *testing.T) {
 	bad = a
 	bad.active = ""
 	check("unknown status", []wakeHost{bad}, nil, nil, br)
+}
+
+func TestWakeRegisteredWithoutIP(t *testing.T) {
+	br0 := wakeTestBridge("br0", 3, "192.0.2.1/26")
+	br1 := wakeTestBridge("br1", 4, "192.0.2.65/26")
+	bridges := map[string]wakeBridge{"br0": br0, "br1": br1}
+	a := wakeHost{mac: "02:00:00:00:00:04", registered: "yes", active: "no"}
+	b := wakeHost{mac: "02:00:00:00:00:05", ip: "0.0.0.0", registered: "yes", active: "no"}
+	known := wakeHost{mac: "02:00:00:00:00:06", registered: "yes", active: "no", bridge: "br1"}
+	rows := wakeTargets([]wakeHost{a, b, known}, nil, nil, bridges)
+	if len(rows) != 5 {
+		t.Fatal(rows)
+	}
+	seen := map[string]bool{}
+	for _, d := range rows {
+		if d.IP != "" || d.State != "offline" || d.Name != d.MAC || len(d.ID) != 64 || len(d.Identity) != 64 || d.ID == d.Identity || seen[d.ID] || seen[d.Identity] {
+			t.Fatalf("invalid choice %+v", d)
+		}
+		if d.MAC == known.mac {
+			if d.ManualBridge || d.Bridge != "br1" {
+				t.Fatal("ignored known interface", d)
+			}
+		} else if !d.ManualBridge {
+			t.Fatal("manual choice required", d)
+		}
+		if d.Bridge == "br0" && d.Subnet != "192.0.2.0/26" || d.Bridge == "br1" && d.Subnet != "192.0.2.64/26" {
+			t.Fatal("wrong network", d)
+		}
+		seen[d.ID], seen[d.Identity] = true, true
+	}
+	one := wakeTargets([]wakeHost{a}, nil, nil, map[string]wakeBridge{"br0": br0})
+	if len(one) != 1 || !one[0].ManualBridge || one[0].ID != rows[0].ID {
+		t.Fatal("a single available LAN is still a manual choice", one)
+	}
+	a.bridge = "br0"
+	linked := wakeTargets([]wakeHost{a}, nil, nil, bridges)
+	if len(linked) != 1 || linked[0].ManualBridge || linked[0].ID == one[0].ID {
+		t.Fatal("binding must be reviewed again", linked)
+	}
+	a.ip, a.active, a.name = "192.0.2.5", "yes", "Office"
+	live := wakeTargets([]wakeHost{a}, nil, nil, bridges)
+	if len(live) != 1 || live[0].State != "online" || live[0].ID == one[0].ID || live[0].Identity != one[0].Identity {
+		t.Fatal("cannot track later DHCP assignment", live)
+	}
+}
+
+func TestWakeNoManualFallbackOnConflict(t *testing.T) {
+	br := wakeTestBridge("br0", 3, "192.0.2.1/26")
+	bridges := map[string]wakeBridge{"br0": br}
+	a := wakeHost{mac: "02:00:00:00:00:04", registered: "yes", active: "no"}
+	reject := func(h wakeHost, saved, arp []wakeHost) {
+		t.Helper()
+		if rows := wakeTargets([]wakeHost{h}, saved, arp, bridges); len(rows) != 0 {
+			t.Fatal(rows)
+		}
+	}
+	reject(a, nil, []wakeHost{{mac: a.mac, bridge: "br0", ip: "192.0.2.8"}})
+	reject(a, []wakeHost{{mac: a.mac, bridge: "br0", ip: "192.0.2.255"}}, nil)
+	reject(a, []wakeHost{{mac: a.mac, bridge: "br0", ip: "0.0.0.0"}}, nil)
+	for _, mac := range []string{"", "00:00:00:00:00:00", "03:aa:bb:cc:dd:ee", br.iface.HardwareAddr.String()} {
+		invalid := a
+		invalid.mac = mac
+		reject(invalid, nil, nil)
+	}
+	for _, bridge := range []string{"unsupported", "br1", "eth0", "zt0", "tailscale0"} {
+		invalid := a
+		invalid.bridge = bridge
+		reject(invalid, nil, nil)
+	}
+	invalid := a
+	invalid.registered = "no"
+	reject(invalid, nil, nil)
+	invalid = a
+	invalid.active = "yes"
+	reject(invalid, nil, nil)
+	invalid = a
+	invalid.active = ""
+	reject(invalid, nil, nil)
+	if rows := wakeTargets([]wakeHost{a, a}, nil, nil, bridges); len(rows) != 0 {
+		t.Fatal("duplicate MAC", rows)
+	}
+	for _, prefix := range []string{"192.0.2.1/32", "2001:db8::1/64", "127.0.0.1/8", "169.254.1.1/24", "0.0.0.0/0", "192.0.2.255/24"} {
+		bridges["br0"] = wakeTestBridge("br0", 3, prefix)
+		reject(a, nil, nil)
+	}
+	for _, name := range []string{"zt0", "eth0", "br01", "br0.1", "brA", "tailscale0"} {
+		bridges = map[string]wakeBridge{name: wakeTestBridge(name, 3, "192.0.2.1/26")}
+		reject(a, nil, nil)
+	}
 }

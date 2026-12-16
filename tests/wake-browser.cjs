@@ -40,13 +40,14 @@ async function fixture(t,width=1280,lang='ru'){
    case '/api/actions/plan':
     state.plans.push(req.postDataJSON());
     if(state.stale)return send({error:'Сведения об устройстве или сегменте изменились. Обновите список устройств.'},409);
-    return send({id:'review',action:'wake',device:asleep,changes:[],commands:[],message:'Роутер отправит один пакет Wake-on-LAN в выбранный сегмент. Проверьте MAC сетевой карты.'});
+    state.chosen=state.rows.find(device=>device.id===req.postDataJSON().params.target);
+    return send({id:'review',action:'wake',device:state.chosen,changes:[],commands:[],message:'Роутер отправит один пакет Wake-on-LAN в выбранный сегмент. Проверьте MAC сетевой карты.'});
    case '/api/actions/cancel':state.cancels.push(req.postDataJSON());return send({});
    case '/api/actions/apply':
     state.apply.push(req.postDataJSON());
     if(state.lost)return r.abort('failed');
     return send({id:'operation'});
-   case '/api/jobs/operation':return send({state:'done',label:'Пробуждение по сети',result:{message:'Пакет отправлен. Включение устройства пока не подтверждено.',target:asleep.id}});
+   case '/api/jobs/operation':return send({state:'done',label:'Пробуждение по сети',result:{message:'Пакет отправлен. Включение устройства пока не подтверждено.',target:state.chosen.id,identity:state.chosen.identity}});
    default:errors.push(u.pathname);return send({},404);
   }
  });
@@ -133,5 +134,68 @@ test('refresh rejects missing device and unsupported firmware',async t=>{
  await page.locator('#wake-info').filter({hasText:/Wake-on-LAN is unavailable/}).waitFor();
  assert.ok(await page.isDisabled('#wake-review'));
  assert.equal(state.plans.length,0);
+ assert.equal(state.apply.length,0);
+});
+
+const unknown={...asleep,ip:'',identity:'1'.repeat(64),manual_bridge:true,subnet:'192.0.2.0/24'};
+const office={...unknown,id:'d'.repeat(64),identity:'2'.repeat(64),bridge:'br12',subnet:'198.51.100.0/25, 198.51.100.128/25'};
+for(const [width,lang] of [[320,'ru'],[390,'en']]){
+ test('offline without IPv4 uses one MAC option and one explicit segment at '+width,async t=>{
+  const {page,state}=await fixture(t,width,lang);
+  state.rows=[unknown,saved,office];
+  await page.click('#wake-open');
+  await page.selectOption('#wake-client',unknown.id);
+  assert.equal(await page.locator('#wake-client option').count(),3); // placeholder + two MACs
+  assert.equal(await page.locator('#wake-bridge option').count(),3);
+  assert.match(await page.innerText('#wake-segment'),lang==='en'?/no saved segment/:/не помнит сегмент/);
+  assert.match(await page.innerText('#wake-info'),lang==='en'?/IPv4 address unknown/:/IPv4 неизвестен/);
+  assert.doesNotMatch(await page.innerText('#wake-info'),/br0/);
+  assert.equal(await page.inputValue('#wake-bridge'),'');
+  assert.ok(await page.isDisabled('#wake-review'));
+  assert.equal(state.plans.length,0);
+  await page.selectOption('#wake-bridge',office.id);
+  await fits(page,'#wake-dialog');
+  assert.match(await page.innerText('#wake-info'),/br12 · 198\.51\.100\.0\/25/);
+  assert.equal(state.plans.length,0);
+  await page.click('#wake-review');
+  await page.locator('#confirm[open]').waitFor();
+  await fits(page,'#confirm');
+  assert.match(await page.innerText('#confirm-changes'),/02:00:00:00:00:04.*br12/s);
+  assert.doesNotMatch(await page.innerText('#confirm-changes'),/br0/);
+  assert.deepEqual(state.plans,[{action:'wake',params:{target:office.id}}]);
+  assert.equal(state.apply.length,0);
+  await page.click('#confirm-apply');
+  await page.locator('#wake-check').waitFor();
+  // Same MAC on another LAN must not confirm this request.
+  state.rows=[{...unknown,id:'e'.repeat(64),ip:'192.0.2.4',state:'online'}];
+  await page.click('#wake-check');
+  await page.locator('#job-result p').filter({hasText:lang==='en'?/details changed/:/изменились/}).waitFor();
+  state.rows=[{...office,id:'f'.repeat(64),ip:'198.51.100.4',state:'online',manual_bridge:false}];
+  await page.click('#wake-check');
+  await page.locator('#job-result p').filter({hasText:/198\.51\.100\.4/}).waitFor();
+  assert.match(await page.innerText('#job-result'),lang==='en'?/sees the device online/:/Роутер видит устройство/);
+  assert.deepEqual(state.apply,[{plan_id:'review'}]);
+ });
+}
+test('a single manual segment requires a fresh choice on refresh. Known LAN needs no IPv4',async t=>{
+ const {page,state}=await fixture(t);
+ const known={...saved,ip:'',manual_bridge:false,state:'offline'};
+ state.rows=[unknown,known];
+ await page.click('#wake-open');
+ await page.selectOption('#wake-client',unknown.id);
+ assert.ok(await page.isDisabled('#wake-review'));
+ await page.selectOption('#wake-bridge',unknown.id);
+ assert.ok(await page.isEnabled('#wake-review'));
+ await page.click('#wake-refresh');
+ await page.locator('#wake-bridge').waitFor();
+ assert.equal(await page.inputValue('#wake-bridge'),'');
+ assert.ok(await page.isDisabled('#wake-review'));
+ await page.selectOption('#wake-client',known.id);
+ assert.ok(await page.isHidden('#wake-bridge'));
+ assert.ok(await page.isEnabled('#wake-review'));
+ assert.match(await page.innerText('#wake-info'),/IPv4 неизвестен.*br0/s);
+ await page.click('#wake-review');
+ await page.locator('#confirm[open]').waitFor();
+ assert.deepEqual(state.plans,[{action:'wake',params:{target:known.id}}]);
  assert.equal(state.apply.length,0);
 });

@@ -1479,7 +1479,7 @@ async function pollJob(job){
   $('#job-state').className='status-badge '+(j.state==='done'&&!awaitingLogin?'good':j.state==='error'?'bad':'warn');
   $('#job-output').textContent=(j.log||[]).map(x=>new Date(x.at*1000).toLocaleTimeString(panelLocale)+'  '+x.text).join('\n')||uiText("Подготовка…");
   $('#job-result').textContent=panelMessage(j.error||j.result?.message)||'';
-  if(job.action==='wake'&&j.state==='done'&&j.result?.target)wakePanel.receipt(j.result.target);
+  if(job.action==='wake'&&j.state==='done'&&j.result?.target)wakePanel.receipt(j.result.target,j.result.identity);
   if(job.action==='update_awg'&&j.state==='done'&&j.result?.version)$('#job-result').textContent='Tailscale-AWG '+j.result.version;
   if(j.result?.auth_url&&/^https:\/\//.test(j.result.auth_url)){
    const a=document.createElement('a');

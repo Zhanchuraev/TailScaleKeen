@@ -130,3 +130,68 @@ func TestWakeRevalidatesBeforeSending(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 }
+
+func TestWakeExplicitL2SingleSegment(t *testing.T) {
+	n := testNet(t)
+	fakeRead := n.exec
+	raw := strings.Replace(wakeHotspotFixture, "ip: 192.0.2.4", "ip: 0.0.0.0", 1)
+	n.exec = func(args []string, timeout time.Duration, check bool, input string) (*RunResult, error) {
+		if strings.Join(args, " ") == "ndmc -c show ip hotspot" {
+			return &RunResult{Stdout: raw}, nil
+		}
+		return fakeRead(args, timeout, check, input)
+	}
+	calls := 0
+	w := wakeRuntime{
+		n: n,
+		lookup: func(name string) (*net.Interface, error) {
+			index := 3
+			if name == "br1" {
+				index = 4
+			}
+			br := wakeTestBridge(name, index, "192.0.2.1/26")
+			return &br.iface, nil
+		},
+		send: func(d wakeTarget, p []byte) error {
+			calls++
+			if d.index != 4 || d.Bridge != "br1" || !d.ManualBridge || d.IP != "" || d.MAC != "02:00:00:00:00:04" || len(p) != 102 {
+				t.Fatal(d, p)
+			}
+			return nil
+		},
+	}
+	rows, err := w.list()
+	if err != nil || len(rows) != 3 || rows[0].ID == rows[1].ID || rows[1].Bridge != "br1" || !rows[1].ManualBridge {
+		t.Fatal(rows, err)
+	}
+	params := M{"target": rows[1].ID}
+	if w.plan(M{"target": rows[1].Identity}, M{}) == nil {
+		t.Fatal("status identity authorized a send")
+	}
+	if err = w.plan(params, M{}); err != nil || calls != 0 {
+		t.Fatal(err, calls)
+	}
+	result, err := w.apply(params)
+	if err != nil || result["identity"] != rows[1].Identity || result["target"] != rows[1].ID || calls != 1 {
+		t.Fatal(result, calls, err)
+	}
+	raw = strings.Replace(raw, "ip: 0.0.0.0", "", 1)
+	if err = w.plan(params, M{}); err != nil {
+		t.Fatal(err)
+	}
+	raw = strings.Replace(raw, "active: no", "active: yes", 1)
+	if _, err = w.apply(params); err == nil || calls != 1 {
+		t.Fatal("replayed after client changed", calls, err)
+	}
+}
+
+func TestWakeRejectUnsupportedNDMBinding(t *testing.T) {
+	for _, section := range []string{"interface:\n name: LAN", "interface: eth0", "interface:\n id: GigabitEthernet1", "interface:\n id: Bridge1\n id: Bridge2", "interface:\n id: Bridge0\ninterface:\n id: Bridge1", "id: Bridge1"} {
+		if wakeNDMBridge(section) != "unsupported" {
+			t.Fatal(section)
+		}
+	}
+	if wakeNDMBridge("name: PC") != "" || wakeNDMBridge("interface:\n id: Bridge10\n name: LAN") != "br10" {
+		t.Fatal("valid hotspot fields")
+	}
+}

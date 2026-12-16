@@ -1,5 +1,17 @@
 # Изменения
 
+## 1.14.1
+
+**Русский**
+
+- Wake-on-LAN стал доступен для зарегистрированных спящих компьютеров без текущего IPv4. Если Keenetic забыл сегмент, выберите его вручную. Пакет уйдёт только в выбранный сегмент. Появление адреса после пробуждения не мешает проверке устройства.
+- Команда `tailscalekeen wake-status` выводит сводку без адресов и имён. [Инструкция](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.14.1/README.ru.md#пробуждение-компьютера).
+
+**English**
+
+- Wake-on-LAN now supports registered offline computers without an IPv4 lease. If the router has forgotten the segment, choose one explicitly. Only that segment receives a packet. The status check can recognize a device after it acquires an address.
+- `tailscalekeen wake-status` prints counts without names or addresses. [Guide](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.14.1/README.md#wake-a-computer).
+
 ## 1.14.0
 
 **Русский**

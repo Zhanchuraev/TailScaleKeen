@@ -19,9 +19,11 @@ Schedules require an accurate router clock and `xt_time`. The panel loads the ru
 
 ## Wake a computer
 
-Open **Devices → Wake-on-LAN**, choose the computer and click **Review device**. Verify the MAC address, IPv4 address and LAN segment. **Send wake packet** sends a single packet to the local segment. Wait a few seconds and click **Check if online**. Successful transmission alone cannot confirm the computer has started.
+Open **Devices → Wake-on-LAN**, choose the computer and click **Review device**. Verify the MAC address, LAN segment and IPv4 address if known. If a sleeping computer’s DHCP lease has expired and the router no longer remembers the segment, select it manually. The panel checks the registered device again before sending. **Send wake packet** sends a single packet to the local segment. Wait a few seconds and click **Check if online**. Successful transmission alone cannot confirm the computer has started.
 
-Enable Wake-on-LAN in the computer's firmware and network adapter settings first. Wired Ethernet is usually required. The panel uses registered Keenetic clients and saved LAN bindings. Conflicting addresses, ambiguous segments and devices already online cannot be targeted. No public port is required.
+Enable Wake-on-LAN in the computer's firmware and network adapter settings first. Wired Ethernet is usually required. The panel uses registered Keenetic clients and saved LAN bindings. Conflicting addresses and devices already online or without an eligible segment cannot be targeted. No public port is required.
+
+Run `tailscalekeen wake-status` to count devices, including those online and those without an IPv4 address. This command sends no wake packets and reveals no addresses or names.
 
 ## Route map
 

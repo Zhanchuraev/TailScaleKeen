@@ -31,6 +31,36 @@ func (s *Service) wake() wakeRuntime {
 
 var wakeHostSection = regexp.MustCompile("(?m)^[ \t]*host:[ \t]*\r?$")
 
+// Only an absent interface permits manual selection. An unsupported or
+// incomplete binding in the hotspot table must never become "any LAN".
+func wakeNDMBridge(section string) string {
+	hasInterface := false
+	bridge := ""
+	for _, line := range strings.Split(section, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "interface":
+			if hasInterface || strings.TrimSpace(value) != "" {
+				return "unsupported"
+			}
+			hasInterface = true
+		case "id":
+			id, ok := strings.CutPrefix(strings.TrimSpace(value), "Bridge")
+			if !hasInterface || bridge != "" || !ok || !lanBridgeRE.MatchString("br"+id) {
+				return "unsupported"
+			}
+			bridge = "br" + id
+		}
+	}
+	if hasInterface && bridge == "" {
+		return "unsupported"
+	}
+	return bridge
+}
+
 func wakeHotspot(text string) []wakeHost {
 	var rows []wakeHost
 	for _, section := range wakeHostSection.Split(text, -1)[1:] {
@@ -42,12 +72,7 @@ func wakeHotspot(text string) []wakeHost {
 			mac: mac, ip: lanField(section, "ip"), registered: lanField(section, "registered"),
 			active: lanField(section, "active"),
 		}
-		if id := lanField(section, "id"); id != "" {
-			h.bridge = "br" + strings.TrimPrefix(id, "Bridge")
-			if !strings.HasPrefix(id, "Bridge") || !lanBridgeRE.MatchString(h.bridge) {
-				h.bridge = "unsupported"
-			}
-		}
+		h.bridge = wakeNDMBridge(section)
 		// Nested interface.name identifies the segment, not the client.
 		top, _, _ := strings.Cut(section, "interface:")
 		h.name = lanLabel(lanField(top, "name"))
@@ -154,5 +179,5 @@ func (w wakeRuntime) apply(p M) (M, error) {
 	if !ok || w.send(t, packet) != nil {
 		return nil, E(wakeFailed, 502)
 	}
-	return M{"message": wakeSent, "target": t.ID}, nil
+	return M{"message": wakeSent, "target": t.ID, "identity": t.Identity}, nil
 }
