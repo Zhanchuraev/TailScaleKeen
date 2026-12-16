@@ -33,7 +33,10 @@ type xkeenInbound struct {
 	}
 }
 
-type xkeenOutbound struct{ Tag, Protocol string }
+type xkeenOutbound struct {
+	Tag, Protocol string
+	Settings      struct{ InboundTag string }
+}
 type xkeenBalancer struct {
 	Tag, FallbackTag string
 	Selector         []string
@@ -153,7 +156,7 @@ func readXkeenImport(dir string) (xkeenImport, error) {
 	if len(needed) != 0 || routes.Routing.Rules == nil {
 		return xkeenImport{}, bad
 	}
-	return xkeenImportRules(routes.Routing.Rules, out.Outbounds, routes.Routing.Balancers)
+	return xkeenImportRules(routes.Routing.Rules, in.Inbounds, out.Outbounds, routes.Routing.Balancers)
 }
 
 func xkeenBothNetworks(s string) bool {
@@ -174,15 +177,15 @@ func xkeenProxy(b xkeenOutbound) bool {
 	return false
 }
 
-// Xray selectors match tag prefixes. Every possible target, including an
-// explicit fallback, must be a known proxy. A selector is not a literal tag.
+// Xray selectors match tag prefixes. Every selected target must be a proxy.
+// Loopback and blackhole are considered separately and only as fallbacks.
 func xkeenHasPrefix(tags []string, prefix string) bool {
 	i, _ := slices.BinarySearch(tags, prefix)
 	return i < len(tags) && strings.HasPrefix(tags[i], prefix)
 }
 
-func xkeenBalance(b xkeenBalancer, proxy map[string]bool, allowed, denied []string, firstProxy bool) bool {
-	if len(b.Selector) == 0 || (b.FallbackTag != "" && !proxy[b.FallbackTag]) {
+func xkeenSelectors(b xkeenBalancer, allowed, denied []string, firstProxy bool) bool {
+	if len(b.Selector) == 0 {
 		return false
 	}
 	switch strings.ToLower(b.Strategy.Type) {
@@ -200,6 +203,70 @@ func xkeenBalance(b xkeenBalancer, proxy map[string]bool, allowed, denied []stri
 		}
 	}
 	return true
+}
+
+// A loopback re-enters Xray routing with settings.inboundTag. Accept only
+// a unique, unconditional handoff to another balancer, without colliding
+// with actual inbounds. Earlier destination exceptions are handled in order
+// by xkeenImportRules. An earlier unscoped catch-all hides later handoffs.
+func xkeenLoopTargets(rules []M, inbounds []xkeenInbound) map[string]string {
+	targets := map[string]string{"": ""}
+	for _, in := range inbounds {
+		targets[in.Tag] = ""
+	}
+	covered := false
+	for _, rule := range rules {
+		tags, valid := netStrings(rule["inboundTag"])
+		if !valid || len(tags) == 0 {
+			_, domain := rule["domain"]
+			_, ip := rule["ip"]
+			_, all := xkeenScope(rule)
+			if !domain && !ip && all {
+				covered = true
+			}
+			continue
+		}
+		simple := !covered && len(tags) == 1
+		for key, val := range rule {
+			switch key {
+			case "type":
+				simple = simple && val == "field"
+			case "ruleTag", "inboundTag", "balancerTag":
+			default:
+				simple = false
+			}
+		}
+		for _, tag := range tags {
+			if _, seen := targets[tag]; seen || !simple {
+				targets[tag] = ""
+			} else {
+				targets[tag] = gs(rule, "balancerTag")
+			}
+		}
+	}
+	return targets
+}
+
+// Each valid balancer has exactly one fallback path. Bound the walk, reject
+// cycles and require an explicit proxy or a terminal drop after a loopback.
+func xkeenFallbackOK(tag string, fallbacks map[string]string, out map[string]xkeenOutbound, loops map[string]string) bool {
+	seen := map[string]bool{}
+	for hops := 0; hops <= 8; hops++ {
+		fallback, ok := fallbacks[tag]
+		if !ok || tag == "" || seen[tag] {
+			return false
+		}
+		seen[tag] = true
+		if fallback == "" {
+			return hops == 0
+		}
+		target := out[fallback]
+		if target.Protocol != "loopback" {
+			return target.Protocol == "blackhole" || xkeenProxy(target)
+		}
+		tag = loops[target.Settings.InboundTag]
+	}
+	return false
 }
 
 // Match both ordinary transparent inputs, regardless of optional extra
@@ -262,14 +329,19 @@ func (e xkeenExclusions) overlaps(p netip.Prefix) bool {
 	return false
 }
 
-func xkeenImportRules(rules []M, outputs []xkeenOutbound, balancers []xkeenBalancer) (xkeenImport, error) {
+func xkeenImportRules(rules []M, inbounds []xkeenInbound, outputs []xkeenOutbound, balancers []xkeenBalancer) (xkeenImport, error) {
 	if len(outputs) == 0 {
 		return xkeenImport{}, E(xkeenImportInvalid, 409)
 	}
 	proxy, balance := map[string]bool{}, map[string]bool{}
+	out := map[string]xkeenOutbound{}
 	for _, b := range outputs {
 		_, dup := proxy[b.Tag]
 		proxy[b.Tag] = b.Tag != "" && !dup && xkeenProxy(b)
+		if dup {
+			b.Protocol = ""
+		}
+		out[b.Tag] = b
 	}
 	var allowed, denied []string
 	for tag, valid := range proxy {
@@ -281,9 +353,19 @@ func xkeenImportRules(rules []M, outputs []xkeenOutbound, balancers []xkeenBalan
 	}
 	slices.Sort(allowed)
 	slices.Sort(denied)
+	loops := xkeenLoopTargets(rules, inbounds)
+	fallbacks := map[string]string{}
 	for _, b := range balancers {
 		_, dup := balance[b.Tag]
-		balance[b.Tag] = b.Tag != "" && !dup && xkeenBalance(b, proxy, allowed, denied, xkeenProxy(outputs[0]))
+		balance[b.Tag] = false
+		if dup || b.Tag == "" || !xkeenSelectors(b, allowed, denied, proxy[outputs[0].Tag]) {
+			delete(fallbacks, b.Tag)
+			continue
+		}
+		fallbacks[b.Tag] = b.FallbackTag
+	}
+	for tag := range fallbacks {
+		balance[tag] = xkeenFallbackOK(tag, fallbacks, out, loops)
 	}
 	result := xkeenImport{Rules: len(rules), Entries: []string{}}
 	entries := map[string]bool{} // true for a domain: apex only

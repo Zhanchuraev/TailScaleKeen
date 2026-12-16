@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"net/netip"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 const (
@@ -140,12 +142,18 @@ func refreshPublication(cfg, imp M) (inputs []string, settings M, degraded bool)
 	return
 }
 
-func (s *Service) refreshTargets(entries []string, lookup routeLookup) ([]netip.Prefix, bool, error) {
+// A broken optional name must not prevent sharing other eligible targets.
+// Manual entries remain strict on initial save. A failed hostname never
+// contributes a partial DNS answer. Collapse the complete set before limits.
+func resolvePublication(inputs, strict []string, lookup routeLookup) ([]netip.Prefix, bool, error) {
 	var healthy []string
 	degraded := false
-	for _, item := range entries {
+	for _, item := range inputs {
 		items, e := publicResolve([]string{item}, lookup)
 		if e != nil {
+			if slices.Contains(strict, item) {
+				return nil, false, e
+			}
 			degraded = true
 			continue
 		}
@@ -155,4 +163,19 @@ func (s *Service) refreshTargets(entries []string, lookup routeLookup) ([]netip.
 	}
 	targets, err := publicResolve(healthy, lookup)
 	return targets, degraded, err
+}
+
+func previewPublication(inputs, manual []string, enabled bool, lookup routeLookup) ([]netip.Prefix, bool, error) {
+	if !enabled {
+		manual = nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
+	defer cancel()
+	targets, partial, err := resolvePublication(inputs, manual, func(_ context.Context, network, name string) ([]netip.Addr, error) {
+		return lookup(ctx, network, name)
+	})
+	if partial && len(targets) == 0 && err == nil {
+		return nil, false, E(publicDNS, 409)
+	}
+	return targets, partial, err
 }

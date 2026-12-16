@@ -107,13 +107,19 @@ func TestXkeenPublicationValidation(t *testing.T) {
 	if _, e := publicationSettings(p, v); e == nil {
 		t.Fatal("browser supplied snapshot")
 	}
-	s := &Service{}
-	targets, bad, e := s.refreshTargets([]string{"1.1.1.1/32", "one.test", "two.test"}, func(_ context.Context, _, name string) ([]netip.Addr, error) {
+	lookup := func(_ context.Context, _, name string) ([]netip.Addr, error) {
 		if name == "one.test." {
 			return []netip.Addr{netip.MustParseAddr("10.0.0.1")}, nil
 		}
 		return []netip.Addr{netip.MustParseAddr("9.9.9.9")}, nil
-	})
+	}
+	if _, _, e := previewPublication([]string{"one.test"}, nil, false, lookup); e == nil {
+		t.Fatal("empty DNS preview")
+	}
+	if _, _, e := previewPublication([]string{"one.test", "two.test"}, []string{"one.test"}, true, lookup); e == nil {
+		t.Fatal("accepted failed manual name")
+	}
+	targets, bad, e := previewPublication([]string{"1.1.1.1/32", "one.test", "two.test"}, []string{"one.test"}, false, lookup)
 	if !bad || e != nil || len(targets) != 2 || targets[1].String() != "9.9.9.9/32" {
 		t.Fatal(targets, bad, e)
 	}

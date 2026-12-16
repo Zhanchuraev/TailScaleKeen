@@ -130,6 +130,73 @@ func TestXkeenImportBalance(t *testing.T) {
 	}
 }
 
+func TestXkeenImportLoopback(t *testing.T) {
+	const n = 6
+	out := []string{
+		`{"tag":"local","protocol":"freedom"}`,
+		`{"tag":"node-a","protocol":"vless"}`,
+		`{"tag":"stop","protocol":"blackhole"}`,
+	}
+	rules := []string{
+		`{"domain":["full:skip.example.org"],"outboundTag":"local"}`,
+		`{"domain":["full:skip2.example.org"],"port":"443","network":"tcp","outboundTag":"local"}`,
+		`{"ip":["8.8.8.8"],"port":"443","network":"tcp","outboundTag":"local"}`,
+	}
+	var balances []string
+	for i := 0; i <= n; i++ {
+		fallback := "stop"
+		if i < n {
+			fallback = fmt.Sprintf("loop%d", i)
+			out = append(out, fmt.Sprintf(`{"tag":"%s","protocol":"loopback","settings":{"inboundTag":"failover%d"}}`, fallback, i))
+			rules = append(rules, fmt.Sprintf(`{"type":"field","inboundTag":["failover%d"],"ruleTag":"hop","balancerTag":"pool%d"}`, i, i+1))
+		}
+		balances = append(balances, fmt.Sprintf(`{"tag":"pool%d","selector":["node-"],"strategy":{"type":"leastPing"},"fallbackTag":"%s"}`, i, fallback))
+	}
+	rules = append(rules,
+		`{"inboundTag":["redirect","tproxy"],"network":"tcp,udp","domain":["full:skip.example.org","full:skip2.example.org","domain:ok.example.org"],"balancerTag":"pool0"}`,
+		`{"inboundTag":["redirect","tproxy"],"ip":["8.8.8.8","1.1.1.1"],"balancerTag":"pool0"}`,
+		`{"outboundTag":"loop0","ip":["9.9.9.9"]}`,
+		`{"outboundTag":"stop","ip":["9.9.9.10"]}`,
+	)
+	outputs := `{"outbounds":[` + strings.Join(out, ",") + `]}`
+	routing := `{"routing":{"balancers":[` + strings.Join(balances, ",") + `],"rules":[` + strings.Join(rules, ",") + `]}}`
+	for _, tt := range []struct {
+		name, from, to string
+		ok             bool
+	}{
+		{"six hops to blackhole", "", "", true},
+		{"six hops to proxy", `"fallbackTag":"stop"`, `"fallbackTag":"node-a"`, true},
+		{"direct terminal", `"fallbackTag":"stop"`, `"fallbackTag":"local"`, false},
+		{"unknown terminal", `"fallbackTag":"stop"`, `"fallbackTag":"absent"`, false},
+		{"cycle", `"fallbackTag":"stop"`, `"fallbackTag":"loop2"`, false},
+		{"intermediate freedom", `"fallbackTag":"loop4"`, `"fallbackTag":"local"`, false},
+		{"missing handoff", `"inboundTag":"failover2"`, `"inboundTag":"unknown"`, false},
+		{"conditional handoff", `"inboundTag":["failover2"]`, `"inboundTag":["failover2"],"port":"80"`, false},
+		{"conditional competitor", rules[5], rules[5] + `,{"inboundTag":["failover2"],"outboundTag":"local","port":53}`, false},
+		{"duplicate handoff", rules[5], rules[5] + "," + rules[5], false},
+		{"real input collision", "failover2", "socks", false},
+		{"catch-all before handoff", rules[5], `{"network":"tcp,udp","outboundTag":"local"},` + rules[5], false},
+		{"mixed selector", `"tag":"pool4","selector":["node-"]`, `"tag":"pool4","selector":["node-","local"]`, false},
+		{"blackhole selector", `"tag":"pool4","selector":["node-"]`, `"tag":"pool4","selector":["stop"]`, false},
+		{"loopback selector", `"tag":"pool4","selector":["node-"]`, `"tag":"pool4","selector":["loop0"]`, false},
+		{"duplicate fallback", out[2], out[2] + "," + out[2], false},
+		{"duplicate balancer", balances[3], balances[3] + "," + balances[3], false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := xkeenTestDir(t, strings.ReplaceAll(routing, tt.from, tt.to))
+			xkeenTestFile(t, dir, "04_outbounds.json", strings.ReplaceAll(outputs, tt.from, tt.to))
+			got, err := readXkeenImport(dir)
+			var want []string
+			if tt.ok {
+				want = []string{"1.1.1.1/32", "ok.example.org"}
+			}
+			if err != nil || !slices.Equal(got.Entries, want) {
+				t.Fatalf("unexpected chain approval %+v %v", got, err)
+			}
+		})
+	}
+}
+
 func TestXkeenImportIPExclusions(t *testing.T) {
 	// Compare the index with a linear reference for partially overlapping
 	// ranges and successively wider exclusions in the same /24.

@@ -14,13 +14,14 @@ import (
 // Publish individual public IPv4 prefixes independently of the two exit
 // defaults. Never take ownership of pre-existing manual advertisements.
 const (
-	publicInvalid  = "Укажите до 32 точных доменов, внешних IPv4 или сетей от /24 до /32."
-	publicDNS      = "Не удалось безопасно определить внешние IPv4 для всех доменов."
-	publicConflict = "Маршрут пересекается с уже объявленной подсетью."
-	publicStale    = "Настройки или профиль изменились. Обновите список маршрутов."
-	publicUnknown  = "Результат не подтверждён. Сверьте объявленные сети в Tailscale."
-	publicManaged  = "Сначала выключите раздачу выбранных маршрутов, чтобы удалить их из общего списка."
-	publicWarning  = "Изменятся объявления IPv4. Адреса доменов обновляются автоматически. Один адрес могут использовать несколько сайтов. Проверьте одобрение и доступ на сервере."
+	publicInvalid      = "Укажите до 32 точных доменов, внешних IPv4 или сетей от /24 до /32."
+	publicXkeenPartial = "Для части имён XKeen нет подходящих IPv4. Проверьте итоговые сети и доступ на сервере. Когда DNS снова ответит, панель автоматически добавит новые адреса. Один IP могут использовать несколько сайтов."
+	publicDNS          = "Не удалось безопасно определить внешние IPv4 для всех доменов."
+	publicConflict     = "Маршрут пересекается с уже объявленной подсетью."
+	publicStale        = "Настройки или профиль изменились. Обновите список маршрутов."
+	publicUnknown      = "Результат не подтверждён. Сверьте объявленные сети в Tailscale."
+	publicManaged      = "Сначала выключите раздачу выбранных маршрутов, чтобы удалить их из общего списка."
+	publicWarning      = "Изменятся объявления IPv4. Адреса доменов обновляются автоматически. Один адрес могут использовать несколько сайтов. Проверьте одобрение и доступ на сервере."
 )
 
 var publicReserved = []netip.Prefix{
@@ -218,8 +219,9 @@ func (s *Service) planPublic(p, snap, record, preview M) error {
 		return err
 	}
 	var prefixes []netip.Prefix
+	partial := false
 	if len(inputs) > 0 {
-		prefixes, err = publicResolve(inputs, net.DefaultResolver.LookupNetIP)
+		prefixes, partial, err = previewPublication(inputs, entries, enabled, net.DefaultResolver.LookupNetIP)
 		if err != nil {
 			return err
 		}
@@ -227,10 +229,13 @@ func (s *Service) planPublic(p, snap, record, preview M) error {
 			return err
 		}
 	}
-	if err = s.publicChange(snap, entries, prefixes, enabled, false, record, preview); err != nil {
+	if err = s.publicChange(snap, entries, prefixes, enabled, partial, record, preview); err != nil {
 		return err
 	}
 	previewXkeen(view, settings, record, preview)
+	if partial {
+		preview["message"] = publicXkeenPartial
+	}
 	return nil
 }
 func (s *Service) publicChange(snap M, entries []string, prefixes []netip.Prefix, enabled, degraded bool, record, preview M) error {
@@ -418,7 +423,7 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 	}
 	// DNS failures withdraw only the affected names. A manually withdrawn
 	// advertisement, a different account, or an unfinished save stops automation.
-	targets, dnsIssue, err := s.refreshTargets(inputs, lookup)
+	targets, dnsIssue, err := resolvePublication(inputs, nil, lookup)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -437,7 +442,7 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 		storeXkeenSettings(settings, cfg)
 		targets = nil
 		if enabled {
-			targets, _, err = s.refreshTargets(entries, lookup)
+			targets, _, err = resolvePublication(entries, nil, lookup)
 			if err != nil {
 				return err
 			}

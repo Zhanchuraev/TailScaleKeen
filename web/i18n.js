@@ -72,6 +72,7 @@ const enMessages = {
     "Настройки или профиль изменились. Обновите список маршрутов.": "Settings or the profile changed. Refresh the route list.",
     "Результат не подтверждён. Сверьте объявленные сети в Tailscale.": "Could not confirm the result. Check the advertised networks in Tailscale.",
     "Сначала выключите раздачу выбранных маршрутов, чтобы удалить их из общего списка.": "Turn off selected route advertisements first to remove those routes from the full list.",
+    "Для части имён XKeen нет подходящих IPv4. Проверьте итоговые сети и доступ на сервере. Когда DNS снова ответит, панель автоматически добавит новые адреса. Один IP могут использовать несколько сайтов.": "Some XKeen names have no usable IPv4 address. Review the final prefixes and server permissions. New addresses will be added automatically when DNS recovers. Several sites may share an IP.",
     "Изменятся объявления IPv4. Адреса доменов обновляются автоматически. Один адрес могут использовать несколько сайтов. Проверьте одобрение и доступ на сервере.": "IPv4 advertisements will change. IP addresses for domains update automatically. Several sites may share an IP address. Check approval and access on the server.",
     "Интернет клиентов Tailscale": "Internet access for Tailscale clients",
     "XKeen недоступен. Выход временно заблокирован.": "XKeen is unavailable. The internet connection is temporarily blocked.",
