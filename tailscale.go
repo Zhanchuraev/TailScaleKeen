@@ -12,7 +12,7 @@ var prefKeys = []string{
 	"ControlURL", "RouteAll", "CorpDNS", "ExitNodeID", "ExitNodeIP",
 	"ExitNodeAllowLANAccess", "ExitNodeExpression", "Hostname", "AdvertiseRoutes", "AdvertiseTags",
 	"ShieldsUp", "RunSSH", "RunWebClient", "NoSNAT", "NoStatefulFiltering",
-	"NetfilterMode", "NetfilterKind", "WantRunning", "AdvertiseServices",
+	"NetfilterMode", "NetfilterKind", "WantRunning", "AdvertiseServices", "AppConnector",
 }
 
 var peerKeys = []string{
@@ -81,6 +81,11 @@ func (t *Tailscale) snapshot(fresh bool) (M, error) {
 		return fail(E("пустой ответ"))
 	}
 	prefs := pick(p, prefKeys)
+	if role := gm(p, "AppConnector"); role != nil {
+		prefs["AppConnector"] = pick(role, []string{"Advertise"})
+	} else {
+		delete(prefs, "AppConnector")
+	}
 	_, awgCapable := p["AmneziaWG"]
 	own := gm(s, "Self")
 	if own == nil {

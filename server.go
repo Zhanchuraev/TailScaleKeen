@@ -485,6 +485,12 @@ func (a *App) doGet(r *http.Request) reply {
 		if err == nil {
 			data, err = svc.readOperation("routing", p)
 		}
+	case path == "/api/app-connector":
+		data, err = svc.readOperation("app-connector", nil)
+	case path == "/api/public-routes":
+		data, err = svc.readOperation("public-routes", nil)
+	case path == "/api/site-routes":
+		data, err = svc.readOperation("site-routes", nil)
 	case path == "/api/device-egress":
 		data, err = svc.readOperation("device-egress", nil)
 	case path == "/api/router-clients":

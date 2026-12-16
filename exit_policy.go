@@ -91,7 +91,7 @@ func (n *networkRuntime) proxyChoice() M {
 	return M{"id": "xkeen", "label": "XKeen — весь TCP/UDP через прокси", "kind": "proxy", "available": ready, "ipv6": ready && n.proxyReady("ip6tables")}
 }
 func (n *networkRuntime) exitChoices() []M {
-	options := []M{{"id": "system", "label": "Как настроено в роутере", "available": true, "kind": "system"}, n.proxyChoice()}
+	options := []M{{"id": "system", "label": "Как настроено в роутере", "available": true, "kind": "system"}, n.proxyChoice(), xkeenChoice(n.xkeenRules(xkeenListening))}
 	policies, e := nativeExitPolicies()
 	if e != nil {
 		return options
@@ -148,6 +148,12 @@ func (n *networkRuntime) resolveExit(id string, strict bool) (M, error) {
 		if o := n.proxyChoice(); !strict || gb(o, "available") {
 			return o, nil
 		}
+	} else if id == exitXkeenRules {
+		rules := n.xkeenRules(xkeenListening)
+		if o := xkeenChoice(rules); !strict || gb(o, "available") {
+			o["revision"] = policyRevision(M{"rules": rules})
+			return o, nil
+		}
 	} else {
 		for _, o := range n.exitChoices() {
 			if gs(o, "id") == id && (!strict || gb(o, "available")) {
@@ -172,15 +178,29 @@ func (n *networkRuntime) exitPlan(p M) (M, error) {
 		if before == "" {
 			before = gs(cur, "target")
 		}
-		diff = append(diff, M{"name": "Интернет клиентов этого Exit node", "before": before, "after": opt["label"]})
+		name := "Интернет клиентов этого Exit node"
+		if gs(opt, "id") == exitXkeenRules {
+			name = "Интернет клиентов Tailscale"
+		}
+		diff = append(diff, M{"name": name, "before": before, "after": opt["label"]})
 	}
-	return M{"choice": opt, "changes": diff, "revision": policyRevision(cur), "commands": [][]string{{"tailscale-panel", "egress", gs(opt, "id")}}, "message": "Изменится выход только интернет-трафика, пришедшего от клиентов Tailscale. LAN, связь между узлами и собственные подключения роутера сохраняются. При недоступности выбранного выхода автоматического перехода на другой провайдер нет. IPv6 без рабочего выхода блокируется."}, nil
+	message := "Изменится выход только интернет-трафика, пришедшего от клиентов Tailscale. LAN, связь между узлами и собственные подключения роутера сохраняются. При недоступности выбранного выхода автоматического перехода на другой провайдер нет. IPv6 без рабочего выхода блокируется."
+	revision := policyRevision(cur)
+	if gs(opt, "id") == exitXkeenRules {
+		message = exitXkeenNotice
+		revision = policyRevision(M{"current": cur, "rules": opt["revision"]})
+	}
+	return M{"choice": opt, "changes": diff, "revision": revision, "commands": [][]string{{"tailscale-panel", "egress", gs(opt, "id")}}, "message": message}, nil
 }
 func (n *networkRuntime) exitExcluded(f exitFamily) ([]string, error) {
 	out, e := n.output(true, "ip", "-"+f.family, "route", "show", "table", "all")
 	if e != nil {
 		return nil, e
 	}
+	return n.exitNetworks(f, out), nil
+}
+
+func (n *networkRuntime) exitNetworks(f exitFamily, out string) []string {
 	nets := append([]string{}, f.private...)
 	for _, line := range strings.Split(out, "\n") {
 		words := strings.Fields(line)
@@ -199,7 +219,7 @@ func (n *networkRuntime) exitExcluded(f exitFamily) ([]string, error) {
 			nets = append(nets, a.String())
 		}
 	}
-	return netUnique(nets), nil
+	return netUnique(nets)
 }
 
 type exitSpec struct {
@@ -207,6 +227,7 @@ type exitSpec struct {
 	Proxy, Enabled, NAT  bool
 	Devices, Excluded    []string
 	Table                int
+	XKeen                *xkeenRules `json:",omitempty"`
 }
 
 func (n *networkRuntime) exitSpecs(choice M) ([]exitSpec, error) {
@@ -218,7 +239,13 @@ func (n *networkRuntime) exitSpecs(choice M) ([]exitSpec, error) {
 		}
 		q, e := n.cmd(false, f.Tool, "-t", "nat", "-S")
 		f.NAT = e == nil && q.Code == 0
-		if !f.Proxy && f.NAT {
+		if gs(choice, "id") == exitXkeenRules {
+			var rules *xkeenRules
+			if f.Family == "4" && f.NAT && gb(choice, "available") {
+				rules = n.xkeenRules(xkeenListening)
+			}
+			f.bindXkeen(rules)
+		} else if !f.Proxy && f.NAT {
 			f.Table = netNumber(choice["table"+f.Family])
 		}
 		f.Excluded, e = n.exitExcluded(family)
@@ -253,7 +280,7 @@ func (n *networkRuntime) replaceExitRules(specs []exitSpec) error {
 		if cleanup := n.clearExitRules(); cleanup != nil {
 			return netFinish(err, cleanup)
 		}
-		if attempt != 0 || !exitChainMissing(err) {
+		if attempt != 0 || !exitChainMissing(err) || slices.ContainsFunc(specs, func(f exitSpec) bool { return f.XKeen != nil }) {
 			return err
 		}
 		ready := false
@@ -311,6 +338,27 @@ func (n *networkRuntime) syncExit(force bool) (M, error) {
 		return nil, e
 	}
 	result := M{"fingerprint": fingerprint, "target": target, "active": true, "ipv6": gb(choice, "ipv6")}
+	if target == exitXkeenRules {
+		result["active"] = slices.ContainsFunc(specs, func(f exitSpec) bool { return f.XKeen != nil })
+		// If XKeen was reloaded during installation, keep the temporary
+		// guard until the approved rules are replaced with a blocking set.
+		// No fingerprint means the next sync always rechecks the policy.
+		if gb(result, "active") {
+			now := n.xkeenRules(xkeenListening)
+			if now == nil || !slices.ContainsFunc(specs, func(f exitSpec) bool {
+				return f.XKeen != nil && netEqual(f.XKeen, now)
+			}) {
+				for i := range specs {
+					specs[i].bindXkeen(nil)
+				}
+				if e = n.replaceExitRules(specs); e != nil {
+					return nil, e
+				}
+				delete(result, "fingerprint")
+				result["active"] = false
+			}
+		}
+	}
 	if e = writeJSON(runtime, result); e != nil {
 		return nil, e
 	}
@@ -336,7 +384,7 @@ func (n *networkRuntime) changeExit(p M) (M, error) {
 	if e = writeJSON(n.path("egress.json"), record); e != nil {
 		return nil, e
 	}
-	_, e = n.syncExit(true)
+	applied, e := n.syncExit(true)
 	if e == nil {
 		e = n.hook(exitHook, exitHookScript, gs(option, "id") != "system")
 	}
@@ -346,6 +394,9 @@ func (n *networkRuntime) changeExit(p M) (M, error) {
 		}
 		_, back := n.syncExit(true)
 		return nil, netFinish(e, back)
+	}
+	if gs(option, "id") == exitXkeenRules && !gb(applied, "active") {
+		return M{"target": option["id"], "label": option["label"], "active": false, "message": "XKeen недоступен. Выход временно заблокирован."}, nil
 	}
 	return M{"target": option["id"], "label": option["label"], "message": "Выход сохранён. Новые соединения используют выбранный путь."}, nil
 }

@@ -215,6 +215,10 @@ const deviceEgress=(()=>{
   </section>`);
   const root=$('#device-egress'),toggle=$('#device-egress-toggle');
   toggle.onclick=()=>{
+   if(root.hidden&&!$('#site-routes').hidden){
+    $('#site-routes-toggle').click();
+    if(!$('#site-routes').hidden)return;
+   }
    root.hidden=!root.hidden;
    toggle.setAttribute('aria-expanded',String(!root.hidden));
    load();
@@ -333,6 +337,191 @@ const deviceEgress=(()=>{
  }
  return {bind,load,review,pending:j=>job===j,start(j){job=j;void load()},finish(){job=null;void load()},reset(){job=null;generation++}};
 })();
+
+// Outbound DNS routes on Keenetic and the connector role point in opposite
+// directions. Read only the open tab. Bind every change to its own revision.
+const siteRoutes=(()=>{
+ let generation=0,job=null;
+ const malformed=()=>Error(uiText("Роутер вернул неполный ответ. Проверьте соединение."));
+ const bools=(o,keys)=>keys.every(k=>typeof o[k]==='boolean');
+ const count=x=>Number.isSafeInteger(x)&&x>=0;
+ function validate(s,connector){
+  if(typeof s?.revision!=='string'||!/^[a-f0-9]{64}$/.test(s.revision))throw malformed();
+  if(connector){
+   if(!bools(s,['enabled','available','cloud','tagged','online','forwarding','can_enable','can_disable','routes_known','truncated'])||
+      !Array.isArray(s.domains)||s.domains.some(d=>typeof d?.name!=='string'||!d.name||!count(d.routes)))throw malformed();
+  }else if(!bools(s,['supported','exit_selected','ready','unsaved','stats_known'])||typeof s.tun!=='string'||!count(s.other_groups)||
+     !Array.isArray(s.rules)||s.rules.some(r=>typeof r?.domain!=='string'||!r.domain||typeof r.editable!=='boolean'||
+       (r.paused!==undefined&&typeof r.paused!=='boolean')||!count(r.ipv4)||!count(r.ipv6)))throw malformed();
+ }
+ function matches(action,params,editor,preview){
+  const c=preview?.changes?.[0];
+  if(!preview?.id||!Array.isArray(preview.changes)||preview.changes.length!==1||!c)return false;
+  if(action==='app_connector')return c.name==='App Connector'&&c.before===!params.enabled&&c.after===params.enabled;
+  const before=params.operation==='add'?'—':editor.paused(params.domain)?'Выкл.':editor.tun;
+  const after=params.operation==='remove'?'—':params.operation==='pause'?'Выкл.':editor.tun;
+  return c.name===params.domain&&c.before===before&&c.after===after;
+ }
+ function bind(){
+  $('#device-egress-toggle').insertAdjacentHTML('afterend',`<button type="button" id="site-routes-toggle" aria-expanded="false" aria-controls="site-routes">${uiText("Маршруты сайтов")}</button>`);
+  $('#device-egress').insertAdjacentHTML('afterend',`<section class="surface" id="site-routes" aria-labelledby="site-routes-toggle" hidden>
+   <div class="serve-tabs" role="group" aria-label="${uiText("Маршруты сайтов")}">
+    <button type="button" aria-pressed="true" data-site-view="router">${uiText("Через Exit Node")}</button>
+    <button type="button" aria-pressed="false" data-site-view="connector">App Connector</button>
+    <button type="button" id="site-refresh" class="icon-button" aria-label="${uiText("Обновить")}" title="${uiText("Обновить")}">${icon('refresh')}</button>
+   </div>
+   <div id="site-status" role="status"></div>
+   <div id="site-error" class="error" role="alert"></div>
+   <div id="site-content"></div>
+  </section>`);
+  const root=$('#site-routes'),toggle=$('#site-routes-toggle');
+  const discard=()=>!settingsEditors.get('site-form')?.changed()||window.confirm(uiText("Обновить данные и сбросить несохранённые изменения?"));
+  toggle.onclick=()=>{
+   if(!discard())return;
+   root.hidden=!root.hidden;
+   toggle.setAttribute('aria-expanded',String(!root.hidden));
+   if(!root.hidden&&!$('#device-egress').hidden)$('#device-egress-toggle').click();
+   void load();
+  };
+  for(const button of $$('[data-site-view]',root))button.onclick=()=>{
+   if(button.getAttribute('aria-pressed')==='true'||!discard())return;
+   for(const tab of $$('[data-site-view]',root))tab.setAttribute('aria-pressed',String(tab===button));
+   void load();
+  };
+  $('#site-refresh').onclick=()=>{if(discard())void load()};
+ }
+ function drawNative(container,s){
+  const writable=s.supported&&!s.unsaved;
+  const canRoute=writable&&s.ready&&s.exit_selected&&!!s.tun;
+  const canAdd=canRoute&&s.rules.length<32;
+  const hint=!s.supported?uiText("Не удалось подтвердить поддержку маршрутов DNS на этом роутере."):
+   s.unsaved?uiText("В Keenetic есть несохранённые изменения. Сохраните или отмените их и обновите список."):
+   !s.exit_selected?uiText("Сначала выберите внешний Exit Node на этой странице."):
+   !s.ready||!s.tun?uiText("Проверьте доступность выбранного выхода, подключение Tailscale и настройку «Доступ к своей LAN»."):
+   !canAdd?uiText("Добавлено максимально допустимое число доменов."):'';
+  container.innerHTML=`<div class="section-heading"><h2>${uiText("Сайты через Exit Node")}</h2>
+   ${s.supported?`<span class="pill">${s.rules.length} / 32</span>`:''}</div>
+   <p>${uiText("Роутер направляет трафик к этим сайтам через выбранный Exit Node. Правила действуют для устройств с политикой по умолчанию, которые используют DNS роутера.")}</p>
+   ${hint?`<div class="note warn">${hint}</div>`:''}
+   ${canAdd?`<form id="site-form">
+    <label>${uiText("Домен сайта")}<input name="domain" placeholder="example.org" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="site-hint site-invalid"></label>
+    <button type="submit" class="primary" disabled>${uiText("Добавить")}</button>
+   </form><div id="site-invalid" class="error" role="alert"></div>`:''}
+   <p class="muted small" id="site-hint">${uiText("Укажите домен без маски. Правило охватывает все поддомены и может затронуть другие сайты с тем же IP. Если выход недоступен, сайт может не открыться.")}</p>
+   ${s.rules.length?`<ul class="site-list">${s.rules.map((r,i)=>`<li>
+    <bdi>${E(r.domain)}</bdi>
+    ${r.paused?`<span class="status-badge">${uiText("На паузе")}</span>`:s.stats_known?`<small>IPv4 · ${r.ipv4} &nbsp; IPv6 · ${r.ipv6}</small>`:''}
+    ${writable&&r.editable?`<div class="actions">
+     ${!r.paused||canRoute?`<button type="button" data-toggle-site="${i}" aria-label="${r.paused?uiText("Возобновить"):uiText("Приостановить")} ${E(r.domain)}">${r.paused?uiText("Возобновить"):uiText("Приостановить")}</button>`:''}
+     <button type="button" data-remove-site="${i}" aria-label="${uiText("Удалить правило")} ${E(r.domain)}">${uiText("Удалить")}</button>
+    </div>`:`<small>${uiText("Только просмотр")}</small>`}
+   </li>`).join('')}</ul>`:''}
+   ${s.stats_known&&s.rules.some(r=>!r.paused)?`<p class="muted small">${uiText("Счётчики показывают адреса, обнаруженные через DNS. Проверьте доступ к сайту с устройства.")}</p>`:''}
+   ${s.other_groups?`<p class="muted small">${uiText("Других групп доменов на роутере")} · ${s.other_groups}. ${uiText("Панель не меняет эти группы.")}</p>`:''}`;
+  const form=$('#site-form',container);
+  const input=form?.elements.domain;
+  const request=generation;
+  const editor={tun:s.tun,paused:domain=>s.rules.find(r=>r.domain===domain)?.paused,
+   snapshot:()=>container.isConnected&&generation===request?input?.value||'':null,
+   changed:()=>!!input?.isConnected&&!!input.value};
+  const review=(operation,domain)=>plan('site_route',{operation,domain,revision:s.revision},undefined,editor);
+  for(const btn of $$('[data-remove-site]',container))btn.onclick=()=>review('remove',s.rules[btn.dataset.removeSite].domain);
+  for(const btn of $$('[data-toggle-site]',container))btn.onclick=()=>{
+   const rule=s.rules[btn.dataset.toggleSite];
+   return review(rule.paused?'resume':'pause',rule.domain);
+  };
+  if(!form)return;
+  settingsEditors.set(form.id,editor);
+  decorateFields(form);
+  const submit=$('[type=submit]',form),invalid=$('#site-invalid');
+  editor.reject=message=>{
+   input.setAttribute('aria-invalid','true');
+   invalid.textContent=message;
+   input.focus();
+  };
+  input.oninput=()=>{
+   submit.disabled=!input.value.trim();
+   invalid.textContent='';
+   input.removeAttribute('aria-invalid');
+   for(const b of $$('[data-remove-site],[data-toggle-site]',container))b.disabled=!!input.value.trim();
+  };
+  form.onsubmit=event=>{
+   event.preventDefault();
+   const typed=input.value.trim(),domain=typed.toLowerCase().replace(/\.$/,'');
+   const parts=domain.split('.');
+   if(/[^A-Za-z0-9.-]/.test(typed)||domain.length>253||parts.length<2||parts.some(part=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part))||/^\d+$/.test(parts.at(-1))){
+    return editor.reject(uiText("Введите домен латиницей или в Punycode, без адреса страницы, порта и звёздочки."));
+   }
+   if(s.rules.some(r=>r.domain===domain))return editor.reject(uiText("Такой домен уже добавлен."));
+   return review('add',domain);
+  };
+ }
+ function drawConnector(container,s){
+  const hints=[];
+  if(!s.available)hints.push(uiText("Запустите клиент Tailscale и проверьте поддержку App Connector в его версии."));
+  else if(!s.cloud)hints.push(uiText("Поддержка App Connector на этом сервере управления не подтверждена. Включение недоступно."));
+  else{
+   if(!s.online)hints.push(uiText("Подключите роутер к сети Tailscale."));
+   if(!s.tagged)hints.push(uiText("Назначьте роутеру тег коннектора в Tailscale. Смена тега может повлиять на права доступа."));
+   if(!s.forwarding)hints.push(uiText("Проверьте пересылку IP-пакетов на роутере."));
+  }
+  const enabled=s.enabled,canChange=enabled?s.can_disable:s.available&&s.cloud&&s.online&&s.tagged&&s.forwarding&&s.can_enable;
+  if(!canChange&&!hints.length)hints.push(uiText("Невозможно изменить роль App Connector. Проверьте требования и обновите список."));
+  container.innerHTML=`<div class="section-heading"><h2>${uiText("Через этот роутер")}</h2>
+    <span class="status-badge ${enabled?'good':''}">${enabled?uiText("Включено"):s.available?uiText("Выключено"):uiText("Нет данных")}</span></div>
+   <p>${uiText("Другие устройства Tailscale смогут открывать выбранные сайты через этот роутер. Домены и разрешения задаются в консоли Tailscale.")}</p>
+   ${hints.length?`<div class="note warn">${hints.join(' ')}</div>`:''}
+   <div class="site-actions">
+    ${canChange?`<button id="site-role" type="button">${enabled?uiText("Выключить App Connector"):uiText("Включить App Connector")}</button>`:''}
+    <a target="_blank" rel="noopener noreferrer" href="https://tailscale.com/docs/features/app-connectors/how-to/setup">${uiText("Как настроить App Connector")}</a>
+   </div>
+   ${enabled?`<h3>${uiText("Домены коннектора")}</h3>
+    ${s.routes_known&&s.domains.length?`<ul class="site-list">${s.domains.map(d=>`<li><bdi>${E(d.name)}</bdi><small>${uiText("Адресов")} · ${d.routes}</small></li>`).join('')}</ul>
+    ${s.truncated?`<p>${uiText("Показана только часть списка.")}</p>`:''}
+    <p class="muted small">${uiText("Обнаруженные адреса ещё не подтверждают одобрение маршрутов. Проверьте его на сервере и откройте сайт с другого устройства.")}</p>`:
+    `<p class="muted">${s.routes_known&&!s.truncated?uiText("Коннектор пока не обнаружил домены."):uiText("Нет данных об обнаруженных доменах.")}</p>`}`:''}`;
+  const control=$('#site-role',container);
+  if(control)control.onclick=()=>plan('app_connector',{enabled:!enabled,revision:s.revision},undefined,{snapshot:()=>control.isConnected?s.revision:null});
+ }
+ async function load(){
+  const root=$('#site-routes'),request=++generation,owner=session;
+  if(!root)return;
+  settingsEditors.delete('site-form');
+  const status=$('#site-status'),error=$('#site-error'),container=$('#site-content'),refresh=$('#site-refresh');
+  const current=()=>root.isConnected&&generation===request&&owner===session&&session.authenticated;
+  const connector=$('[data-site-view="connector"]',root).getAttribute('aria-pressed')==='true';
+  error.textContent='';
+  container.replaceChildren();
+  refresh.disabled=true;
+  status.textContent=job?uiText("Выполняется"):uiText("Загрузка…");
+  if(root.hidden||job)return;
+  container.setAttribute('aria-busy','true');
+  try{
+   const state=await api(connector?'/api/app-connector':'/api/site-routes');
+   if(!current())return;
+   validate(state,connector);
+   if(connector)drawConnector(container,state);
+   else drawNative(container,state);
+  }catch(e){
+   if(!current())return;
+   error.textContent=e.status===404?uiText("Обновите панель для работы с маршрутами сайтов."):e.message;
+  }finally{
+   if(current()){
+    status.textContent='';
+    refresh.disabled=false;
+    container.setAttribute('aria-busy','false');
+   }
+  }
+ }
+ return {bind,load,matches,pending:j=>job===j,start(j){job=j;void load()},finish(){job=null;void load()},reset(){job=null;generation++}};
+})();
+
+function actionEditor(action){
+ if(action==='public_routes')return publicRoutes;
+ if(action==='device_egress')return deviceEgress;
+ if(action==='site_route'||action==='app_connector')return siteRoutes;
+}
+
 
 // The dashboard owns the active exit. Never infer a working path from Online.
 const exitFailover=(()=>{
@@ -458,7 +647,173 @@ function exitView(){const s=data.tailscale,p=s.prefs,selected=p.ExitNodeID||p.Ex
 function peersView(){
  if(wakePanel.active())return wakePanel.view();
  const all=[{...data.tailscale.self,Online:data.tailscale.online,is_self:true},...data.tailscale.peers];const peers=all.filter(n=>[n.HostName,n.DNSName,...(n.TailscaleIPs||[]),data.devices?.[n.ID]?.notes].join(' ').toLowerCase().includes(query.toLowerCase()));return intro(uiText("Клиенты"),uiText("Клиенты сети Tailscale, их веб-интерфейсы и ваши личные заметки."))+wakePanel.tabs()+`<section class="surface"><div class="section-heading"><h2>${uiText("Узлы сети")} <span class="pill">${all.length}</span></h2><input id="peer-search" class="search" type="search" aria-label="${uiText("Найти клиента")}" placeholder="${uiText("Имя, IP или заметка")}" value="${E(query)}"></div>${peerTable(peers)}<p class="device-help">${uiText("«Панель» открывает управление этим роутером. «Веб» — адрес другого узла, обычно Tailscale :5252. Это ссылка, а не подтверждение доступности: нужен включённый веб-клиент и доступ через Tailscale. На Headscale 0.29.7 встроенный веб-клиент работает для просмотра сведений. Другой адрес и заметку можно задать в карточке.")}</p></section>`}
-function routesView(){const p=data.tailscale.prefs;return intro(uiText("Подсети и DNS"),uiText("Управление маршрутами клиента без перезаписи остальных параметров."), `<a class="button-link" href="#lan-access">${uiText("Настроить доступ устройств")}</a>`)+`<div class="split"><section class="surface"><h2>${uiText("Маршруты подсетей")}</h2><form id="routes-form"><label>${uiText("Подсети за этим роутером")}<textarea name="routes" spellcheck="false" placeholder="192.168.10.0/24">${E((p.AdvertiseRoutes||[]).filter(x=>!x.endsWith('/0')).join('\n'))}</textarea></label><p class="muted small">${uiText("По одной сети в строке. После объявления разрешите маршруты в консоли сервера.")}</p><button type="submit" class="primary">${uiText("Проверить маршруты")}</button></form><div class="keyline"></div><form id="route-options">${check('accept_routes',uiText("Принимать маршруты других устройств"),uiText("Использовать доступные подсети вашей сети Tailscale."),p.RouteAll)}${check('snat',uiText("SNAT для маршрутов подсетей"),uiText("Подменять адрес источника при доступе из Tailscale в локальные сети."),!p.NoSNAT)}${check('stateful',uiText("Фильтрация перенаправленных соединений"),uiText("Отслеживать состояния соединений между интерфейсами."),!p.NoStatefulFiltering)}<div class="form-actions"><button type="submit">${uiText("Сохранить параметры")}</button></div></form></section><section class="surface"><h2>${uiText("DNS и доступ")}</h2><form id="dns-form">${check('accept_dns',uiText("Принимать DNS с сервера"),uiText("На Keenetic обычно выключено, чтобы сохранить штатный DNS роутера."),p.CorpDNS)}${check('shields_up',uiText("Блокировать входящие подключения"),uiText("Узел останется в сети, но перестанет принимать входящие подключения от пиров."),p.ShieldsUp)}<div class="form-actions"><button type="submit">${uiText("Сохранить DNS и доступ")}</button></div></form><div class="note">${uiText("Настройки DHCP и DNS в самой KeeneticOS эта панель не заменяет.")}</div><div class="keyline"></div><h3>${uiText("Объявленные другими узлами сети")}</h3>${pairs(data.tailscale.peers.filter(n=>n.PrimaryRoutes?.length).map(n=>[n.HostName,E(n.PrimaryRoutes.join(', '))]))}</section></div>`}
+// Public IPv4 advertisements are independent of default routes. A manually
+// entered prefix must never take ownership of an address maintained by DNS.
+const publicRoutes=(()=>{
+ let generation=0,job=null;
+ const malformed=()=>Error(uiText("Роутер вернул неполный ответ. Проверьте соединение."));
+ const items=(values,max)=>Array.isArray(values)&&values.length<=max&&values.every(x=>typeof x==='string'&&x.length>0&&x.length<=253);
+ function supported(){
+  const match=/^v?(\d+)\.(\d+)\./.exec(data.panel_version||session.version||'');
+  return !match||Number(match[1])>1||Number(match[1])===1&&Number(match[2])>=17;
+ }
+ function view(){
+  const accept=`<form id="accept-routes-form">
+   ${check('accept_routes',uiText("Принимать маршруты"),uiText("Использовать разрешённые сервером маршруты других устройств без выбора Exit Node."),data.tailscale.prefs.RouteAll)}
+   <div id="accept-lan" class="note warn" hidden>${uiText("Для доступа устройств из LAN нужен приём маршрутов. Сначала измените правила в разделе")} <a href="#lan-access">${uiText("Доступ устройств")}</a>.</div>
+   <div class="form-actions"><button type="submit">${uiText("Сохранить приём маршрутов")}</button></div>
+  </form>`;
+  if(!supported())return `<section class="surface">${accept}</section>`;
+  return `<div class="split" id="route-directions">
+   <section class="surface">
+    <h2>${uiText("Через другие устройства")}</h2>${accept}
+    <div class="keyline"></div>
+    <div id="egress-section"><p class="muted">${uiText("Получение политик подключений…")}</p></div>
+   </section>
+   <section class="surface" id="public-routes" aria-labelledby="public-title">
+    <div class="section-heading"><h2 id="public-title">${uiText("Через этот роутер")}</h2>
+     <button type="button" class="icon-button" id="public-refresh" title="${uiText("Обновить")}" aria-label="${uiText("Обновить")}">${icon('refresh')}</button></div>
+    <div id="public-status" role="status"></div><div id="public-error" class="error" role="alert"></div>
+    <div id="public-content"></div>
+   </section>
+  </div>`;
+ }
+ function manualPrefix(value){
+  if(value.includes('/'))return value;
+  if(/^\d+(?:\.\d+){3}$/.test(value))return value+'/32';
+  if(value.includes(':')&&/^[a-f0-9:.]+$/i.test(value))return value+'/128';
+  return value;
+ }
+ function manualParams(values,form){
+  const manual=values.routes.split(/[\n,]+/).map(x=>x.trim()).filter(Boolean).map(manualPrefix);
+  return {routes:[...new Set([...manual,...(form.managedRoutes||[])])]};
+ }
+ function updateManual(state){
+  const form=$('#routes-form'),editor=settingsEditors.get(form.id);
+  const old=form.managedRoutes||[],owned=state.owned;
+  const unsafe=state.pending||state.drift;
+  $('[type=submit]',form).disabled=unsafe;
+  $('#manual-protected').hidden=!unsafe;
+  form.managedRoutes=owned;
+  if(editor.changed())return;
+  const previous=form.elements.routes.value.split('\n').filter(x=>x&&!old.includes(x)&&!owned.includes(x));
+  form.elements.routes.value=previous.join('\n');
+  editor.saved(editor.snapshot());
+ }
+ function setAccept(state){
+  const form=$('#accept-routes-form'),editor=settingsEditors.get(form.id);
+  const box=form.elements.accept_routes;
+  if(state&&(!editor.changed()||state.lan_required&&state.accept)){
+   box.checked=state.accept;
+   editor.saved(editor.snapshot());
+  }
+  const required=state?.lan_required===true;
+  $('#accept-lan').hidden=!required;
+  box.disabled=required&&state.accept;
+  $('[type=submit]',form).disabled=box.disabled;
+ }
+ function entriesOf(text){
+  const lines=text.split(/[,\n]+/).map(x=>x.trim()).filter(Boolean);
+  if(lines.length>32)return null;
+  const unique=new Set();
+  for(const raw of lines){
+   if(/[^a-zA-Z0-9./-]/.test(raw))return null;
+   const item=raw.toLowerCase(),ip=/^(\d+(?:\.\d+){3})(?:\/(2[4-9]|3[0-2]))?$/.exec(item);
+   if(ip){
+    const octets=ip[1].split('.').map(Number),bits=Number(ip[2]||32);
+    if(octets.some(n=>n>255)||octets.join('.')!==ip[1]||octets[3]%2**(32-bits)!==0)return null;
+    unique.add(ip[1]+'/'+bits);
+   }else{
+    const domain=item.replace(/\.$/,''),parts=domain.split('.');
+    if(domain.length>253||parts.length<2||!/^[a-z0-9-]*[a-z]/.test(parts.at(-1))||
+     parts.some(x=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(x)))return null;
+    unique.add(domain);
+   }
+  }
+  return [...unique];
+ }
+ function matches(params,preview){
+  const changes=preview?.changes;
+  if(!preview?.id||!Array.isArray(changes)||changes.length!==3)return false;
+  const [toggle,entries,announced]=changes;
+  return toggle?.name==='Раздавать маршруты'&&toggle.after===params.enabled&&
+   entries?.name==='Список адресов и доменов'&&JSON.stringify(entries.after)===JSON.stringify(params.entries)&&
+   announced?.name==='Объявляемые подсети'&&items(announced.after,64)&&
+   announced.after.every(x=>!x.endsWith('/0')&&/^[\da-fA-F:.]+\/\d+$/.test(x));
+ }
+ function draw(root,state){
+  const warnings=[];
+  if(state.pending)warnings.push(uiText("Результат предыдущей записи неизвестен. Сверьте маршруты перед повторным применением."));
+  if(state.drift)warnings.push(uiText("Объявленные маршруты изменены вне панели. Проверьте список и примените нужные настройки."));
+  if(state.degraded)warnings.push(uiText("Не удалось обновить адреса по DNS. Проверьте домены и соединение."));
+  root.innerHTML=`<form id="public-routes-form">
+   ${check('enabled',uiText("Раздавать маршруты"),uiText("Предоставить доступ к выбранным адресам через этот роутер без раздачи всего интернета."),state.enabled)}
+   <label>${uiText("Список адресов и доменов")}<textarea name="entries" rows="4" placeholder="example.org" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="public-help public-error">${E(state.entries.join('\n'))}</textarea></label>
+   <p class="muted small" id="public-help">${uiText("По одной записи в строке, до 32 точных доменов, внешних IPv4 или сетей /24–/32. Поддомены указывайте отдельно. Всего до 64 маршрутов с учётом ручных.")}</p>
+   <p class="muted small">${uiText("Роутер обновляет IPv4 доменов по DNS. Сайты с общим IP тоже могут сменить маршрут. Проверьте одобрение и доступ в Headscale или Tailscale.")}</p>
+   ${warnings.length?`<div class="note warn">${warnings.join(' ')}</div>`:''}
+   <div class="form-actions"><button type="submit" class="primary">${uiText("Проверить и применить")}</button></div>
+  </form>
+  ${state.owned.length?`<details id="public-owned"><summary>${uiText("Адреса под управлением панели")} · ${state.owned.length}</summary><ul>${state.owned.map(cidr=>`<li>${E(cidr)}</li>`).join('')}</ul></details>`:''}`;
+  const form=$('#public-routes-form',root),error=$('#public-error'),input=form.elements.entries;
+  decorateFields(form);
+  bindSettingsForm(form,['enabled','entries'],'public_routes',({enabled,entries})=>{
+   const values=entriesOf(entries);
+   if(!values||enabled&&!values.length){
+    error.textContent=uiText("Укажите до 32 точных доменов, внешних IPv4 или сетей от /24 до /32.");
+    input.setAttribute('aria-invalid','true');input.focus();return null;
+   }
+   return {enabled,entries:values,revision:state.revision};
+  });
+  const clear=()=>{error.textContent='';input.removeAttribute('aria-invalid')};
+  form.oninput=clear;
+  $('.draft-actions button',form).addEventListener('click',clear);
+  setAccept(state);
+  updateManual(state);
+ }
+ async function load(){
+  const root=$('#public-content'),request=++generation,owner=session;
+  if(!root)return;
+  const current=()=>root.isConnected&&generation===request&&owner===session&&session.authenticated;
+  const status=$('#public-status'),error=$('#public-error'),button=$('#public-refresh');
+  settingsEditors.delete('public-routes-form');
+  root.replaceChildren();
+  error.textContent='';
+  button.disabled=true;
+  root.setAttribute('aria-busy','true');
+  status.textContent=job?uiText("Выполняется"):uiText("Загрузка…");
+  if(job)return;
+  try{
+   const state=await api('/api/public-routes');
+   if(!current())return;
+   if(typeof state?.revision!=='string'||!/^[a-f0-9]{64}$/.test(state.revision)||!items(state.entries,32)||!items(state.owned,64)||
+    !['enabled','accept','lan_required','pending','drift','degraded'].every(k=>typeof state[k]==='boolean'))throw malformed();
+   draw(root,state);
+  }catch(e){
+   if(!current())return;
+   error.textContent=e.status===404?uiText("Обновите панель для работы с публичными маршрутами."):e.message;
+  }finally{
+   if(current()){
+    status.textContent='';
+    button.disabled=false;
+    root.setAttribute('aria-busy','false');
+   }
+  }
+ }
+ function bind(){
+  const button=$('#public-refresh');
+  if(!button)return;
+  button.onclick=()=>{
+   if(settingsEditors.get('public-routes-form')?.changed()&&!window.confirm(uiText("Обновить данные и сбросить несохранённые изменения?")))return;
+   void load();
+  };
+  void load();
+  void loadEgress();
+ }
+ return {view,bind,manualParams,matches,load,pending:j=>job===j,start(j){job=j;void load()},finish(){job=null;void load();void refresh()},reset(){job=null;generation++}};
+})();
+
+function routesView(){const p=data.tailscale.prefs;return intro(uiText("Подсети и DNS"),uiText("Управление маршрутами клиента без перезаписи остальных параметров."), `<a class="button-link" href="#lan-access">${uiText("Настроить доступ устройств")}</a>`)+publicRoutes.view()+`<div class="split"><section class="surface"><h2>${uiText("Маршруты подсетей")}</h2><form id="routes-form"><label>${uiText("Подсети за этим роутером")}<textarea name="routes" spellcheck="false" placeholder="192.168.10.0/24">${E((p.AdvertiseRoutes||[]).filter(x=>!x.endsWith('/0')).join('\n'))}</textarea></label><p class="muted small">${uiText("Для локальных сетей и отдельных адресов. Укажите по одной записи в строке. Для IP без маски панель добавит /32 или /128. Разрешите маршруты на сервере.")}</p><div id="manual-protected" class="note warn" hidden>${uiText("Сначала сверьте раздачу публичных маршрутов и обновите список.")}</div><button type="submit" class="primary">${uiText("Проверить маршруты")}</button></form><div class="keyline"></div><form id="route-options">${check('snat',uiText("SNAT для маршрутов подсетей"),uiText("Подменять адрес источника при доступе из Tailscale в локальные сети."),!p.NoSNAT)}${check('stateful',uiText("Фильтрация перенаправленных соединений"),uiText("Отслеживать состояния соединений между интерфейсами."),!p.NoStatefulFiltering)}<div class="form-actions"><button type="submit">${uiText("Сохранить параметры")}</button></div></form></section><section class="surface"><h2>${uiText("DNS и доступ")}</h2><form id="dns-form">${check('accept_dns',uiText("Принимать DNS с сервера"),uiText("На Keenetic обычно выключено, чтобы сохранить штатный DNS роутера."),p.CorpDNS)}${check('shields_up',uiText("Блокировать входящие подключения"),uiText("Узел останется в сети, но перестанет принимать входящие подключения от пиров."),p.ShieldsUp)}<div class="form-actions"><button type="submit">${uiText("Сохранить DNS и доступ")}</button></div></form><div class="note">${uiText("Настройки DHCP и DNS в самой KeeneticOS эта панель не заменяет.")}</div><div class="keyline"></div><h3>${uiText("Объявленные другими узлами сети")}</h3>${pairs(data.tailscale.peers.filter(n=>n.PrimaryRoutes?.length).map(n=>[n.HostName,E(n.PrimaryRoutes.join(', '))]))}</section></div>`}
 function nativeView(){
  const button=`<a id="native-web-link" href="${E(routerWebURL('/'))}" target="_blank" rel="noopener noreferrer">${uiText("Веб-конфигуратор роутера")}</a><button type="button" id="native-check">${uiText("Проверить подключение")}</button>`;
  return intro(uiText("Подключение Keenetic"),uiText("Регистрация туннеля Tailscale в KeeneticOS."),button)+
@@ -1648,8 +2003,10 @@ async function plan(action,params={},revision,editor=null){
    else if(savedDraft?.editor===lanDraft&&lanDraft)toast(uiText("Правила были изменены. Проверьте их ещё раз."));
    return;
   }
-  if(action==='device_egress'&&(!preview.id||preview.changes?.length!==1||preview.changes[0]?.name!==params.mac)){
-   if(preview.id)await api('/api/actions/cancel',{plan_id:preview.id});
+  if((action==='device_egress'&&(!preview?.id||preview.changes?.length!==1||preview.changes[0]?.name!==params.mac))||
+     (action==='public_routes'&&!publicRoutes.matches(params,preview))||
+     (actionEditor(action)===siteRoutes&&!siteRoutes.matches(action,params,editor,preview))){
+   if(preview?.id)await api('/api/actions/cancel',{plan_id:preview.id});
    throw Error(uiText("Роутер вернул неполный ответ. Проверьте соединение."));
   }
   $('#confirm-title').textContent=reboot?uiText("Перезагрузить роутер?"):uiText("Проверка изменений");
@@ -1657,7 +2014,7 @@ async function plan(action,params={},revision,editor=null){
   if(reboot){
    $('#confirm-changes').replaceChildren();
    if(hasDrafts())$('#confirm-description').append(' '+uiText("Несохранённые изменения могут быть потеряны."));
-  }else $('#confirm-changes').innerHTML=preview.changes.length?preview.changes.map(c=>`<div class="change-row"><strong>${E(labels[c.name]||panelMessage(c.name))}</strong><span class="before">${E(formatValue(c.before,c.name))}</span><span class="after">→ ${E(formatValue(c.after,c.name))}</span></div>`).join(''):`<div class="note">${uiText("Изменений не требуется.")}</div>`;
+  }else $('#confirm-changes').innerHTML=preview.changes.length?preview.changes.map(c=>`<div class="change-row"><strong>${E(labels[c.name]||panelMessage(c.name))}</strong><span class="before">${E(formatValue(c.before,c.name,action))}</span><span class="after">→ ${E(formatValue(c.after,c.name,action))}</span></div>`).join(''):`<div class="note">${uiText("Изменений не требуется.")}</div>`;
   $('#confirm-error').textContent='';
   $('#confirm-apply').hidden=false;
   $('#confirm .dialog-actions [value=cancel]').textContent=uiText("Отмена");
@@ -1673,15 +2030,21 @@ async function plan(action,params={},revision,editor=null){
   $('#confirm').showModal();
   if(reboot)$('#confirm .dialog-actions [value=cancel]').focus();
  }catch(e){
-  if(action==='device_egress'){
-   if(!origin.isConnected||!session.authenticated)return;
-   void deviceEgress.load();
+  if(actionEditor(action)){
+   if(!origin.isConnected||!session.authenticated||savedDraft?.snapshot!==editor?.snapshot())return;
+   if(action==='public_routes'){
+    $('#public-error').textContent=e.message;
+    return;
+   }
+   if(action==='site_route'&&params.operation==='add'&&e.status===400)return editor.reject(e.message);
+   void actionEditor(action).load();
   }
   toast(e.message,true)
  }finally{preparingPlan=false;}
 }
-function formatValue(x,field){
- if(field==='Резервный выход'&&x==='Выкл.')return uiText(x);
+function formatValue(x,field,action){
+ if((field==='Резервный выход'||action==='site_route')&&x==='Выкл.')return uiText(x);
+ if(action==='egress'&&['XKeen — по правилам роутера','XKeen — весь TCP/UDP через прокси','Как настроено в роутере','Основной провайдер — напрямую'].includes(x))return uiText(x);
  if(typeof x==='string'&&field.startsWith('Ограничения IPv4 · ')){
   return x.replace(/Все протоколы|Без ограничений|Пн|Вт|Ср|Чт|Пт|Сб|Вс/g,word=>panelMessage(word));
  }
@@ -1698,8 +2061,8 @@ function networkIdentity(d){
  return JSON.stringify([d.tailscale.self?.ID,d.tailscale.prefs?.ControlURL]);
 }
 function clearNetworkView(){
- if(pendingPlan?.action==='device_egress'&&!$('#confirm-apply').disabled)$('#confirm').close();
- deviceEgress.reset();
+ if(actionEditor(pendingPlan?.action)&&!$('#confirm-apply').disabled)$('#confirm').close();
+ deviceEgress.reset();siteRoutes.reset();publicRoutes.reset();
  session={...session};
  data=activeDevice=lanDraft=refreshBusy=null;
  query='';wakePanel.reset();settingsEditors.clear();
@@ -1715,7 +2078,7 @@ function clearNetworkView(){
 }
 async function showJob(id,savedDraft=null,action=null){
  const job={id,savedDraft,action};
- if(action==='device_egress')deviceEgress.start(job);
+ actionEditor(action)?.start(job);
  if(changesNetwork(action)){
   profileJob=job;
   clearNetworkView();
@@ -1736,7 +2099,7 @@ async function showJob(id,savedDraft=null,action=null){
 async function pollJob(job){
  const native=job.action==='native_create';
  const reboot=job.action==='router_reboot';
- const egress=deviceEgress.pending(job);
+ const manager=actionEditor(job.action),egress=manager?.pending(job);
  const switching=profileJob===job;
  const clientUpdate=['update_client','update_awg','install_awg','awg','awg_rollback','restore_official'].includes(job.action)&&session.authenticated;
  if(job!==activeJob&&!native&&!clientUpdate&&!switching&&!egress)return;
@@ -1759,9 +2122,9 @@ async function pollJob(job){
    return;
   }
   if(egress){
-   if(!deviceEgress.pending(job))return;
+   if(!manager?.pending(job))return;
    if(!['running','done','error','interrupted'].includes(j?.state))throw Error(uiText("Результат пока неизвестен"));
-   if(j.state!=='running')deviceEgress.finish();
+   if(j.state!=='running')manager.finish();
   }
   if(switching){
    if(profileJob!==job)return;
@@ -1822,7 +2185,7 @@ async function pollJob(job){
    if(!egress)await refresh(false,{savedDraft:j.state==='done'?job.savedDraft:null,updatedClient:clientUpdate});
   }
  }catch(e){
-  if(deviceEgress.pending(job))deviceEgress.finish();
+  if(manager?.pending(job))manager.finish();
   if(profileJob===job){profileJob=null;void refresh(false,{});}
   if(native&&nativeJobId===job.id){nativeJobId=null;void checkNativeConnection();}
   if(job===activeJob){
@@ -1870,22 +2233,23 @@ function bindSettingsForm(form,names,action='settings',params=values=>values){
  form.onsubmit=event=>{
   event.preventDefault();
   const values=read();
-  if(form.id==='routes-form')values.routes=values.routes.split(/[\n,]+/).map(x=>x.trim()).filter(Boolean);
-  return plan(action,params(values),undefined,editor);
+  const request=form.id==='routes-form'?publicRoutes.manualParams(values,form):params(values);
+  if(request)return plan(action,request,undefined,editor);
  };
 }
 function bindView(){
  const refreshButton=$('#refresh');
  if(refreshButton)refreshButton.onclick=refreshOverview;
  settingsEditors.clear();const root=$('#main');const notices=$('#update-notices',root);if(notices)notices.onclick=onUpdateNoticeClick;$$('[data-copy-address]',root).forEach(b=>b.onclick=()=>copyAddress(b.dataset.copyAddress,b));$$('[data-action]',root).forEach(b=>b.onclick=()=>plan(b.dataset.action));$$('[data-exit]',root).forEach(b=>b.onclick=()=>plan('settings',{exit_node:b.dataset.exit}));$$('[data-diag]',root).forEach(b=>b.onclick=()=>diagnose(b.dataset.diag));$$('[data-ping]',root).forEach(b=>b.onclick=()=>diagnose('ping',b.dataset.ping));$$('[data-job]',root).forEach(b=>b.onclick=()=>showJob(b.dataset.job));$$('[data-device]',root).forEach(b=>b.onclick=()=>openDevice(b.dataset.device));
-const forms={'exit-options':['allow_lan'],'advertise-form':['advertise_exit'],'route-options':['accept_routes','snat','stateful'],'dns-form':['accept_dns','shields_up'],'advanced-form':['hostname','netfilter','ssh','webclient']};forms['routes-form']=['routes'];
+const forms={'exit-options':['allow_lan'],'advertise-form':['advertise_exit'],'accept-routes-form':['accept_routes'],'route-options':['snat','stateful'],'dns-form':['accept_dns','shields_up'],'advanced-form':['hostname','netfilter','ssh','webclient']};forms['routes-form']=['routes'];
 for(const [id,names] of Object.entries(forms)){
  const form=$('#'+id);if(form)bindSettingsForm(form,names);
 }
 if($('#ping-form'))$('#ping-form').onsubmit=e=>{e.preventDefault();diagnose(e.target.elements.kind.value,e.target.elements.target.value)};
 if($('#connect-form'))$('#connect-form').onsubmit=e=>{e.preventDefault();const f=e.target,params=fields(f,['server','hostname','auth_key']);plan('connect',params);f.elements.auth_key.value=''};
+if(page==='routes')publicRoutes.bind();
 if(page==='peers')wakePanel.bind();
-if(page==='exit'){exitFailover.bind();deviceEgress.bind()}
+if(page==='exit'){exitFailover.bind();deviceEgress.bind();siteRoutes.bind()}
 if($('#peer-search'))$('#peer-search').oninput=e=>{query=e.target.value;const cursor=e.target.selectionStart;$('#main').innerHTML=peersView();bindView();$('#peer-search').focus();$('#peer-search').setSelectionRange(cursor,cursor)};
 if($('#load-logs')){$('#load-logs').onclick=loadLogs;$('#log-kind').onchange=loadLogs}
 if($('#create-backup'))bindBackups();
@@ -1986,7 +2350,7 @@ function showLogin(guest=null){
  // Login and first setup both need the fresh guest session. On logout
  // or a failed session load, discard the previous session immediately.
  session=guest||{configured:session.configured,authenticated:false};
- deviceEgress.reset();
+ deviceEgress.reset();siteRoutes.reset();publicRoutes.reset();
  clearInterval(awgTrialTimer);
  data=activeDevice=activeJob=pendingPlan=lanDraft=profileJob=null;resetTraffic();panelMonitor.reset();serveTab='router';
  query='';wakePanel.reset();settingsEditors.clear();
@@ -2128,7 +2492,7 @@ $('#confirm-apply').onclick=async()=>{
  const button=$('#confirm-apply'), preview=pendingPlan;
  if(!preview||button.disabled)return;
  const reboot=preview.action==='router_reboot';
- const egress=preview.action==='device_egress';
+ const egress=actionEditor(preview.action);
  if(egress&&preview.savedDraft.editor.snapshot()!==preview.savedDraft.snapshot){
   $('#confirm').close();
   toast(uiText("Настройки изменились. Проверьте их ещё раз."),true);
@@ -2164,7 +2528,7 @@ $('#confirm-apply').onclick=async()=>{
    return;
   }
   if((egress||['wake','exit_failover'].includes(preview.action))&&pendingPlan===preview){
-    if(egress)void deviceEgress.load();
+    if(egress)void egress.load();
     if(preview.action==='exit_failover')void refresh();
    pendingPlan=null;
    button.hidden=true;
@@ -2311,7 +2675,48 @@ setInterval(()=>{if(!document.hidden)refresh(false)},5000);
 boot();
 
 function icon(name){const paths={mail:'<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 7 9-7"/>',search:'<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>',lan:'<rect x="8" y="2" width="8" height="6" rx="1"/><path d="M12 8v4M5 16v-4h14v4"/><rect x="1.5" y="16" width="7" height="5.5" rx="1"/><rect x="15.5" y="16" width="7" height="5.5" rx="1"/>',copy:'<rect x="8" y="6" width="12" height="16" rx="1"/><path d="M16 3H4v15"/>',wifi:'<path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8 16a6 6 0 0 1 8 0"/><circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/>',monitor:'<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',globe:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 6.5h14M5 17.5h14"/>',devices:'<rect x="2" y="4" width="14" height="10" rx="1"/><path d="M7 14v5M4 19h10"/><rect x="18" y="8" width="4" height="12" rx="1"/>',shield:'<path d="M12 2 21 6v6c0 5-5 8-9 10-4-2-9-5-9-10V6Z"/>',settings:'<path d="m9 3-.7 2.3-2 .9-2.2-.5-2 3.5 1.6 1.8v2.2L2.1 15l2 3.5 2.2-.5 2 .9L9 21h4l.7-2.1 2-.9 2.2.5 2-3.5-1.6-1.8V11l1.6-1.8-2-3.5-2.2.5-2-.9L13 3Z"/><circle cx="11" cy="12" r="3"/>',external:'<path d="M14 3h7v7M21 3l-11 11M10 4H4v16h16v-6"/>',edit:'<path d="m15 4 5 5-11 11H4v-5ZM13 6l5 5"/>',pulse:'<path d="M2 15h5l3-10 4 15 3-9 2 4h3"/>',refresh:'<path d="M20 10a8 8 0 1 0 0 6M20 3v7h-7"/>',theme:'<circle cx="12" cy="12" r="9"/><path d="M12 3v18"/>',menu:'<path d="M3 6h18M3 12h18M3 18h18"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',arrow:'<path d="m12 5-7 7 7 7M5 12h15"/>',eyeOff:'<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M1 12Q4.5 4 12 4T23 12Q19.5 20 12 20T1 12ZM7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0Z"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M3 21 21 3"/>',eye:'<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',route:'<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M5 7v9a3 3 0 0 0 3 3h9M19 17V8a3 3 0 0 0-3-3H7"/>'};return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths[name]||paths.globe}</svg>`}
-async function loadEgress(){const root=$('#egress-section');try{const value=await api('/api/egress');if(!root?.isConnected)return;root.innerHTML=`<h3>${uiText("Через что раздавать интернет")}</h3><p class="muted small">${uiText("Выход для устройств, которые выбрали этот роутер как Exit node.")}</p><form id="egress-form"><label>${uiText("Подключение или политика")}<select name="target" aria-label="${uiText("Выход для клиентов Exit node")}">${value.choices.map(x=>`<option value="${E(x.id)}" ${x.id===value.current.target?'selected':''} ${!x.available?'disabled':''}>${E(['system','xkeen'].includes(x.id)?uiText(x.label):x.label)}${x.available?'':` ${uiText("— нет подключения")}`}</option>`).join('')}</select></label><p class="egress-status">${uiText("Сейчас:")} ${E(['system','xkeen'].includes(value.current.target)?uiText(value.current.label):value.current.label)}.</p><div class="form-actions"><button type="submit" class="primary">${uiText("Проверить и применить")}</button></div></form><div class="note">${uiText("LAN и связь между устройствами Tailscale сохраняются. VPN выбирается через его политику Keenetic. При отказе выбранного выхода другой провайдер не используется. IPv6 без рабочего выхода блокируется.")}</div>`;decorateFields(root);bindSettingsForm($('#egress-form'),['target'],'egress')}catch(e){if(root?.isConnected)root.textContent=e.message}}
+function egressLabel(id,label){
+ if(['system','xkeen','xkeen-rules'].includes(id)||label==='Основной провайдер — напрямую')return uiText(label);
+ return label;
+}
+async function loadEgress(){
+ const root=$('#egress-section');
+ try{
+  const {current,choices}=await api('/api/egress');
+  if(!root?.isConnected)return;
+  if(!current?.target||!Array.isArray(choices))throw Error(uiText("Роутер вернул неполный ответ. Проверьте соединение."));
+  const known=choices.some(x=>x.id===current.target);
+  const title=egressLabel(current.target,current.label||current.target);
+  const external=page==='routes';
+  root.innerHTML=`<h3>${external?uiText("Выход для внешних адресов"):uiText("Через что раздавать интернет")}</h3>
+   <p class="muted small">${uiText("Выбранная политика действует на все публичные маршруты и всех клиентов этого Exit Node. Локальные сети остаются доступны напрямую.")}</p>
+   <p class="muted small">${uiText("Перед остановкой XKeen отзовите публичные маршруты и выберите другую политику.")}</p>
+   <form id="egress-form">
+    <label>${uiText("Подключение или политика")}
+     <select name="target" aria-label="${external?uiText("Выход для внешних адресов"):uiText("Выход для клиентов Exit node")}" aria-describedby="exit-provider-note">
+      ${known?'':`<option selected disabled value="">${E(title)} ${uiText("— нет подключения")}</option>`}
+      ${choices.map(x=>`<option value="${E(x.id)}" ${x.id===current.target?'selected':''} ${!x.available?'disabled':''}>${E(egressLabel(x.id,x.label))}${!x.available?` ${uiText("— нет подключения")}`:''}</option>`).join('')}
+     </select>
+    </label>
+    <p class="egress-status">${uiText("Сейчас:")} ${E(title)}.</p>
+    <p id="exit-provider-note" class="muted small" role="status"></p>
+    <div class="form-actions"><button type="submit">${uiText("Проверить и применить")}</button></div>
+   </form>`;
+  decorateFields(root);
+  const form=$('#egress-form'),select=form.elements.target,submit=$('[type=submit]',form),note=$('#exit-provider-note');
+  bindSettingsForm(form,['target'],'egress');
+  const update=()=>{
+   const option=choices.find(x=>x.id===select.value);
+   submit.disabled=option?.available!==true;
+   note.textContent=option?.id==='xkeen-rules'?
+    uiText("XKeen выбирает маршрут для внешних адресов, доступных через этот роутер по Tailscale. Явные исключения XKeen идут через основной выход роутера. IPv6 блокируется. Настройки LAN и самого XKeen не меняются."):
+    uiText("LAN и связь между устройствами Tailscale сохраняются. VPN выбирается через его политику Keenetic. При отказе выбранного выхода другой провайдер не используется. IPv6 без рабочего выхода блокируется.");
+  };
+  select.onchange=update;
+  $('.draft-actions button',form).addEventListener('click',update);
+  update();
+ }catch(e){if(root?.isConnected)root.textContent=e.message}
+}
 function openDevice(id){const peer=[data.tailscale.self,...data.tailscale.peers].find(n=>String(n.ID)===id);const card=data.devices?.[id];if(!peer||!card)return;activeDevice={id,revision:card.revision};$('#device-title').textContent=peer.HostName||peer.DNSName||uiText("Устройство");$('#device-addresses').textContent=(peer.TailscaleIPs||[]).join(' · ');const f=$('#device-form');f.elements.notes.value=card.notes||'';f.elements.url.value=card.custom_url||'';f.elements.url.placeholder=card.url||'';$('#device-open').href=deviceURL({...peer,is_self:String(data.tailscale.self.ID)===id},card);$('#device-open').hidden=!$('#device-open').getAttribute('href');$('#device-error').textContent='';$('#device-dialog').showModal()}
 $('#device-form').onsubmit=async e=>{
  e.preventDefault();

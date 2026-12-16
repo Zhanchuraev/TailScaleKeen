@@ -9,7 +9,7 @@ import (
 
 type exitChain struct{ table, name string }
 
-var exitChains = []exitChain{{"mangle", exitMangle}, {"nat", exitNat}, {"filter", exitFilter}, {"nat", "TSP_EXIT_TCP"}}
+var exitChains = []exitChain{{"mangle", exitMangle}, {"nat", exitNat}, {"filter", exitFilter}, {"nat", exitXkeenTCP}}
 
 func (n *networkRuntime) exitRules(tool, table, base string) ([][]string, error) {
 	args := []string{tool, "-t", table, "-S"}
@@ -129,6 +129,8 @@ func (n *networkRuntime) exitReady(specs []exitSpec) (bool, error) {
 			pre := "ACCEPT"
 			if f.Proxy {
 				pre = exitNat
+			} else if f.XKeen != nil {
+				pre = exitXkeenTCP
 			}
 			checks = append(checks, struct {
 				table, base string
@@ -161,7 +163,7 @@ func (n *networkRuntime) exitReady(specs []exitSpec) (bool, error) {
 			if r.priority == "91" {
 				guard = true
 			}
-			if r.priority == "90" && r.table == strconv.Itoa(f.Table) {
+			if r.priority == "90" && (r.table == strconv.Itoa(f.Table) || f.Table == 254 && r.table == "main") {
 				table = true
 			}
 		}
@@ -176,7 +178,7 @@ func (n *networkRuntime) exitReady(specs []exitSpec) (bool, error) {
 			return false, nil
 		}
 		expected := len(f.Excluded) + 3
-		if f.Proxy && f.Enabled {
+		if f.Proxy && f.Enabled || f.XKeen != nil {
 			expected++
 		}
 		count := 0
@@ -366,8 +368,16 @@ func exitInstallRules(f exitSpec, tun string) []exitRule {
 	if f.Proxy {
 		dscp = "61"
 	}
+	if f.XKeen != nil {
+		// Strip peer-supplied DSCP first. TPROXY must set its own local
+		// route mark before we mark packets that return from XKeen.
+		add("mangle", exitMangle, "-j", "DSCP", "--set-dscp", "0")
+		add("mangle", exitMangle, "-p", "udp", "-j", "xkeen")
+	}
 	add("mangle", exitMangle, "-j", "MARK", "--set-xmark", "0x5a000000/0xffffffff")
-	add("mangle", exitMangle, "-j", "DSCP", "--set-dscp", dscp)
+	if f.XKeen == nil {
+		add("mangle", exitMangle, "-j", "DSCP", "--set-dscp", dscp)
+	}
 	if f.Proxy && f.Enabled {
 		add("mangle", exitMangle, "-p", "udp", "-j", "xkeen_force")
 	}
@@ -380,6 +390,11 @@ func exitInstallRules(f exitSpec, tun string) []exitRule {
 				add("nat", exitNat, "-p", "tcp", "-j", "xkeen_force")
 			}
 		} else {
+			if f.XKeen != nil {
+				target = exitXkeenTCP
+				add("nat", exitXkeenTCP, "-p", "tcp", "-j", "xkeen")
+				add("nat", exitXkeenTCP, "-j", "ACCEPT")
+			}
 			for _, dev := range f.Devices {
 				add("nat", exitNat, "-o", dev, "-j", "MASQUERADE")
 			}
@@ -387,13 +402,29 @@ func exitInstallRules(f exitSpec, tun string) []exitRule {
 		}
 		jump("nat", "PREROUTING", "-i", tun, "-s", f.Source, "-m", "mark", "--mark", exitMark, "-j", target)
 	}
-	if !f.Proxy {
+	if f.XKeen != nil {
+		for _, net := range f.Excluded {
+			add("filter", exitFilter, "-d", net, "-j", "RETURN")
+		}
+		add("filter", exitFilter, "-m", "conntrack", "--ctstate", "INVALID,DNAT", "-j", "REJECT")
+		for _, match := range f.XKeen.Bypass {
+			args := []string{"-o", f.XKeen.WAN, "-m", "mark", "--mark", exitMark}
+			args = append(args, match...)
+			add("filter", exitFilter, append(args, "-j", "ACCEPT")...)
+		}
+	} else if !f.Proxy {
 		for _, dev := range f.Devices {
 			add("filter", exitFilter, "-o", dev, "-j", "ACCEPT")
 		}
 	}
 	add("filter", exitFilter, "-j", "REJECT")
-	jump("filter", "FORWARD", "-i", tun, "-s", f.Source, "-m", "mark", "--mark", exitMark, "-j", exitFilter)
+	if f.XKeen != nil {
+		// Catch even packets whose original mark was replaced by CONNMARK
+		// or TPROXY but which did not reach a local socket.
+		jump("filter", "FORWARD", "-i", tun, "-s", f.Source, "-j", exitFilter)
+	} else {
+		jump("filter", "FORWARD", "-i", tun, "-s", f.Source, "-m", "mark", "--mark", exitMark, "-j", exitFilter)
+	}
 	jump("filter", "FORWARD", "-o", tun, "-d", f.Source, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT")
 	jump("mangle", "PREROUTING", "-i", tun, "-s", f.Source, "-j", exitMangle)
 	return rules
@@ -409,7 +440,7 @@ func (n *networkRuntime) installExit(specs []exitSpec) error {
 			}
 		}
 		for _, ch := range exitChains {
-			if ch.name == "TSP_EXIT_TCP" || ch.table == "nat" && !f.NAT {
+			if ch.name == exitXkeenTCP && f.XKeen == nil || ch.table == "nat" && !f.NAT {
 				continue
 			}
 			if e := n.writeCmd(f.Tool, "-t", ch.table, "-N", ch.name); e != nil {

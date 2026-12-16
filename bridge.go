@@ -8,6 +8,9 @@ import (
 
 var actionLabels = map[string]string{
 	"device_egress": "Выход для устройств",
+	"app_connector": "App Connector",
+	"site_route":    "Маршруты сайтов",
+	"public_routes": "Раздавать маршруты",
 	"exit_failover": "Резервный выход",
 	"router_reboot": "Перезагрузка роутера",
 	"wake":          "Пробуждение по сети",
@@ -33,6 +36,17 @@ func (s *Service) readOperation(op string, p M) (any, error) {
 		return nil, E("Роутер занят. Повторите запрос.", 503)
 	}
 	switch op {
+	case "app-connector":
+		return s.appConnector().inspect()
+	case "public-routes":
+		snap, err := s.ts.snapshot(true)
+		if err != nil {
+			return nil, err
+		}
+		return s.publicView(snap)
+	case "site-routes":
+		view, _, err := s.sites().inspect()
+		return view, err
 	case "device-egress":
 		view, _, err := s.devicesExit().inspect()
 		return view, err
@@ -60,6 +74,9 @@ func (s *Service) readOperation(op string, p M) (any, error) {
 }
 
 func (s *Service) checkLANSettings(p, snap M) error {
+	if err := s.protectPublic(p, snap); err != nil {
+		return err
+	}
 	lan := s.lanCurrent()
 	if gs(lan, "mode") == "off" || lanDenyOnly(lan) {
 		return nil
@@ -106,6 +123,14 @@ func (s *Service) plan(fields M) (M, error) {
 		if err := s.planExit(params, nil, record, preview); err != nil {
 			return nil, err
 		}
+	} else if action == "app_connector" {
+		if err := s.appConnector().prepare(params, preview); err != nil {
+			return nil, err
+		}
+	} else if action == "site_route" {
+		if _, err := s.sites().prepare(params, preview); err != nil {
+			return nil, err
+		}
 	} else if action == "device_egress" {
 		change, err := s.devicesExit().prepare(params, preview)
 		if err != nil {
@@ -148,6 +173,10 @@ func (s *Service) plan(fields M) (M, error) {
 		record["prefs_revision"] = policyRevision(gm(snap, "prefs"))
 		record["realm"] = lanPeerRealm(snap)
 		switch action {
+		case "public_routes":
+			if err := s.planPublic(params, snap, record, preview); err != nil {
+				return nil, err
+			}
 		case "exit_failover":
 			if err := s.planExit(params, snap, record, preview); err != nil {
 				return nil, err
@@ -358,7 +387,7 @@ func (s *Service) validatePlan(r M) error {
 	}
 	// Device policies recheck their own revision under the job lock. Restoring
 	// a client to its segment must work even when tailscaled is down.
-	if action != "update_panel" && action != "router_reboot" && action != "device_egress" {
+	if action != "update_panel" && action != "router_reboot" && action != "device_egress" && action != "site_route" && action != "app_connector" {
 		snap, err := s.ts.snapshot(true)
 		if err != nil {
 			return err
@@ -405,6 +434,12 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 	action := gs(r, "action")
 	log(actionLabels[action])
 	switch action {
+	case "app_connector":
+		return s.appConnector().apply(r)
+	case "public_routes":
+		return s.applyPublic(r)
+	case "site_route":
+		return s.sites().apply(r)
 	case "device_egress":
 		return s.devicesExit().apply(r)
 	case "exit_failover":

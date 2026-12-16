@@ -168,6 +168,31 @@ func manageCLI(args []string) error {
 		return runNetworkHook(panelState, name, 2*time.Second, os.Stdout)
 	}
 	s := NewService(panelState)
+	if name == "public-routes-status" {
+		snap, e := s.ts.snapshot(true)
+		if e != nil {
+			return e
+		}
+		v, e := s.publicView(snap)
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(M{"enabled": v["enabled"], "accept": v["accept"], "pending": v["pending"], "entries": len(strList(v["entries"])), "owned": len(strList(v["owned"]))})
+	}
+	if name == "site-routes-status" {
+		v, _, err := s.sites().inspect()
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(v.summary())
+	}
+	if name == "app-connector-status" {
+		v, err := s.appConnector().inspect()
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(v.summary())
+	}
 	if name == "device-egress-status" {
 		view, _, err := s.devicesExit().inspect()
 		if err != nil {

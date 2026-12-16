@@ -1,5 +1,25 @@
 # Изменения
 
+## 1.17.0
+
+**Русский**
+
+- В «Подсети и DNS» появились независимые настройки «Принимать маршруты» и «Раздавать маршруты». В обычном Headscale и Tailscale можно направить отдельные внешние IPv4 через другой роутер без Exit Node. Обновление сохраняет текущие настройки. Одобрение маршрутов и права доступа остаются на сервере.
+- До 32 записей в группе — точные домены, IPv4 или сети от /24 до /32. Всего до 64 префиксов с учётом ручных подсетей. Панель проверяет пересечения и примерно раз в минуту обновляет A-записи через системный DNS. При ошибке убирает адреса, зависящие только от недоступного имени. Общие IP могут затронуть несколько сайтов. Отключение группы сохраняет ручные маршруты и LAN.
+- Публичные маршруты и клиенты Exit Node используют один общий выход. В режиме «XKeen — по правилам роутера» проверяются цепочки Hybrid, порты и основной WAN. Разрешённые исключения выходят напрямую. Перед остановкой или обновлением XKeen выберите другой безопасный выход. [Настройка и ограничения](README.ru.md#публичные-маршруты-без-exit-node).
+- В разделе «Выход в интернет → Маршруты сайтов» можно направить отдельные сайты через выбранный Exit Node. До 32 доменов с поддоменами для клиентов с политикой по умолчанию и DNS роутера. Нужны ОС 5.1 и новее, поддержка маршрутов DNS и OpkgTun в приоритетах подключений.
+- Правило можно приостановить, возобновить или удалить. Панель проверяет пересечения, показывает изменения перед подтверждением и сверяет запись. При несохранённых настройках роутера запись блокируется.
+- Вкладка App Connector позволяет включить роль в облачной сети Tailscale и посмотреть домены и количество обнаруженных адресов. Домены и доступ задаются на сервере.
+
+**English**
+
+- **Subnets and DNS** now has independent **Accept routes** and **Advertise routes** controls. Standard Headscale and Tailscale networks can route individual public IPv4 destinations through another router without an exit node. Upgrading preserves existing settings. Route approval and permissions stay on the controller.
+- Enter up to 32 exact hostnames, IPv4 addresses or /24 to /32 networks. The 64-prefix limit includes manual subnets. The panel checks for overlaps and refreshes A records through system DNS about once a minute. A failed lookup withdraws addresses exclusive to that name. Shared IPs may affect multiple sites. Disabling the group keeps manual routes and LAN prefixes.
+- Public routes and exit node clients share one outbound connection. **XKeen — follow router rules** checks Hybrid chains, listeners and the main WAN. Explicit exceptions go directly. Select a different safe connection before stopping or upgrading XKeen. [Setup and limitations](README.md#public-routes-without-an-exit-node).
+- In Internet access → Site routes, send selected sites through the active exit node. Up to 32 domains and their subdomains apply to clients using the default policy and router DNS. Requires OS 5.1 or later, DNS routes and OpkgTun in connection priorities.
+- Pause, resume or delete individual rules. The panel checks domain overlaps, previews changes and verifies writes. Unsaved router settings block writes.
+- The App Connector tab lets you enable the role on a Tailscale cloud network and inspect domains and learned address counts. Configure domains and permissions on the controller.
+
 ## 1.16.0
 
 **Русский**

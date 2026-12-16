@@ -136,6 +136,26 @@ Listing and adding profiles depend on the installed client’s capabilities. Pro
 
 ## Routes, DNS and LAN access
 
+### Public routes without an exit node
+
+Since 1.17.0, you can send traffic to selected public IPv4 destinations through a home router while keeping the usual path for other traffic. This uses standard subnet routes on [Headscale](https://headscale.net/stable/ref/routes/) or [Tailscale](https://tailscale.com/docs/features/subnet-routers). Neither an exit node nor App Connector is required. Upgrading the panel preserves existing settings and does not enable sharing.
+
+1. **On the router providing access**, open **Subnets and DNS → Outbound connection for public addresses**. Keep the existing routing, select an available Keenetic policy or choose a compatible XKeen mode. The choice applies to all incoming public Tailscale traffic, including any clients already using this router as an exit node.
+2. Under **Via this router**, enable **Advertise routes**. Enter up to 32 exact hostnames, public IPv4 addresses or networks from `/24` to `/32`, one per line. A bare address becomes a `/32`. Review the resulting prefixes and confirm. Continue to manage LAN prefixes and manual routes under **Subnets behind this router**.
+3. **On the controller**, approve the prefixes and check access rules. If you use automatic approval, check its scope. New addresses discovered after DNS changes may need approval too.
+4. **On the receiving router**, open **Subnets and DNS → Via other devices** and enable **Accept routes**. This client setting applies to eligible subnet routes across the tailnet. For computers and phones behind the router, review **Network rules → Device access** and allow the relevant source or subnets. An active LAN access policy can prevent disabling route acceptance.
+5. Check the destination IP and actual path from a client. Verify access to the intended site and the expected connection for unrelated sites. To undo, disable **Advertise routes** on the source. This withdraws only this group’s advertisements for the current profile. Manual routes, local networks, exit node settings and the shared outbound connection remain in place.
+
+**DNS behavior.** The panel queries the router’s system resolver for A records of each exact hostname. Enter `example.com` and `www.example.com` separately. Wildcards, URLs with paths and IPv6 destinations are unsupported here. Routing applies to IP addresses, so unrelated sites sharing a CDN address can follow the same route. A different DNS answer on a client can also leave some requests on their usual path.
+
+All names must resolve to permitted addresses when saving. While connected, the panel checks again about once a minute. If a lookup fails, it withdraws addresses associated only with that name and checks the name again on the next refresh. Duplicate addresses are merged. The limit is 64 advertised prefixes including manual subnets, excluding exit node default routes. Private and reserved addresses and overlaps with manual advertisements, local interfaces, directly connected networks or peer routes are rejected. If an operator withdraws a managed prefix outside the panel, review and save the list again.
+
+**XKeen.** The forced proxy option uses `xkeen_force`. **XKeen — follow router rules** requires IPv4 Hybrid mode, ordinary `xkeen` chains with TCP REDIRECT and UDP TPROXY, local listeners and one supported default WAN route. The panel checks these conditions. Remote proxy availability still needs an end-to-end check. Explicit destination, port and supported IPSet exceptions use the main WAN. Other traffic has no direct fallback. IPv6 is blocked for this exit. If a check finds XKeen unavailable, the panel blocks the exit. Before that check, explicit exceptions can still go directly.
+
+**Before stopping, restarting or upgrading XKeen**, select and confirm a different suitable outbound connection in the panel. Active references to chains and IP sets can prevent their removal. If direct internet access is unacceptable, first withdraw the routes or move clients to a verified alternative. Check availability again after XKeen starts and reselect the desired mode.
+
+### Manual subnets and DNS settings
+
 Settings forms save separately. **Discard changes** resets only the form marked **Unsaved changes**. If you edit a field while the preview is loading, review the new values again. Drafts last only for the current page.
 
 **No response** means the panel could not refresh its data. Retry from the warning to keep your edits. **Offline** means the router responded and reported that its running Tailscale client was offline.
@@ -145,7 +165,7 @@ In **Device access**, a single address such as `192.0.2.7` means `192.0.2.7/32`.
 | Task | How to configure it |
 | --- | --- |
 | Advertise a local network | Open **Subnets and DNS → Subnets behind this router**. Enter one local CIDR per line, for example `192.168.10.0/24`. Click **Review routes**, apply the changes, then approve the advertised routes on your Tailscale or Headscale controller. |
-| Reach networks advertised by other routers | In **Subnets and DNS**, enable **Accept routes from other devices** and click **Save settings**. The advertising peer must be online, its route approved and the tailnet policy must allow the traffic. |
+| Reach networks advertised by other routers | In **Subnets and DNS**, enable **Accept routes** and confirm. The advertising peer must be online, its route approved and the tailnet policy must allow the traffic. |
 | Give one LAN device access | Open **Network rules → Device access**. Under **Keenetic segments**, select the LAN segment. Choose **Per device** as the **Access mode**, then click **+ Add from Keenetic**. Search by name, IP or MAC, choose the device and set **Access for this device**. Click **Review and save**, then **Apply**. Reserve its IP in Keenetic for a persistent rule. |
 | Give different clients different networks | Add a separate client card for each device and tick its permitted subnets. Selecting all destinations on one card applies only to that client. Open **Advanced settings → Remote subnets** to add missing IPv4 networks, or click **Add networks from Tailscale**. |
 | Allow an entire segment | Under **Keenetic segments**, select the segments. Under **Advanced settings → Access mode**, choose **All devices on selected segments**. Review the destination list before applying. Removing a prefix from the managed list also removes this section's restriction for that prefix. Turning off the feature restores the previous route-acceptance setting. |
@@ -250,6 +270,24 @@ HTTPS checks originate on the router, bound to its Tailscale interface, and targ
 The supported Entware client layout uses `/opt/bin/tailscale`, `/opt/bin/tailscaled`, `S06tailscaled` and `opkgtun0` through `opkgtun15`. Existing supported policy integrations retain ownership of their routing. Fresh installations use dedicated hooks and chains. Conflicts with existing routing rules require review.
 
 For recognized legacy KGTS installations the installer migrates policy reconciliation to Go, retains the device-specific settings, and backs up replaced files under `/opt/etc/tailscale-panel/native-legacy-backup/`. The journal is `native-legacy.json` in the panel settings directory. An `unrecognized_preserved` result means custom third-party hooks were left in place. A `needs_review` result calls for inspecting that integration over SSH. Custom applications may still need their own Entware packages.
+
+### Site routes
+
+Since 1.17.0, open **Internet access → Site routes**. Choose the tab based on where the request starts.
+
+**Via exit node** routes selected sites for devices behind this router. The panel uses the router's DNS routes here, so Headscale does not need App Connector support.
+
+1. Use KeeneticOS or NetcrazeOS 5.1 or later with dns-proxy and [DNS routes](https://support.netcraze.ru/air/nc-1613/en/51150-dns-based-routes.html). Check that the Tailscale OpkgTun interface is registered and listed in connection priorities. Select an online remote exit node and enable **Allow local network access**.
+2. The device must use the default policy and the router's DNS. A browser DNS override or another policy can change the path. Enter one domain such as `example.org` without a scheme, path, port or wildcard. Use Punycode for international names.
+3. Review the change and confirm. The panel creates one group per domain, up to 32. Each rule covers all subdomains and can affect other sites sharing an IP address. If the exit node is unavailable, the site may be unreachable.
+4. From the device, compare the site's path with a control site on a different IP address. The counters only show addresses learned through DNS.
+5. **Pause** restores normal routing and keeps the domain group. **Resume** uses the currently selected exit node after checking its availability. To remove the group too, click **Delete** and confirm.
+
+The panel checks for overlapping domains and reads back the configuration after writing. It protects other groups and manually modified rules from deletion. If the router has unsaved settings, review them in its own web interface before refreshing the list.
+
+**App Connector** lets other Tailscale devices reach selected sites through this router. Configure domains, tags and access rules [in Tailscale](https://tailscale.com/docs/features/app-connectors/how-to/setup). Check that the router is online, IPv4 forwarding is enabled and the tagged device has the required access. Click **Enable App Connector** and confirm. Verify route approval on the controller and site access from another client. The panel disables activation on Headscale. You can turn off an existing role if the client reports it.
+
+Run `tailscalekeen site-routes-status` and `tailscalekeen app-connector-status` for summaries without domain names.
 
 ## Devices, diagnostics and backups
 
