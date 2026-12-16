@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.19.2
+
+**Русский**
+
+- В меню «Сетевые правила» появился пункт **XKeen**. Здесь можно выбрать сервисы, добавить адреса вручную, настроить исключения, лимит и выход. В «Подсети и DNS» остались сводка и ссылка на редактор.
+- Нажмите на IP в списке устройств, чтобы открыть выбор источника маршрутов именно для этого клиента. На телефоне кнопка «Приём маршрутов» ведёт прямо к списку.
+- Поиск по настройкам дожидается загрузки сервисов и раскрывает блок импорта. Обновление сохраняет текущие правила и режим Exit Node.
+
+**English**
+
+- **XKeen** now appears under Network rules. Choose services, enter destinations, set exclusions and limits, and select egress. Subnets and DNS keeps a summary and a link to the editor.
+- Select a local IP to edit that device’s route source. On mobile, use Receive routes to jump to the receiving section.
+- Settings search waits for the service catalog and expands the import controls. Existing rules and exit node settings are preserved.
+
 ## 1.19.1
 
 **Русский**

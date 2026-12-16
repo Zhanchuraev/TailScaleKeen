@@ -164,7 +164,7 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 .lan-segment-grid .lan-route-option { max-width: none; }
 .lan-segment-grid small { color: var(--muted); overflow-wrap: anywhere; }
 [data-lan-segment-status]:empty { display: none; }
-.page-routes .button-link {
+:is(.page-routes,.page-xkeen) .button-link {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -174,7 +174,7 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
   color: var(--link);
   text-decoration: none;
 }
-.page-routes .button-link:hover { background: var(--raised); }
+:is(.page-routes,.page-xkeen) .button-link:hover { background: var(--raised); }
 .lan-inline, .lan-editor-head {
   display: flex;
   align-items: center;
@@ -799,6 +799,24 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 #public-owned ul{padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px 16px}
 #public-owned li{font-size:13px;font-variant-numeric:tabular-nums}
 #accept-lan a,#xkeen-receive a{color:var(--link)}
+.page-xkeen #route-directions{padding-bottom:0;border-bottom:0}
+.page-xkeen #receive-heading{line-height:32px}
+#xkeen-to-receive{display:none}
+@media(max-width:1000px){
+ .page-xkeen .page-intro .actions{display:flex;flex-wrap:wrap;gap:8px}
+ #xkeen-to-receive{display:inline-flex;min-height:44px;padding-inline:12px}
+}
+#xkeen-receive{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}
+#xkeen-receive h3{margin:0 0 8px}
+#xkeen-receive ul{list-style:none;padding:0;max-height:264px;overflow:auto;overscroll-behavior:contain}
+#xkeen-receive li{border-bottom:1px solid var(--line)}
+#xkeen-receive button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;height:auto;min-height:44px;padding:8px 4px;line-height:20px;white-space:normal;text-align:left}
+#xkeen-receive button:hover{background:var(--raised)}
+#xkeen-receive button:focus-visible{outline-offset:-2px}
+#xkeen-receive button>bdi{text-align:right;color:var(--text);min-width:0}
+#xkeen-receive small{display:block;color:var(--muted);font-size:12px}
+#xkeen-summary .definition{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin:0}
+#xkeen-summary dd{min-width:0;overflow-wrap:anywhere}
 #public-xkeen{border-top:1px solid var(--line);margin-top:20px;min-width:0}
 #public-xkeen details{margin-top:12px}
 #public-xkeen summary{cursor:pointer;color:var(--link);line-height:22px}

@@ -14,6 +14,13 @@ const panelLanguage = preferredLanguage();
 const panelLocale = panelLanguages[panelLanguage];
 let panelLanguageReload = false;
 const enMessages = {
+    "Раздача маршрутов": "Route sharing",
+    "Ручные записи": "Manual entries",
+    "Приём маршрутов": "Receive routes",
+    "Общая настройка Tailscale. Роутер принимает все разрешённые подсети. Доступ для устройств задаётся отдельно.": "This Tailscale setting applies to all approved subnets. Access for individual LAN devices is managed separately.",
+    "Раздавайте маршруты к выбранным сервисам или принимайте их от другого роутера без включения Exit Node.": "Advertise routes to selected services or accept them from another router without enabling an exit node.",
+    "Ручные адреса и сервисы настраиваются в разделе XKeen. Для раздачи своих адресов устанавливать XKeen не требуется.": "Manage manual entries and services under XKeen. You can advertise your own addresses without installing XKeen.",
+    "Открыть XKeen": "Open XKeen",
     "Сервисы XKeen": "XKeen services",
     "Выберите не больше 32 сервисов.": "Select up to 32 services.",
     "Из базы GeoSite": "From GeoSite",

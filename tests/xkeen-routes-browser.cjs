@@ -15,7 +15,7 @@ let browser;
 before(async()=>{browser=await chromium.launch({channel:process.env.TSK_CHROMIUM_CHANNEL})});
 after(async()=>{await browser?.close()});
 
-async function fixture(t,{width=1024,lang='en',route='routes',policy={},settings={},source={},support=true}={}){
+async function fixture(t,{width=1024,lang='en',route='xkeen',policy={},settings={},source={},support=true}={}){
  const page=await browser.newPage({viewport:{width,height:820}});
  const errors=[],state={plans:[],applies:[],cancels:[]};
  page.setDefaultTimeout(6500);
@@ -50,7 +50,9 @@ async function fixture(t,{width=1024,lang='en',route='routes',policy={},settings
    case '/api/lan-segments':return send([{id:'br0',name:'LAN',networks:['192.0.2.0/24']}]);
    case '/api/egress':return send({current:{target:'xkeen-rules',label:'XKeen — по правилам роутера'},
     choices:[{id:'xkeen-rules',label:'XKeen — по правилам роутера',kind:'xkeen-rules',available:true}]});
-   case '/api/public-routes':return send(view);
+   case '/api/public-routes':
+    if(state.waitForRoutes)await state.waitForRoutes;
+    return send(view);
    case '/api/actions/plan':{
     const body=req.postDataJSON(),p=body.params;
     state.plans.push(body);
@@ -223,7 +225,7 @@ test('Wrong imported targets, wrong auto setting and short previews cannot be ap
  assert.equal(state.applies.length,0);
 });
 test('Old API does not receive additional fields or source controls',async t=>{
- const {page,preview}=await fixture(t,{support:false});
+ const {page,preview}=await fixture(t,{route:'routes',support:false});
  assert.equal(await page.locator('#public-xkeen,#xkeen-receive').count(),0);
  assert.deepEqual(await preview(submit),{enabled:false,entries:[],revision});
  const old=await fixture(t,{support:false,route:'lan-access',policy:{device_modes:{[first]:'all'}}});
@@ -299,7 +301,7 @@ test('An absent policy prevents activation, not copying to a manual draft',async
  assert.equal(await page.inputValue('#egress-form select'),'xkeen-rules');
 });
 test('Malformed partial import responses cannot downgrade saved options to a legacy write',async t=>{
- const {page,state}=await fixture(t,{support:false,settings:{xkeen:true}});
+ const {page,state}=await fixture(t,{route:'routes',support:false,settings:{xkeen:true}});
  assert.equal(await page.locator('#public-routes-form').count(),0);
  assert.match(await page.innerText('#public-error'),/incomplete/i);
  assert.ok(await page.isVisible('#routes-form'));
@@ -316,6 +318,87 @@ function selection(overrides={}){
  catalog[3].entries=['a'.repeat(63)+'.'+'b'.repeat(63)+'.example.org'];
  return {catalog,services:[],service_entries:[],exclusions:[],limit:32,service_ready:true,...overrides};
 }
+test('XKeen has one editor. The summary preserves subnet ownership and opens the saved settings',async t=>{
+ const settings=selection({enabled:true,services:['preset-youtube'],entries:['docs.example.org'],
+  owned:['9.9.9.9/32'],exclusions:['skip.example.org'],limit:39});
+ const {page,state,view}=await fixture(t,{width:1440,route:'routes',lang:'ru',settings});
+ const link=page.locator('nav [data-page=xkeen]');
+ assert.equal(await link.innerText(),'XKeen');
+ assert.equal(await link.getAttribute('href'),'#xkeen');
+ assert.match(await page.innerText('#xkeen-summary'),/Video <demo>/);
+ assert.equal(await page.locator('#public-routes-form').count(),0);
+ assert.deepEqual(await page.locator('#routes-form').evaluate(form=>form.managedRoutes),settings.owned);
+ assert.equal(await page.inputValue('#routes-form [name=routes]'),'192.168.10.0/24');
+ view.pending=true;
+ await page.click('#public-refresh');
+ await page.locator('#manual-protected').waitFor();
+ assert.ok(await page.isDisabled('#routes-form [type=submit]'));
+ view.pending=false;
+ await page.click('#xkeen-summary a');
+ await page.locator('#service-list').waitFor();
+ assert.equal(await page.innerText('#main h1'),'XKeen');
+ assert.equal(await link.getAttribute('aria-current'),'page');
+ assert.equal(await page.locator('#public-routes-form').count(),1);
+ assert.ok(await page.isChecked(service(0)));
+ assert.equal(await page.inputValue(manual),settings.entries[0]);
+ assert.equal(await page.inputValue(except),settings.exclusions[0]);
+ assert.equal(await page.inputValue(limit),'39');
+ assert.equal(await page.locator('#routes-form').count(),0);
+ await page.fill(manual,'new.example.org');
+ page.once('dialog',d=>d.dismiss());
+ await page.click('nav [data-page=routes]');
+ await page.waitForFunction(()=>location.hash==='#xkeen');
+ assert.equal(await page.inputValue(manual),'new.example.org');
+ assert.deepEqual(state.plans,[]);
+ assert.deepEqual(state.applies,[]);
+});
+test('Full import can stay on while the saved manual list is off',async t=>{
+ const {page,state}=await fixture(t,{width:320,route:'routes',
+  settings:selection({xkeen:true,xkeen_saved:['1.1.1.1/32'],entries:['saved.example.org']})});
+ const values=await page.locator('#xkeen-summary dd').allTextContents();
+ assert.deepEqual(values,['On','All routes from XKeen','1 · Off']);
+ await fits(page);
+ await page.click('#xkeen-summary a');
+ await page.locator('#full-import[open]').waitFor();
+ assert.equal(await page.inputValue(manual),'saved.example.org');
+ assert.ok(await page.isChecked(xkeen));
+ assert.ok(!await page.isChecked(enabled));
+ assert.deepEqual(state.plans,[]);
+});
+test('XKeen opens the chosen device without editing access or exposing identifiers in the URL',async t=>{
+ const policy={devices:[first,second],device_bridges:{[first]:'br0',[second]:'br0'},
+  grants:{[first]:[],[second]:[]},device_modes:{[first]:'deny',[second]:'manual'},xkeen_sources:{[second]:'phone'}};
+ const {page,state}=await fixture(t,{width:320,policy,settings:selection()});
+ assert.match(await page.innerText('[data-xkeen-client="0"]'),/Denied|Blocked|Prohibited/i);
+ assert.match(await page.innerText('[data-xkeen-client="1"]'),/Phone <demo>/);
+ await fits(page);
+ await page.click('#xkeen-to-receive');
+ await page.locator('#receive-heading:focus').waitFor();
+ assert.ok((await page.locator('#receive-heading').boundingBox()).y>=64);
+ await page.click('[data-xkeen-client="1"]');
+ await page.locator('[data-lan-xkeen]:focus').waitFor();
+ assert.equal(new URL(page.url()).hash,'#lan-access');
+ assert.equal(await page.inputValue(receive),'peer:phone');
+ assert.match(await page.innerText('.lan-device[aria-pressed=true]'),/192\.0\.2\.8/);
+ assert.deepEqual(state.plans,[]);
+ assert.deepEqual(state.applies,[]);
+});
+test('Settings search waits for the XKeen catalog and opens the import details',async t=>{
+ const {page,state}=await fixture(t,{width:390,route:'routes',lang:'ru',settings:selection()});
+ let release;
+ state.waitForRoutes=new Promise(resolve=>{release=resolve});
+ await page.click('#settings-search-open');
+ await page.fill('#settings-search-input','Раздавать маршруты XKeen');
+ await page.press('#settings-search-input','Enter');
+ await page.locator('.page-xkeen #public-content[aria-busy=true]').waitFor({state:'attached'});
+ release();
+ await page.locator('#full-import[open] #public-xkeen:focus').waitFor();
+ await page.click('#settings-search-open');
+ await page.fill('#settings-search-input','Сервисы XKeen');
+ await page.press('#settings-search-input','Enter');
+ await page.locator('#public-services:focus').waitFor();
+ assert.deepEqual(state.plans,[]);
+});
 for(const [width,lang] of [[320,'ru'],[390,'en'],[1024,'ru'],[1440,'en']]){
  test('Selective XKeen services review raw names and resolved routes '+width,async t=>{
   const {page,preview,state}=await fixture(t,{width,lang,source:{ready:false},settings:selection()});
