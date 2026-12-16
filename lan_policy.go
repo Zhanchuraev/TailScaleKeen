@@ -200,9 +200,24 @@ func (n *networkRuntime) addresses() ([]lanAddress, error) {
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
 		if len(f) > 3 && f[2] == "inet" {
+			// iproute2 puts the mask on the peer for point-to-point links:
+			// "inet LOCAL peer REMOTE/N". Keep both in the overlap check,
+			// but never use a remote endpoint as a local bridge or source.
+			if len(f) > 4 && f[4] == "peer" {
+				local, err := netPrefix(f[3])
+				if err != nil || !local.Addr().Is4() || len(f) < 6 || lanBridgeRE.MatchString(f[1]) {
+					return nil, E("Некорректный адрес интерфейса IPv4")
+				}
+				peer, err := netPrefix(f[5])
+				if err != nil || !peer.Addr().Is4() || peer.Bits() == 0 {
+					return nil, E("Некорректный адрес интерфейса IPv4")
+				}
+				v = append(v, lanAddress{f[1], local}, lanAddress{"", peer.Masked()})
+				continue
+			}
 			a, e := netip.ParsePrefix(f[3])
-			if e != nil {
-				return nil, e
+			if e != nil || !a.Addr().Is4() {
+				return nil, E("Некорректный адрес интерфейса IPv4")
 			}
 			v = append(v, lanAddress{f[1], a})
 		}

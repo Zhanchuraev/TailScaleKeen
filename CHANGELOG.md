@@ -1,5 +1,15 @@
 # Изменения
 
+## 1.14.2
+
+**Русский**
+
+- Исправлено чтение адресов на роутерах с PPP и PPPoE. Когда маска указана у удалённого конца соединения, панель теперь корректно строит список сегментов LAN и клиентов Wake-on-LAN. Адреса обоих концов учитываются при проверке пересечений. Настройки провайдера не меняются.
+
+**English**
+
+- Fixed LAN segment and Wake-on-LAN discovery on routers with PPP and PPPoE interfaces that report the prefix length on the peer. Both endpoints take part in overlap checks. ISP settings are unchanged.
+
 ## 1.14.1
 
 **Русский**

@@ -585,6 +585,7 @@ const enMessages = {
     "Выберите дни недели без повторений": "Select each day of the week at most once",
     "Укажите разное время начала и окончания в формате ЧЧ:ММ": "Enter different start and end times in HH:MM format",
     "Укажите смещение UTC от −12:00 до +14:00 с шагом 15 минут": "Choose a UTC offset from −12:00 to +14:00 in 15-minute increments",
+    "Некорректный адрес интерфейса IPv4": "Invalid IPv4 interface address",
     "Проверьте ограничения выбранных устройств": "Check the limits for the selected devices",
     "Обновите страницу и проверьте ограничения устройств": "Refresh the page and check the device limits",
     "Роутер не подтвердил поддержку расписаний xt_time. Проверьте компоненты прошивки": "The router could not confirm support for xt_time schedules. Check the firmware components",
