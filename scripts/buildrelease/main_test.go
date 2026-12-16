@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -46,6 +47,15 @@ func TestLegacyAssets(t *testing.T) {
 	if len(js) == 0 || len(css) == 0 || len(wake) == 0 {
 		t.Fatal("routing assets missing from native release")
 	}
+	// Derive the check from the HTML, independently of the packaging lists.
+	// An omitted module otherwise works from the source checkout but fails on a router.
+	refs := regexp.MustCompile(`(?:src|href)="/static/([^"]+)"`)
+	for _, ref := range refs.FindAllSubmatch(files["web/index.html"], -1) {
+		if len(files["web/"+string(ref[1])]) == 0 {
+			t.Errorf("missing native web asset %s", ref[1])
+		}
+	}
+	search := files["web/search.js"]
 	const version = "1.99.7"
 	hash := strings.Repeat("a", 64)
 	if err := legacyAssets(files, version, hash); err != nil {
@@ -57,6 +67,9 @@ func TestLegacyAssets(t *testing.T) {
 	}
 	if !bytes.Contains(files["web/app.js"], js) || !bytes.Contains(files["web/app.js"], wake) || !bytes.Contains(files["web/keenetic.css"], css) {
 		t.Fatal("routing assets missing from the compatibility bundle")
+	}
+	if len(search) == 0 || !bytes.Contains(files["web/app.js"], search) {
+		t.Fatal("settings search missing from the compatibility bundle")
 	}
 	for _, name := range append(append([]string{}, webScripts...), webStyles...) {
 		if _, ok := files["web/"+name]; ok || bytes.Contains(files["web/index.html"], []byte("/static/"+name)) {

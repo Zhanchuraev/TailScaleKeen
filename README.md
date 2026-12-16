@@ -225,6 +225,8 @@ For recognized legacy KGTS installations the installer migrates policy reconcili
 - **Connectivity.** Use netcheck to inspect UDP and DERP availability. Peer ping shows the path to a selected device. TSMP checks the Tailscale/WireGuard tunnel. An application such as RDP can still have its own firewall or authentication requirements.
 - **Health and logs.** Check services, the panel's own memory use, free storage, recent jobs and diagnostic messages. The downloadable support report omits account names, addresses and registration keys. Treat ordinary logs and configuration backups as private.
 - **Settings backups.** Create, download, import, restore or delete a snapshot of supported client settings. Review the restore preview. Keep a separate protected backup of Entware and device keys for full disaster recovery.
+- **Find a setting.** Click the magnifying glass next to the gear, or press Ctrl+K (⌘K on Mac) outside a text field. Try “DNS”, “password” or “Wake-on-LAN”. Click a result or use the arrow keys and Enter to open and highlight a setting. Press Esc to dismiss. Queries stay in your browser.
+- **Sign-in help.** Below the language selector, **Can't sign in** lets you copy the SSH command. If copying is blocked, copy the selected text manually. **Support center** links to the setup guide, GitHub project, releases, issue tracker and contact email.
 - **Panel account and port.** Change credentials by confirming the current password. To change ports, open the proposed new address and confirm within 120 seconds. For a forgotten password run `tailscalekeen reset-password` over Entware SSH, then create a new account. This resets the panel login and sessions.
 
 ## Upgrade an existing panel

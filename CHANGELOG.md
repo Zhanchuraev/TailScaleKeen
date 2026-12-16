@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.14.3
+
+**Русский**
+
+- Под выбором языка появились «Не могу войти» и «Центр поддержки». Нажмите на команду сброса, чтобы скопировать её для SSH. В центре поддержки есть инструкция, ссылки на GitHub, выпуски и почту автора.
+- Лупа рядом с шестерёнкой и сочетание Ctrl+K или ⌘K открывают поиск по 40 настройкам и разделам. Выбранный пункт подсвечивается, запрос остаётся в браузере.
+- Из бокового меню убрана строка со статусом и версией. При потере связи предупреждение остаётся видимым.
+
+**English**
+
+- Added **Can't sign in** and **Support center** below the language selector. Copy the reset command for SSH or open the guide, repository, release history, issue tracker and contact email.
+- Use the magnifying glass next to the gear, Ctrl+K or ⌘K to search 40 settings and sections. Selected targets are highlighted. Queries stay in the browser.
+- Removed the duplicate connection status and version from the sidebar. Connection warnings remain visible.
+
 ## 1.14.2
 
 **Русский**

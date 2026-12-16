@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru" data-theme="dark">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>TailscaleKeen — Keenetic / Netcraze</title><link rel="icon" href="/static/favicon.svg"><link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/keenetic.css"><link rel="stylesheet" href="/static/traffic.css"><link rel="stylesheet" href="/static/monitor.css"><link rel="stylesheet" href="/static/routing.css"><script defer src="/static/i18n.js"></script><script defer src="/static/serve.js"></script><script defer src="/static/client_extra.js"></script><script defer src="/static/traffic.js"></script><script defer src="/static/monitor.js"></script><script defer src="/static/profiles.js"></script><script defer src="/static/routing.js"></script><script defer src="/static/wake.js"></script><script defer src="/static/app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>TailscaleKeen — Keenetic / Netcraze</title><link rel="icon" href="/static/favicon.svg"><link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/keenetic.css"><link rel="stylesheet" href="/static/traffic.css"><link rel="stylesheet" href="/static/monitor.css"><link rel="stylesheet" href="/static/routing.css"><script defer src="/static/i18n.js"></script><script defer src="/static/serve.js"></script><script defer src="/static/client_extra.js"></script><script defer src="/static/traffic.js"></script><script defer src="/static/monitor.js"></script><script defer src="/static/profiles.js"></script><script defer src="/static/routing.js"></script><script defer src="/static/wake.js"></script><script defer src="/static/search.js"></script><script defer src="/static/app.js"></script></head>
 <body>
 <div id="login-screen" class="login-screen" hidden>
   <div class="login-column">
@@ -19,11 +19,43 @@
         <option value="ru" lang="ru">Русский</option>
         <option value="en" lang="en">English</option>
       </select>
-      <p class="muted small" id="login-hint">Ваши настройки сети сохраняются на роутере.</p>
+      <p class="muted small" id="login-hint" hidden></p>
+      <div class="login-links">
+        <button type="button" class="text-link" id="login-recovery" aria-haspopup="dialog" aria-controls="login-help" hidden>Не могу войти</button>
+        <span aria-hidden="true"></span>
+        <button type="button" class="text-link" id="login-support" aria-haspopup="dialog" aria-controls="login-help">Центр поддержки</button>
+      </div>
     </form>
   </div>
   <div class="login-brand" aria-hidden="true"><div class="tailmark"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><strong>TailscaleKeen</strong><span>KEENETIC / NETCRAZE</span><small>Локальное управление вашей сетью</small></div>
 </div>
+<dialog id="login-help" aria-labelledby="login-help-title">
+  <div class="dialog-head">
+    <h2 id="login-help-title"></h2>
+    <button type="button" id="login-help-close" class="icon-button" aria-label="Закрыть"></button>
+  </div>
+  <div id="login-reset-help" hidden>
+    <p>Подключитесь к роутеру по SSH под именем root. Нажмите на команду, чтобы скопировать её, затем выполните в терминале.</p>
+    <button type="button" id="login-copy-command" aria-label="Скопировать команду" aria-describedby="login-command">
+      <code id="login-command" dir="ltr">tailscalekeen reset-password</code>
+      <span aria-hidden="true"></span>
+    </button>
+    <p id="login-copy-status" role="status" aria-live="polite"></p>
+    <p>Команда удалит логин и пароль панели и завершит все сеансы. Настройки сети и ключи Tailscale сохранятся.</p>
+    <p>После сброса сразу обновите страницу и создайте новую учётную запись, пока это не сделал другой посетитель панели.</p>
+  </div>
+  <div id="login-support-help" hidden>
+    <p class="muted small" id="login-help-version"></p>
+    <div class="support-links">
+      <a id="login-guide" target="_blank" rel="noopener noreferrer">Инструкция по настройке</a>
+      <a href="https://github.com/Zhanchuraev/TailscaleKeen" target="_blank" rel="noopener noreferrer">Проект на GitHub</a>
+      <a href="https://github.com/Zhanchuraev/TailscaleKeen/releases" target="_blank" rel="noopener noreferrer">История обновлений</a>
+      <a href="https://github.com/Zhanchuraev/TailscaleKeen/issues" target="_blank" rel="noopener noreferrer">Сообщить об ошибке</a>
+      <a href="mailto:zhanchuraev.ru@gmail.com">zhanchuraev.ru@gmail.com</a>
+    </div>
+    <p class="muted small">Укажите модель роутера, версию панели и что произошло. Не отправляйте пароли, ключи и резервные копии.</p>
+  </div>
+</dialog>
 <div id="app" class="shell" hidden>
 <a class="skip-link" href="#main">К содержимому</a>
 <aside class="sidebar"><nav aria-label="Основные разделы" id="nav">
@@ -32,7 +64,7 @@
 <div class="nav-group"><div class="nav-group-title"><span data-nav-icon="lan"></span>Локальная сеть</div><a href="#peers" data-page="peers">Клиенты</a><a href="#files" data-page="files">Файлы</a></div>
 <div class="nav-group"><div class="nav-group-title"><span data-nav-icon="shield"></span>Сетевые правила</div><a href="#routes" data-page="routes">Подсети и DNS</a><a href="#routing" data-page="routing">Карта маршрутов</a><a href="#lan-access" data-page="lan-access">Доступ устройств</a><a href="#serve" data-page="serve">Порты и сервисы</a></div>
 <div class="nav-group"><div class="nav-group-title"><span data-nav-icon="settings"></span>Управление</div><a href="#system" data-page="system">Клиент и панель</a><a href="#logs" data-page="logs">Журналы</a><a href="#backups" data-page="backups">Резервные копии</a><a href="#diagnostics" data-page="diagnostics">Диагностика</a></div>
-</nav><div class="sidebar-bottom"><span class="live-dot" id="sidebar-dot"></span><span id="sidebar-status">Соединение…</span><span class="small muted" id="panel-version"></span></div><button id="collapse-menu" class="menu-collapse" aria-label="Скрывать меню" aria-expanded="true"><span data-ui-icon="arrow"></span><span>Скрывать меню</span></button></aside>
+</nav><button id="collapse-menu" class="menu-collapse" aria-label="Скрывать меню" aria-expanded="true"><span data-ui-icon="arrow"></span><span>Скрывать меню</span></button></aside>
 <div id="menu-scrim" class="menu-scrim" aria-hidden="true" hidden></div>
 <div class="workspace">
   <header class="topbar">
@@ -42,6 +74,7 @@
     <div class="top-actions">
       <span class="status-badge" id="live-state">Загрузка</span>
       <button class="icon-button" id="refresh" aria-label="Обновить данные" title="Обновить данные"></button>
+      <button type="button" class="icon-button" id="settings-search-open" aria-label="Поиск по настройкам" title="Поиск по настройкам" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog" aria-controls="settings-search"></button>
       <button class="icon-button" id="theme" aria-label="Настройки интерфейса" aria-haspopup="dialog" title="Настройки интерфейса"></button>
     </div>
   </header>
@@ -60,6 +93,15 @@
   </footer>
 </div>
 </div>
+<dialog id="settings-search" aria-labelledby="settings-search-title">
+  <div class="dialog-head">
+    <h2 id="settings-search-title">Поиск по настройкам</h2>
+    <button type="button" class="icon-button" id="settings-search-close" aria-label="Закрыть"></button>
+  </div>
+  <input id="settings-search-input" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" spellcheck="false" maxlength="96" placeholder="Например, DNS или пароль" aria-label="Поиск по настройкам" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="settings-search-results" autofocus>
+  <p id="settings-search-status" class="muted small" role="status"></p>
+  <div id="settings-search-results" role="listbox" aria-labelledby="settings-search-title"></div>
+</dialog>
 <dialog id="appearance" class="settings-drawer" aria-labelledby="appearance-title"><div class="dialog-head"><h2 id="appearance-title">Настройки интерфейса</h2><button type="button" id="appearance-close" class="icon-button" aria-label="Закрыть настройки"></button></div><label>Стиль оформления<select id="theme-mode"><option value="auto">Автоматический</option><option value="light">Светлый</option><option value="dark">Тёмный</option></select></label><p class="muted small">Автоматический режим использует оформление вашей системы.</p><div class="keyline"></div><a id="native-web-link" target="_blank" rel="noopener noreferrer">Веб-конфигуратор роутера</a><a href="#system" id="settings-system-link">Клиент и панель</a><div class="settings-bottom"><p id="appearance-error" class="dialog-error error" role="alert"></p><p class="muted small">Оформление сохраняется в этом браузере.</p><button type="button" id="logout" class="primary">Выйти</button></div></dialog>
 <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-description"><form method="dialog"><div class="dialog-head"><h2 id="confirm-title">Проверка изменений</h2><button value="cancel" class="icon-button" aria-label="Закрыть">×</button></div><p id="confirm-description"></p><div id="confirm-changes"></div><details id="command-details"><summary>Технические подробности</summary><pre id="confirm-commands"></pre></details><p id="confirm-error" class="dialog-error error" role="alert"></p><div class="dialog-actions"><button type="button" class="primary" id="confirm-apply">Применить</button><button value="cancel">Отмена</button></div></form></dialog>
 <dialog id="job-dialog" aria-labelledby="job-title"><div class="dialog-head"><h2 id="job-title">Выполнение</h2><button id="job-close" class="icon-button" aria-label="Закрыть">×</button></div><div id="job-state" class="status-badge" role="status">Выполняется</div><pre id="job-output" class="console"></pre><div id="job-result"></div></dialog>

@@ -34,6 +34,7 @@ type asset struct {
 }
 
 var staticFiles = map[string]string{
+	"search.js":        "text/javascript; charset=utf-8",
 	"wake.js":          "text/javascript; charset=utf-8",
 	"serve.js":         "text/javascript; charset=utf-8",
 	"client_extra.js":  "text/javascript; charset=utf-8",

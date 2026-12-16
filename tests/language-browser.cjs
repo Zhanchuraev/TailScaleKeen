@@ -521,6 +521,6 @@ test('offline client and unreachable panel have distinct states, retry keeps rou
     await page.locator('#connection-warning button').click();
     await page.locator('#connection-warning').waitFor({state:'hidden'});
     assert.equal(await page.locator('#live-state').innerText(),'Offline');
-    assert.equal(await page.locator('#sidebar-status').innerText(),'Offline');
+    assert.equal(await page.locator('.sidebar-bottom').count(),0);
     assert.equal(await field.inputValue(),'192.0.2.0/24');
 });
