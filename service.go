@@ -29,8 +29,9 @@ type Service struct {
 	devices *Devices
 	jobs    *Jobs
 
-	plansMu sync.Mutex
-	plans   map[string]*Plan
+	profileGate sync.RWMutex // exclude network changes during Taildrop and profile reads
+	plansMu     sync.Mutex
+	plans       map[string]*Plan
 
 	auditMu        sync.Mutex
 	audit          string

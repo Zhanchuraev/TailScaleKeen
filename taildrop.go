@@ -272,6 +272,11 @@ func (a *App) serveTaildrop(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
+	if !a.svc.profileGate.TryRLock() {
+		fail(E(profileBusy, 409))
+		return
+	}
+	defer a.svc.profileGate.RUnlock()
 	td := a.files
 	if op == "/api/taildrop" {
 		a.write(w, r, td.list(r.Context()))

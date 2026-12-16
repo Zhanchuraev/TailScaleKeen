@@ -12,10 +12,13 @@ import (
 var jobIDRE = regexp.MustCompile(`^[0-9a-f]{24}$`)
 
 type Jobs struct {
-	state     string
-	dir       string
-	lock      sync.Mutex
-	recovered bool
+	state              string
+	dir                string
+	lock               sync.Mutex
+	linkMu             sync.Mutex
+	loginJob, loginURL string
+	loginUntil         time.Time
+	recovered          bool
 }
 
 func NewJobs(state string) *Jobs {
@@ -97,6 +100,12 @@ func (j *Jobs) prune() {
 	}
 }
 
+func (j *Jobs) clearLogin() {
+	j.linkMu.Lock()
+	defer j.linkMu.Unlock()
+	j.loginJob, j.loginURL, j.loginUntil = "", "", time.Time{}
+}
+
 func (j *Jobs) get(id string) (M, error) {
 	if !jobIDRE.MatchString(id) {
 		return nil, E("Задание не найдено", 404)
@@ -105,7 +114,15 @@ func (j *Jobs) get(id string) (M, error) {
 	if _, err := os.Stat(p); err != nil {
 		return nil, E("Задание не найдено", 404)
 	}
-	return readJSON(p), nil
+	m := readJSON(p)
+	j.linkMu.Lock()
+	defer j.linkMu.Unlock()
+	if id == j.loginJob && time.Now().Before(j.loginUntil) {
+		if result := gm(m, "result"); gb(result, "needs_login") {
+			result["auth_url"] = j.loginURL
+		}
+	}
+	return m, nil
 }
 
 // start запускает fn в горутине под блокировкой операций; возвращает копию начальной записи.
@@ -150,6 +167,13 @@ func (j *Jobs) startTracked(label, id, version string, fn func(func(string)) (an
 			res, err := fn(log)
 			if err != nil {
 				return err
+			}
+			if result, ok := res.(M); ok && gb(result, "needs_login") {
+				// A browser sign-in link is short-lived. Never persist it in job history.
+				j.linkMu.Lock()
+				j.loginJob, j.loginURL, j.loginUntil = id, gs(result, "auth_url"), time.Now().Add(5*time.Minute)
+				j.linkMu.Unlock()
+				delete(result, "auth_url")
 			}
 			rec["result"] = res
 			rec["state"] = "done"

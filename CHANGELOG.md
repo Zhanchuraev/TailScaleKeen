@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.12.0
+
+**Русский**
+
+- В разделе **Интернет → Профили подключения** можно добавлять сети Tailscale и Headscale, выбирать сохранённый профиль и возвращаться к предыдущему. Перед переключением откройте панель по LAN. Активные правила LAN и особая политика выхода блокируют смену сети.
+- Кнопка **Запомнить настройки** сохраняет параметры без ключей для сравнения. Панель показывает срок действия ключа устройства и различает повторный вход, ожидание одобрения и подключение.
+- При неполном ответе GitHub панель повторяет проверку по точному тегу релиза. Сохраняются проверки адресов и SHA-256. С версии 1.11.1 обновляйтесь в панели. Если версия 1.11.0 или старше сообщает `Incomplete release assets` из-за регистра букв, нужен [разовый переход через SSH](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.12.0/README.ru.md#переход-на-tailscalekeen-1111).
+
+**English**
+
+- Use **Internet → Connection profiles** to add Tailscale or Headscale networks, switch saved profiles and return to the previous one. Connect over LAN before switching. Active LAN rules and custom egress policies prevent a network change.
+- Save settings for comparison without keys. Check device key expiry and distinguish sign-in, approval and connected states.
+- When GitHub returns incomplete metadata, the panel checks the exact release tag again. URL and SHA-256 verification remain in place. Update from 1.11.1 in the panel. If 1.11.0 or earlier reports `Incomplete release assets` because of the repository case change, [update once over SSH](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.12.0/README.md#upgrading-to-tailscalekeen-1111).
+
 ## 1.11.1
 
 **Русский**

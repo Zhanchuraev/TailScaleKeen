@@ -69,6 +69,10 @@ func downloadWithin(ctx context.Context, url string, w io.Writer, limit int64) e
 func releaseMetadata(url string, limit int64) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
+	return releaseMetadataWithin(ctx, url, limit)
+}
+
+func releaseMetadataWithin(ctx context.Context, url string, limit int64) (string, error) {
 	var b strings.Builder
 	err := downloadWithin(ctx, url, &b, limit)
 	return b.String(), err
@@ -162,40 +166,98 @@ func panelAssetURLMatches(url, version, name string) bool {
 }
 
 func panelReleaseInfo() (M, error) {
-	raw, err := releaseMetadata("https://api.github.com/repos/"+releaseRepo+"/releases/latest", 512<<10)
+	// Both GitHub views share the same deadline, including on slow WAN links.
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	return checkPanelRelease(func(endpoint string) (string, error) {
+		return releaseMetadataWithin(ctx, endpoint, 512<<10)
+	})
+}
+
+type panelRelease struct {
+	id      int64
+	version string
+	assets  M
+}
+
+func (r panelRelease) ready() bool {
+	return r.assets[binaryAsset] != nil && r.assets[binaryAsset+".sha256"] != nil
+}
+
+func checkPanelRelease(fetch func(string) (string, error)) (M, error) {
+	const api = "https://api.github.com/repos/" + releaseRepo + "/releases/"
+	raw, err := fetch(api + "latest")
 	if err != nil {
 		return nil, err
 	}
+	r, err := parsePanelRelease(raw)
+	if err != nil {
+		return nil, err
+	}
+	available := newer(r.version, Version)
+	if available && !r.ready() {
+		// During publication /latest may lag behind the tagged release. Use
+		// only a complete second snapshot, never a mix of the two asset lists.
+		raw, err = fetch(api + "tags/v" + r.version)
+		if err != nil {
+			return nil, err
+		}
+		tagged, err := parsePanelRelease(raw)
+		if err != nil {
+			return nil, err
+		}
+		if tagged.version != r.version || (r.id != 0 && tagged.id != r.id) {
+			return nil, E("Invalid GitHub release metadata")
+		}
+		if !tagged.ready() {
+			return nil, E("Incomplete release assets", http.StatusServiceUnavailable)
+		}
+		r = tagged
+	}
+	return M{"current": Version, "latest": r.version, "available": available, "repository": releaseRepo,
+		"url":    "https://github.com/" + releaseRepo + "/releases/tag/v" + r.version,
+		"assets": r.assets, "checked_at": time.Now().Unix()}, nil
+}
+
+func parsePanelRelease(raw string) (panelRelease, error) {
 	var r struct {
+		ID                int64
 		Tag               string `json:"tag_name"`
 		Draft, Prerelease bool
 		Assets            []struct {
-			Name string
-			URL  string `json:"browser_download_url"`
+			Name, State string
+			Size        *int64
+			URL         string `json:"browser_download_url"`
 		}
 	}
-	if json.Unmarshal([]byte(raw), &r) != nil || r.Draft || r.Prerelease || !strings.HasPrefix(r.Tag, "v") {
-		return nil, E("Invalid GitHub release metadata")
+	if json.Unmarshal([]byte(raw), &r) != nil || r.ID < 0 || r.Draft || r.Prerelease || !strings.HasPrefix(r.Tag, "v") {
+		return panelRelease{}, E("Invalid GitHub release metadata")
 	}
 	ver := strings.TrimPrefix(r.Tag, "v")
 	if signedVersion(ver) == nil {
-		return nil, E("Invalid release version")
+		return panelRelease{}, E("Invalid release version")
 	}
 	assets := M{}
+	seen := map[string]bool{}
 	for _, item := range r.Assets {
-		if panelAssetURLMatches(item.URL, ver, item.Name) {
-			if _, dup := assets[item.Name]; dup {
-				return nil, E("Duplicate release asset")
-			}
-			assets[item.Name] = item.URL
+		switch item.Name {
+		case binaryAsset, binaryAsset + ".sha256", "tailscalekeen.tar.gz", "tailscalekeen.tar.gz.sha256":
+		default:
+			continue
 		}
-	}
-	for _, n := range []string{binaryAsset, binaryAsset + ".sha256"} {
-		if assets[n] == nil && newer(ver, Version) {
-			return nil, E("Incomplete release assets")
+		if seen[item.Name] {
+			return panelRelease{}, E("Duplicate release asset")
 		}
+		seen[item.Name] = true
+		if item.URL != "" && !panelAssetURLMatches(item.URL, ver, item.Name) {
+			return panelRelease{}, E("Invalid GitHub release metadata")
+		}
+		if item.URL == "" || (item.State != "" && item.State != "uploaded") || (item.Size != nil && *item.Size <= 0) {
+			continue
+		}
+		assets[item.Name] = item.URL
 	}
-	return M{"current": Version, "latest": ver, "available": newer(ver, Version), "repository": releaseRepo, "url": "https://github.com/" + releaseRepo + "/releases/tag/" + r.Tag, "assets": assets, "checked_at": time.Now().Unix()}, nil
+	return panelRelease{id: r.ID, version: ver, assets: assets}, nil
 }
 func copyAtomic(from, to string, mode os.FileMode) error {
 	fi, err := os.Lstat(from)

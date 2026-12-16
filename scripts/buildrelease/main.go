@@ -72,7 +72,7 @@ func build() error {
 	}
 	defer os.RemoveAll(tmp)
 	need := map[string]bool{"VERSION": true, "THIRD_PARTY.md": true, "go.mod": true, "go.sum": true, "scripts/S98tailscale-panel": true}
-	embedPaths := []string{"web/index.html", "web/app.js", "web/i18n.js", "web/serve.js", "web/client_extra.js", "web/traffic.js", "web/traffic.css", "web/monitor.css", "web/monitor.js", "web/app.css", "web/keenetic.css", "web/favicon.svg", "web/fonts/Roboto.ttf", "web/fonts/OFL.txt"}
+	embedPaths := []string{"web/index.html", "web/app.js", "web/i18n.js", "web/serve.js", "web/client_extra.js", "web/traffic.js", "web/traffic.css", "web/monitor.css", "web/monitor.js", "web/profiles.js", "web/app.css", "web/keenetic.css", "web/favicon.svg", "web/fonts/Roboto.ttf", "web/fonts/OFL.txt"}
 	for _, f := range embedPaths {
 		need[f] = true
 	}
@@ -138,7 +138,7 @@ func build() error {
 	}
 	files := map[string][]byte{}
 	for _, name := range append([]string{"install.sh", "LICENSE", "VERSION", "README.md", "README.ru.md", "CHANGELOG.md", "SECURITY.md", "THIRD_PARTY.md", "scripts/S98tailscale-panel"}, embedPaths...) {
-		if name == "web/i18n.js" || name == "web/serve.js" || name == "web/client_extra.js" || name == "web/traffic.js" || name == "web/traffic.css" || name == "web/monitor.css" || name == "web/monitor.js" {
+		if name == "web/i18n.js" || name == "web/serve.js" || name == "web/client_extra.js" || name == "web/traffic.js" || name == "web/traffic.css" || name == "web/monitor.css" || name == "web/monitor.js" || name == "web/profiles.js" {
 			continue
 		}
 		files[name], e = source(name)
@@ -148,7 +148,7 @@ func build() error {
 	}
 	// Older archive validators reject additional web file paths.
 	var combined bytes.Buffer
-	for _, name := range []string{"i18n.js", "serve.js", "client_extra.js", "traffic.js", "monitor.js"} {
+	for _, name := range []string{"i18n.js", "serve.js", "client_extra.js", "traffic.js", "monitor.js", "profiles.js"} {
 		files["web/index.html"] = bytes.ReplaceAll(files["web/index.html"], []byte(`<script defer src="/static/`+name+`"></script>`), nil)
 		script, err := source("web/" + name)
 		if err != nil {

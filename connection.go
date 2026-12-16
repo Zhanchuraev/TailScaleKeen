@@ -25,6 +25,15 @@ func validateServer(raw string) (string, error) {
 	return strings.TrimRight(raw, "/"), nil
 }
 func localPatch(fields M) error {
+	body := M{}
+	for k, v := range fields {
+		body[k] = v
+		body[k+"Set"] = true
+	}
+	return localControl("PATCH", "prefs", http.StatusOK, bytes.NewReader(jsonBytes(body)))
+}
+
+func localControl(method, endpoint string, status int, payload io.Reader) error {
 	sock := ""
 	for _, p := range []string{"/var/run/tailscale/tailscaled.sock", "/opt/var/run/tailscale/tailscaled.sock"} {
 		if _, err := os.Stat(p); err == nil {
@@ -45,12 +54,7 @@ func localPatch(fields M) error {
 			},
 		},
 	}
-	body := M{}
-	for k, v := range fields {
-		body[k] = v
-		body[k+"Set"] = true
-	}
-	req, err := http.NewRequest("PATCH", "http://local-tailscaled.sock/localapi/v0/prefs", bytes.NewReader(jsonBytes(body)))
+	req, err := http.NewRequest(method, "http://local-tailscaled.sock/localapi/v0/"+endpoint, payload)
 	if err != nil {
 		return E("Не удалось отправить запрос клиенту", 502)
 	}
@@ -62,7 +66,10 @@ func localPatch(fields M) error {
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 2<<20))
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != status {
+		if endpoint == "login-interactive" {
+			return E("Клиент отклонил повторный вход.", 502)
+		}
 		return E("Клиент отклонил возобновление", 502)
 	}
 	return nil
@@ -94,55 +101,10 @@ func (s *Service) connect(params M, log func(string)) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	same := server == strings.TrimRight(gs(p, "ControlURL"), "/")
-	hostname := "keenetic"
-	if v, ok := params["hostname"].(string); ok {
-		hostname = v
-	}
-	args := []string{"login", "--login-server=" + server, "--hostname=" + hostname, "--timeout=20s"}
-	for _, m := range [][2]string{
-		{"CorpDNS", "accept-dns"}, {"RouteAll", "accept-routes"},
-		{"ExitNodeAllowLANAccess", "exit-node-allow-lan-access"},
-		{"ShieldsUp", "shields-up"}, {"RunSSH", "ssh"},
-	} {
-		v := gb(p, m[0])
-		if m[0] == "ExitNodeAllowLANAccess" && !same {
-			v = false
-		}
-		args = append(args, "--"+m[1]+"="+boolStr(v))
-	}
-	nf := netfilterName(p["NetfilterMode"])
-	if nf == "" {
-		nf = "on"
-	}
-	args = append(args, "--netfilter-mode="+nf,
-		"--snat-subnet-routes="+boolStr(!gb(p, "NoSNAT")),
-		"--stateful-filtering="+boolStr(!gb(p, "NoStatefulFiltering")))
-	var routes []string
-	for _, x := range strList(p["AdvertiseRoutes"]) {
-		if !isDefaultRoute(x) {
-			routes = append(routes, x)
-		}
-	}
-	args = append(args, "--advertise-exit-node="+boolStr(gb(snap, "exit_advertised")),
-		"--advertise-routes="+strings.Join(routes, ","))
-	var oldExit M
-	for _, n := range peersOf(snap) {
-		if gs(n, "ID") == gs(p, "ExitNodeID") && gs(p, "ExitNodeID") != "" {
-			oldExit = n
-			break
-		}
-	}
-	if !same {
-		args = append(args, "--exit-node=")
-	} else if oldExit != nil {
-		if ips := strList(oldExit["TailscaleIPs"]); len(ips) > 0 {
-			args = append(args, "--exit-node="+ips[0])
-		}
-	}
-	if tags := strList(p["AdvertiseTags"]); len(tags) > 0 {
-		args = append(args, "--advertise-tags="+strings.Join(tags, ","))
-	}
+	// login starts a new profile, even when the control URL has not changed.
+	// Keep the router's packet-filter mode, but never copy another identity's
+	// tags, shared subnets, delegated internet access or SSH settings.
+	args := loginArgs(server, gs(params, "hostname"), gs(params, "nickname"), p)
 	key := gs(params, "auth_key")
 	if key != "" {
 		tmp := filepath.Join(s.state, ".auth-"+randHex(10))
@@ -173,8 +135,11 @@ func (s *Service) connect(params M, log func(string)) (any, error) {
 		return nil, err
 	}
 	active := strings.TrimRight(gs(gm(cur, "prefs"), "ControlURL"), "/")
-	if q.Code == 0 && gs(cur, "backend_state") == "Running" && active == server {
+	if q.Code == 0 && gs(cur, "backend_state") == "Running" && gb(cur, "online") && idOf(gm(cur, "self")) != "" && active == server {
 		return M{"message": "Устройство подключено"}, nil
+	}
+	if active != server || key != "" && q.Code != 0 {
+		return nil, E(profileWait, 502)
 	}
 	url := gs(cur, "auth_url")
 	if url == "" {
@@ -182,12 +147,29 @@ func (s *Service) connect(params M, log func(string)) (any, error) {
 			url = m[1]
 		}
 	}
-	if url != "" {
+	if strings.HasPrefix(url, "https://") && url != gs(snap, "auth_url") {
 		return M{"message": "Откройте ссылку для подтверждения входа", "auth_url": url, "needs_login": true}, nil
 	}
-	msg := q.Stderr
-	if msg == "" {
-		msg = "Клиент пока не подтвердил подключение к выбранному серверу"
+	if gs(cur, "backend_state") == "NeedsMachineAuth" {
+		return M{"message": profileApproval, "needs_login": true, "needs_approval": true}, nil
 	}
-	return nil, E(scrub(msg), 502)
+	return nil, E(profileWait, 502)
+}
+
+func loginArgs(server, hostname, nickname string, p M) []string {
+	if hostname == "" {
+		hostname = "keenetic"
+	}
+	nf := netfilterName(p["NetfilterMode"])
+	if nf == "" {
+		nf = "on"
+	}
+	args := []string{"login", "--login-server=" + server, "--hostname=" + hostname, "--timeout=20s",
+		"--accept-dns=false", "--accept-routes=false", "--exit-node-allow-lan-access=false",
+		"--shields-up=" + boolStr(gb(p, "ShieldsUp")), "--ssh=false", "--netfilter-mode=" + nf,
+		"--advertise-exit-node=false", "--advertise-routes=", "--exit-node="}
+	if nickname != "" {
+		args = append(args, "--nickname="+nickname)
+	}
+	return args
 }

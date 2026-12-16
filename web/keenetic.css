@@ -529,3 +529,54 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
  .serve-fields .serve-target{grid-column:auto}
  .serve-host{gap:8px}
 }
+
+/* Client networks share Keenetic's spacing and native form controls. */
+.profile-layout{display:grid;grid-template-columns:minmax(230px,1fr) minmax(0,2fr);gap:36px;max-width:1220px}
+.profile-layout>section{min-width:0;overflow-wrap:anywhere}
+.profile-layout h2{margin-bottom:16px}
+.profile-list{display:grid;gap:4px;grid-template-columns:minmax(0,1fr)}
+.profile-layout .profile-choice{
+ display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;text-align:left;
+ border:1px solid var(--line);border-radius:4px;color:var(--text);font-size:14px;
+ line-height:21px;white-space:normal;height:auto;padding:12px 14px;min-width:0;gap:6px
+}
+.profile-choice[aria-pressed=true]{border-color:var(--blue);box-shadow:inset 3px 0 0 var(--blue);background:var(--sidebar)}
+.profile-choice[aria-pressed=true] strong{color:var(--link)}
+.profile-choice>span:first-child{min-width:0;flex:1 1 124px}
+.profile-choice small{display:block;color:var(--muted);font-size:12px;line-height:18px;margin-top:3px}
+.profile-choice .pill{flex:none}
+.profile-add{width:100%;margin-top:12px;min-height:40px;border-style:dashed}
+.profile-layout .profile-add+p{margin-top:12px}
+.profile-layout button{white-space:normal;height:auto;min-height:36px}
+.profile-layout .note{margin:16px 0}
+#profile-detail{border-left:1px solid var(--line);padding-left:36px}
+#profile-detail:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
+#profile-detail h3{font-weight:400;color:var(--link);margin-bottom:12px}
+#profile-detail .definition{grid-template-columns:minmax(108px,34%) minmax(0,1fr);margin:0}
+#profile-detail .definition dt{padding-right:10px}
+#profile-form{max-width:540px}
+#profile-form .outlined-field{max-width:none;min-width:0}
+#profile-form #profile-name-help{margin-top:-18px}
+#profile-form .actions{flex-wrap:wrap}
+.profile-compare{width:100%;table-layout:fixed;border-collapse:collapse}
+.profile-compare th,.profile-compare td{font-weight:400;text-align:left;vertical-align:top;padding:10px 12px 10px 0;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+.profile-compare th{color:var(--muted)}
+.profile-compare thead th{font-weight:500;color:var(--text)}
+.profile-compare strong{font-weight:500;color:var(--link)}
+@media(max-width:1050px){
+ .profile-layout{gap:20px}
+ #profile-detail{padding-left:20px}
+}
+@media(max-width:860px){
+ .profile-layout{grid-template-columns:minmax(0,1fr)}
+ #profile-detail{border-left:0;border-top:1px solid var(--line);padding:22px 0 0}
+}
+@media(max-width:530px){
+ .profile-compare thead tr,.profile-compare tbody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border-bottom:1px solid var(--line)}
+ .profile-compare thead th:first-child{position:absolute;overflow:hidden;clip-path:inset(50%);width:1px;height:1px}
+ .profile-compare th,.profile-compare td{border:0;padding:7px 8px 7px 0}
+ .profile-compare tbody th{grid-column:1/-1;font-size:12px;padding-bottom:0}
+ .profile-compare td{padding-top:2px;font-size:13px}
+ .profile-layout button{min-height:40px}
+}
+@media(forced-colors:active){.profile-choice[aria-pressed=true]{border-left:4px solid Highlight}}

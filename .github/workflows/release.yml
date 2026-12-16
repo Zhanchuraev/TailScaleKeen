@@ -34,7 +34,7 @@ jobs:
           cp tests/package.json tests/package-lock.json "$deps/"
           npm ci --prefix "$deps" --ignore-scripts --no-audit --no-fund
           NODE_PATH="$deps/node_modules" node --test --test-name-pattern='uses the current form token' tests/language-browser.cjs
-          NODE_PATH="$deps/node_modules" node --test --test-concurrency=1 tests/serve-browser.cjs tests/client-extra-browser.cjs tests/monitor-browser.cjs
+          NODE_PATH="$deps/node_modules" node --test --test-concurrency=1 tests/serve-browser.cjs tests/client-extra-browser.cjs tests/monitor-browser.cjs tests/profiles-browser.cjs
       - run: sh -n install.sh && sh -n scripts/S98tailscale-panel
       - run: go run -mod=vendor ./scripts/buildrelease
   verify-arm64:

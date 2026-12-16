@@ -3,7 +3,7 @@ const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelect
 const E=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let session={}, data=null, page='overview', query='', activeJob=null, pendingPlan=null, refreshBusy=null, credentialsBusy=false, activeDevice=null;
 let lanDraft=null, preparingPlan=false;
-const pages={monitor:uiText("Состояние сети"),serve:uiText("Порты и сервисы"),awg:'AmneziaWG',overview:uiText("Системный монитор"),exit:uiText("Выход в интернет"),peers:uiText("Клиенты"),files:uiText("Файлы"),routes:uiText("Подсети и DNS"),'lan-access':uiText("Доступ устройств"),native:uiText("Подключение Keenetic"),diagnostics:uiText("Диагностика"),logs:uiText("Журналы"),backups:uiText("Резервные копии"),system:uiText("Клиент и панель")};
+const pages={profiles:uiText("Профили подключения"),monitor:uiText("Состояние сети"),serve:uiText("Порты и сервисы"),awg:'AmneziaWG',overview:uiText("Системный монитор"),exit:uiText("Выход в интернет"),peers:uiText("Клиенты"),files:uiText("Файлы"),routes:uiText("Подсети и DNS"),'lan-access':uiText("Доступ устройств"),native:uiText("Подключение Keenetic"),diagnostics:uiText("Диагностика"),logs:uiText("Журналы"),backups:uiText("Резервные копии"),system:uiText("Клиент и панель")};
 const labels={accept_dns:uiText("Принимать DNS с сервера"),accept_routes:uiText("Принимать маршруты подсетей"),allow_lan:uiText("Доступ к своей LAN при использовании внешнего Exit node"),shields_up:uiText("Блокировать входящие подключения"),ssh:'Tailscale SSH',webclient:uiText("Встроенный веб-клиент"),snat:uiText("SNAT подсетей"),stateful:uiText("Фильтрация соединений")};
 async function api(url,body){
  const opt={headers:{},credentials:'same-origin',signal:AbortSignal.timeout(45000)};
@@ -554,7 +554,7 @@ function systemView(){
  </div><div class="keyline"></div><div class="split"><div class="stack">
  <section class="surface"><h2>${uiText("Дополнительные параметры")}</h2><form id="advanced-form"><label>${uiText("Имя устройства")}<input name="hostname" value="${E(p.Hostname||data.tailscale.self.HostName||'keenetic')}" maxlength="63"></label><label>${uiText("Интеграция firewall")}<select name="netfilter">${['on','nodivert','off'].map(x=>`<option value="${x}" ${x===({0:'off',1:'nodivert',2:'on'}[p.NetfilterMode])?'selected':''}>${x}${x==='nodivert'?` ${uiText("— собственные правила Keenetic")}`:''}</option>`).join('')}</select></label>${check('ssh','Tailscale SSH',uiText("Доступ по правилам SSH вашей сети; это отдельный SSH-сервер Tailscale."),p.RunSSH)}${check('webclient',uiText("Встроенный веб-клиент Tailscale"),uiText("Просмотр сведений на порту 5252 через сеть Tailscale. Управление требует поддержки авторизации сервером."),p.RunWebClient)}<div class="form-actions"><button type="submit">${uiText("Проверить параметры")}</button></div></form></section>
  <section class="surface"><h2>${uiText("Управление панелью")}</h2>${pairs([[uiText("Вход"),E(uiText(data.config.auth_source))],[uiText("Порт"),E(data.config.port)],[uiText("Среда"),E(data.system.architecture)+' / Entware']])}<div class="keyline"></div><h3>${uiText("Полное удаление")}</h3><p class="muted small">${uiText("Удаление панели, клиента, его ключей и интеграции выполняется одной SSH-командой.")}</p><pre class="console">tailscalekeen uninstall --purge</pre><button id="purge-plan">${uiText("Посмотреть список удаления")}</button><pre id="purge-output" hidden></pre></section></div>
- <div class="stack"><section class="surface"><h2>${uiText("Подключение к сети")}</h2><form id="connect-form"><label>${uiText("Сервер управления")}<input type="url" name="server" value="${E(p.ControlURL||'https://controlplane.tailscale.com')}" required></label><label>${uiText("Имя устройства")}<input name="hostname" value="${E(p.Hostname||data.tailscale.self.HostName||'keenetic')}" required maxlength="63"></label><label>${uiText("Ключ регистрации")} <span class="small">${uiText("необязательно")}</span><input name="auth_key" type="password" autocomplete="off" placeholder="${uiText("Оставьте пустым для входа в браузере")}"></label><p class="muted small">${uiText("Для Headscale укажите URL своего сервера. Ключ передаётся клиенту через защищённый файл и сразу удаляется.")}</p><button type="submit" class="primary">${uiText("Подключить")}</button></form>${authLink()}<div class="keyline"></div><button class="danger" data-action="logout">${uiText("Выйти из сети Tailscale")}</button></section></div></div>`
+ <div class="stack"><section class="surface"><h2>${uiText("Подключение к сети")}</h2><p><a href="#profiles">${uiText("Профили подключения")}</a></p><form id="connect-form"><label>${uiText("Сервер управления")}<input type="url" name="server" value="${E(p.ControlURL||'https://controlplane.tailscale.com')}" required></label><label>${uiText("Имя устройства")}<input name="hostname" value="${E(p.Hostname||data.tailscale.self.HostName||'keenetic')}" required maxlength="63"></label><label>${uiText("Ключ регистрации")} <span class="small">${uiText("необязательно")}</span><input name="auth_key" type="password" autocomplete="off" placeholder="${uiText("Оставьте пустым для входа в браузере")}"></label><p class="muted small">${uiText("Для Headscale укажите URL своего сервера. Ключ передаётся клиенту через защищённый файл и сразу удаляется.")}</p><button type="submit" class="primary">${uiText("Подключить")}</button></form>${authLink()}<div class="keyline"></div><button class="danger" data-action="logout">${uiText("Выйти из сети Tailscale")}</button></section></div></div>`
 }
 function lanAccessView(){
  const c=data.lan_access||{mode:'off',bridge:'br0',subnets:[]};
@@ -1157,10 +1157,10 @@ function bindFiles(){
  void load();
 }
 
-const renderers={monitor:panelMonitor.view,serve:serveView,awg:awgView,overview,exit:exitView,peers:peersView,files:filesView,routes:routesView,'lan-access':lanAccessView,native:nativeView,diagnostics:()=>diagnosticsView()+clientToolsView(),logs:logsView,backups:backupsView,system:()=>systemView()+panelAccessView()};
+const renderers={profiles:networkProfiles.view,monitor:panelMonitor.view,serve:serveView,awg:awgView,overview,exit:exitView,peers:peersView,files:filesView,routes:routesView,'lan-access':lanAccessView,native:nativeView,diagnostics:()=>diagnosticsView()+clientToolsView(),logs:logsView,backups:backupsView,system:()=>systemView()+panelAccessView()};
 async function render(){if(!data)return;page=location.hash.slice(1)||'overview';if(!pages[page])page='overview';$('#page-title').textContent=pages[page];$$('#nav a').forEach(a=>{a.classList.toggle('active',a.dataset.page===page);if(a.dataset.page===page)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});$('#main').className='page-'+page;$('#main').innerHTML=renderers[page]();decorateFields($('#main'));bindView();panelMonitor.mount();if(page==='diagnostics'||page==='exit')bindClientTools();if(page==='serve')void bindServe();bindPanelAccess();bindLanAccess();if(!$('#connection-warning').hidden)showConnection(uiText("Нет ответа"),false);if(page==='files')bindFiles();if(page==='native'){ $('#native-check').onclick=checkNativeConnection; await checkNativeConnection(); }if(page==='exit')loadEgress();if(page==='logs')loadLogs();if(page==='backups')loadBackups();if(page==='system')loadPanelSettings()}
 async function refresh(manual=false,completedJob=null){
- if(credentialsBusy||!session.authenticated)return;
+ if(profileJob||credentialsBusy||!session.authenticated)return;
  if(refreshBusy){
   if(!manual&&!completedJob)return;
   await refreshBusy;
@@ -1173,13 +1173,17 @@ async function refresh(manual=false,completedJob=null){
   const previous=data;
   const dashboard=await request;
   if(owner!==session||!session.authenticated)return;
+  const changedNetwork=previous&&networkIdentity(previous)!==networkIdentity(dashboard);
+  if(changedNetwork)clearNetworkView();
   data=dashboard;panelMonitor.observe(data);sampleTraffic(data);
   status();
   if(completedJob?.updatedClient||(previous&&(previous.panel_version!==data.panel_version||previous.tailscale.version!==data.tailscale.version||previous.client_channel!==data.client_channel||previous.client_release!==data.client_release))){
    resetUpdateNotices();
    void loadUpdateNotices();
   }else if(page==='overview')void loadUpdateNotices(manual);
-  if(manual){
+  if(changedNetwork||!previous){
+   await render();
+  }else if(manual){
    if(origin!==$('#main').firstElementChild)return;
    if(hasDrafts()&&!window.confirm(lanDraft?uiText("Загрузить сохранённые правила с роутера и сбросить изменения на экране?"):uiText("Обновить данные и сбросить несохранённые изменения?")))return;
    await render();
@@ -1188,7 +1192,8 @@ async function refresh(manual=false,completedJob=null){
    const applied=completedJob.savedDraft;
    applied?.editor?.saved?.(applied.snapshot);
    if(!hasDrafts()||(lanDraft&&applied?.editor===lanDraft&&applied.snapshot===lanDraft.snapshot()))await render();
-  }else if(['overview','peers'].includes(page)&&!preparingPlan&&!$('dialog[open]')&&!$('#main :focus'))await render();
+  }else if(page==='profiles'&&previous.tailscale.backend_state!==dashboard.tailscale.backend_state&&!preparingPlan&&!hasDrafts()&&!$('dialog[open]'))await render();
+  else if(['overview','peers'].includes(page)&&!preparingPlan&&!$('dialog[open]')&&!$('#main :focus'))await render();
   else if(page==='monitor'||page==='overview')panelMonitor.tick();
   else if(page==='lan-access'&&!preparingPlan&&!$('dialog[open]'))lanDraft?.refreshPeers();
  }catch(e){
@@ -1218,6 +1223,7 @@ async function plan(action,params={},revision,editor=null){
   $('#confirm-description').textContent=panelMessage(preview.message);
   $('#confirm-changes').innerHTML=preview.changes.length?preview.changes.map(c=>`<div class="change-row"><strong>${E(labels[c.name]||panelMessage(c.name))}</strong><span class="before">${E(formatValue(c.before,c.name))}</span><span class="after">→ ${E(formatValue(c.after,c.name))}</span></div>`).join(''):`<div class="note">${uiText("Изменений не требуется.")}</div>`;
   $('#confirm-error').textContent='';
+  $('#confirm-apply').hidden=false;
   $('#command-details').open=false;
   $('#confirm-commands').textContent=preview.commands.map(x=>Array.isArray(x)?x.join(' '):x).join('\n');
   $('#command-details').hidden=!preview.commands.length;
@@ -1231,8 +1237,35 @@ function formatValue(x,field){
  if(typeof x==='string'&&(['Действие','Доступ из LAN','Через Tailscale из остальных сегментов','Exit node прежней сети','Общий профиль AWG'].includes(field)||field.startsWith('Режим доступа · ')))return panelMessage(x);
  if(field==='Подключение Keenetic'&&x==='Отсутствует')return uiText(x);
  return Array.isArray(x)?x.join(', ')||uiText("Нет"):typeof x==='boolean'?x?uiText("Включено"):uiText("Выключено"):x??uiText("Нет")}
+// A profile switch can sever the connection to the UI. Retire current
+// dashboard requests and data immediately, then follow only the original job.
+let profileJob=null;
+function changesNetwork(action){
+ return ['add_profile','switch_profile','login_profile','connect'].includes(action);
+}
+function networkIdentity(d){
+ return JSON.stringify([d.tailscale.self?.ID,d.tailscale.prefs?.ControlURL]);
+}
+function clearNetworkView(){
+ session={...session};
+ data=activeDevice=lanDraft=refreshBusy=null;
+ query='';settingsEditors.clear();
+ resetTraffic();panelMonitor.reset();serveTab='router';
+ $('#device-dialog').close();
+ $('#device-form').reset();
+ $('#device-form').elements.url.placeholder='';
+ $('#device-open').removeAttribute('href');
+ $('#device-title').textContent=uiText("Устройство");
+ $('#device-addresses').replaceChildren();
+ $('#main').textContent=uiText("Загрузка…");
+ showConnection(uiText("Подключение"),false);
+}
 async function showJob(id,savedDraft=null,action=null){
  const job={id,savedDraft,action};
+ if(changesNetwork(action)){
+  profileJob=job;
+  clearNetworkView();
+ }
  if(action==='native_create'){
   nativeJobId=id;
   const create=$('#native-form [type=submit]');if(create)create.disabled=true;
@@ -1248,8 +1281,9 @@ async function showJob(id,savedDraft=null,action=null){
 }
 async function pollJob(job){
  const native=job.action==='native_create';
+ const switching=profileJob===job;
  const clientUpdate=['update_client','update_awg','install_awg','awg','awg_rollback','restore_official'].includes(job.action)&&session.authenticated;
- if(job!==activeJob&&!native&&!clientUpdate)return;
+ if(job!==activeJob&&!native&&!clientUpdate&&!switching)return;
  try{
   let j;
   try{
@@ -1258,7 +1292,7 @@ async function pollJob(job){
   }catch(error){
    // A transport change can disconnect this browser. Retry only the
    // read-only job status. Never resubmit the original apply request.
-   if(!clientUpdate||!session.authenticated||(error.status&&![502,503,504].includes(error.status)))throw error;
+   if((!clientUpdate&&!switching)||!session.authenticated||(error.status&&![502,503,504].includes(error.status)))throw error;
    job.reconnectUntil??=Date.now()+90000;
    if(Date.now()>=job.reconnectUntil)throw error;
    if(job===activeJob&&$('#job-dialog').open){
@@ -1268,9 +1302,16 @@ async function pollJob(job){
    setTimeout(()=>pollJob(job),1500);
    return;
   }
+  if(switching){
+   if(profileJob!==job)return;
+   if(j.state!=='running')profileJob=null;
+  }
   if(native&&j.state!=='running'&&nativeJobId===job.id)nativeJobId=null;
   if(job!==activeJob||!$('#job-dialog').open){
-   if(native&&session.authenticated){
+   if(switching&&session.authenticated){
+    if(j.state==='running')setTimeout(()=>pollJob(job),1200);
+    else await refresh(false,{});
+   }else if(native&&session.authenticated){
     if(j.state==='running')setTimeout(()=>pollJob(job),1200);
     else await checkNativeConnection();
    }else if(clientUpdate&&session.authenticated){
@@ -1280,9 +1321,11 @@ async function pollJob(job){
    return;
   }
   $('#job-title').textContent=panelMessage(j.label);
-  const stateText={running:uiText("Выполняется"),done:uiText("Готово"),error:uiText("Ошибка"),interrupted:uiText("Прервано")}[j.state]||j.state;
+  const awaitingLogin=j.state==='done'&&j.result?.needs_login;
+  const stateText=awaitingLogin?(j.result.needs_approval?uiText("Нужно одобрение"):uiText("Нужен вход")):
+   {running:uiText("Выполняется"),done:uiText("Готово"),error:uiText("Ошибка"),interrupted:uiText("Прервано")}[j.state]||j.state;
   if($('#job-state').textContent!==stateText)$('#job-state').textContent=stateText;
-  $('#job-state').className='status-badge '+(j.state==='done'?'good':j.state==='error'?'bad':'warn');
+  $('#job-state').className='status-badge '+(j.state==='done'&&!awaitingLogin?'good':j.state==='error'?'bad':'warn');
   $('#job-output').textContent=(j.log||[]).map(x=>new Date(x.at*1000).toLocaleTimeString(panelLocale)+'  '+x.text).join('\n')||uiText("Подготовка…");
   $('#job-result').textContent=panelMessage(j.error||j.result?.message)||'';
   if(job.action==='update_awg'&&j.state==='done'&&j.result?.version)$('#job-result').textContent='Tailscale-AWG '+j.result.version;
@@ -1308,6 +1351,7 @@ async function pollJob(job){
    await refresh(false,{savedDraft:j.state==='done'?job.savedDraft:null,updatedClient:clientUpdate});
   }
  }catch(e){
+  if(profileJob===job){profileJob=null;void refresh(false,{});}
   if(native&&nativeJobId===job.id){nativeJobId=null;void checkNativeConnection();}
   if(job===activeJob){
    if($('#job-dialog').open){
@@ -1368,6 +1412,7 @@ if($('#peer-search'))$('#peer-search').oninput=e=>{query=e.target.value;const cu
 if($('#load-logs')){$('#load-logs').onclick=loadLogs;$('#log-kind').onchange=loadLogs}
 if($('#create-backup'))bindBackups();
 if($('#check-health'))$('#check-health').onclick=loadHealth;
+if($('#profiles'))networkProfiles.bind();
 if($('#awg-section'))void loadAWG();
 if($('#check-panel-update')){$('#check-panel-update').onclick=checkPanelUpdate;loadPanelUpdateStatus()}
 if($('#check-update'))$('#check-update').onclick=checkUpdate;
@@ -1463,7 +1508,7 @@ function showLogin(guest=null){
  // or a failed session load, discard the previous session immediately.
  session=guest||{configured:session.configured,authenticated:false};
  clearInterval(awgTrialTimer);
- data=activeDevice=activeJob=pendingPlan=lanDraft=null;resetTraffic();panelMonitor.reset();serveTab='router';
+ data=activeDevice=activeJob=pendingPlan=lanDraft=profileJob=null;resetTraffic();panelMonitor.reset();serveTab='router';
  query='';settingsEditors.clear();
  const transfer=dropTransfer;dropTransfer=null;transfer?.xhr.abort();
  for(const dialog of $$('dialog[open]:not(#panel-update-dialog)'))dialog.close();
@@ -1570,10 +1615,20 @@ $('#confirm-apply').onclick=async()=>{
    return;
   }
   const job=await api('/api/actions/apply',{plan_id:preview.id});
+  if(pendingPlan!==preview||!session.authenticated)return;
   pendingPlan=null;
   $('#confirm').close();
   await showJob(job.id,preview.savedDraft,preview.action);
  }catch(e){
+  if(changesNetwork(preview.action)&&pendingPlan===preview&&session.authenticated&&(!e.status||e.status>=500)){
+   // The server might already be switching. Read state instead of applying twice.
+   pendingPlan=null;
+   button.hidden=true;
+   $('#confirm-error').textContent=uiText("Результат пока неизвестен")+'. '+e.message;
+   clearNetworkView();
+   void refresh(false,{});
+   return;
+  }
   if($('#confirm').open)$('#confirm-error').textContent=e.message;
   else toast(e.message,true);
  }finally{button.disabled=false;}

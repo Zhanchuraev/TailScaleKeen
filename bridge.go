@@ -7,6 +7,7 @@ import (
 )
 
 var actionLabels = map[string]string{
+	"login_profile": "Вход в профиль", "switch_profile": "Смена профиля", "add_profile": "Добавление профиля", "remember_profile": "Сохранение настроек профиля",
 	"serve":            "Порты и сервисы",
 	"restore_official": "Возврат официального клиента",
 	"settings":         "Настройки клиента", "restore": "Восстановление копии", "egress": "Выход для клиентов Exit node",
@@ -27,6 +28,8 @@ func (s *Service) readOperation(op string, p M) (any, error) {
 		return nil, E("Роутер занят. Повторите запрос.", 503)
 	}
 	switch op {
+	case "profiles":
+		return s.profileInfo()
 	case "serve":
 		return s.serveInfo()
 	case "awg":
@@ -111,6 +114,7 @@ func (s *Service) plan(fields M) (M, error) {
 			return nil, err
 		}
 		record["prefs_revision"] = policyRevision(gm(snap, "prefs"))
+		record["realm"] = lanPeerRealm(snap)
 		switch action {
 		case "serve":
 			if err = s.planServe(params, snap, record, preview); err != nil {
@@ -204,7 +208,14 @@ func (s *Service) plan(fields M) (M, error) {
 			} else {
 				record["revision"] = v["revision"]
 			}
+		case "remember_profile", "switch_profile", "add_profile", "login_profile":
+			if err = s.planProfile(params, snap, preview, record); err != nil {
+				return nil, err
+			}
 		case "connect":
+			if reason := s.profileBlocked(); reason != "" {
+				return nil, E(reason, 409)
+			}
 			if err = prepareConnection(params, snap, preview, record); err != nil {
 				return nil, err
 			}
@@ -268,8 +279,9 @@ func prepareConnection(p, snap, preview, record M) error {
 	if key != "" {
 		auth = "--auth-key=file:[protected]"
 	}
-	preview["commands"] = [][]string{{"tailscale", "login", "--login-server=" + server, "--hostname=" + name, auth}}
-	preview["message"] = "Создаётся вход в выбранную сеть. При смене сервера существующий доступ по Tailscale может прерваться."
+	args := append([]string{"tailscale"}, loginArgs(server, name, "", prefs)...)
+	preview["commands"] = [][]string{append(args, auth)}
+	preview["message"] = "Вход может заменить настройки этой учётной записи и прервать связь. Приём маршрутов, объявления, DNS, SSH и Exit Node отключатся."
 	return nil
 }
 
@@ -286,7 +298,7 @@ func (s *Service) validatePlan(r M) error {
 		if err != nil {
 			return err
 		}
-		if policyRevision(gm(snap, "prefs")) != gs(r, "prefs_revision") {
+		if (gs(r, "realm") != "" && gs(r, "realm") != lanPeerRealm(snap)) || policyRevision(gm(snap, "prefs")) != gs(r, "prefs_revision") {
 			return E("Настройки изменились перед выполнением. Сформируйте новый план.", 409)
 		}
 	}
@@ -362,8 +374,8 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 		return networkOp(s, kind+"-apply", p)
 	case "native_create":
 		return routerOp(s, "native-apply", M{"fields": p, "revision": gs(r, "revision")})
-	case "connect":
-		return s.connect(p, log)
+	case "connect", "remember_profile", "switch_profile", "add_profile", "login_profile":
+		return s.applyProfile(r, log)
 	case "disconnect", "logout":
 		cmd := "down"
 		msg := "Клиент отключён, настройки сохранены"

@@ -46,11 +46,26 @@ On a fresh install the panel listens on all IPv4 interfaces on port 8092. Router
 
 ### Upgrading to TailscaleKeen 1.11.1
 
+Starting with 1.11.1, update directly in **Client and panel**. Starting with 1.12.0, an incomplete GitHub response triggers a second check by exact tag. If files are still being uploaded, check again later.
+
 The project name now uses a lowercase **s**. Version 1.11.0 and earlier may report `Incomplete release assets` after the repository name change. If that happens, update the panel once over SSH. This command assumes an existing ARM64 installation with curl and preserves your current panel port and Tailscale client.
 
 ~~~sh
 (set -e; f="$(mktemp /opt/tmp/tsk-update.XXXXXX)"; trap 'rm -f "$f"' EXIT; curl -fLsS --connect-timeout 15 --max-time 90 https://raw.githubusercontent.com/Zhanchuraev/TailscaleKeen/main/install.sh -o "$f"; sh "$f" --panel-only)
 ~~~
+
+## Connection profiles
+
+Open **Internet → Connection profiles**. The Tailscale client stores the profiles. One network can be active at a time.
+
+1. Check the network name, account and ID in the list. Profiles can have the same display name.
+2. **Save settings for comparison** records the active profile’s server, hostname, DNS, route acceptance, advertised routes and exit node settings on the router. This snapshot contains no login keys and is for comparison only.
+3. Select **Add profile**, enter a unique name and hostname, and choose Tailscale or your own Headscale HTTPS server. Leave the key blank for browser sign-in. Signing in to an existing account may replace that profile's settings. A new login starts with tailnet DNS, route acceptance, route advertisements, Tailscale SSH and exit nodes off. Check which settings you need after login.
+4. To use a saved profile, select it, review the change and confirm. Check the connection status. If prompted, follow the sign-in link, choose **Sign in again**, or wait for admin approval. To return, select the profile marked **Previous**.
+
+**Use LAN or an independent management path before switching.** The current tunnel will disconnect. The selected profile can have its own routes and exit node. With active LAN access rules or a custom egress policy for exit node clients, switching is blocked to prevent transferring permissions between networks. Record those rules separately before deciding whether to disable them. Viewing profiles and comparing settings do not require disabling any rules. Let Taildrop transfers finish first.
+
+Listing and adding profiles depend on the installed client’s capabilities. Profiles do not change the panel login. See [Tailscale fast user switching](https://tailscale.com/docs/features/client/fast-user-switching).
 
 ## Client controls and access
 
