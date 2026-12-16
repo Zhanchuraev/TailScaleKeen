@@ -86,3 +86,23 @@ func lanPeerDestinations(c M, row string) []string {
 	}
 	return netPrefixSort(combined)
 }
+
+// Count the same distinct destinations as the LAN rule generator. A device
+// can inherit public routes without an explicit XKeen source. This describes
+// saved grants, not connectivity or the software installed on a peer.
+func lanPublicGrants(c M) M {
+	out := M{}
+	if gs(c, "mode") != "selected" {
+		return out
+	}
+	for _, src := range lanSources(c) {
+		count := 0
+		for _, route := range src.routes {
+			if lanPublicRoute(route) {
+				count++
+			}
+		}
+		out[src.address+" "+src.mac] = count
+	}
+	return out
+}

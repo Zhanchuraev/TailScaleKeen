@@ -69,6 +69,10 @@ func publicInputsMax(raw any, maxEntries int) ([]string, error) {
 type routeLookup func(context.Context, string, string) ([]netip.Addr, error)
 
 func publicResolve(entries []string, lookup routeLookup) ([]netip.Prefix, error) {
+	return boundedPublicResolve(entries, lookup, 64)
+}
+
+func boundedPublicResolve(entries []string, lookup routeLookup, bound int) ([]netip.Prefix, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
 	defer cancel()
 	var found []netip.Prefix
@@ -107,7 +111,7 @@ func publicResolve(entries []string, lookup routeLookup) ([]netip.Prefix, error)
 		if !slices.ContainsFunc(out, p.Overlaps) {
 			out = append(out, p)
 		}
-		if len(out) > 64 {
+		if len(out) > bound {
 			return nil, E(publicInvalid)
 		}
 	}
@@ -166,8 +170,13 @@ func (s *Service) publicConfig(snap M) (M, error) {
 	if gb(cfg, "xkeen_auto") && !gb(cfg, "xkeen") {
 		return nil, E(publicUnknown, 409)
 	}
+	if v, exists := cfg["compact"]; exists {
+		if _, ok := v.(bool); !ok || cfg["services"] == nil {
+			return nil, E(publicUnknown, 409)
+		}
+	}
 	if gb(cfg, "xkeen") {
-		if saved, err := publicInputs(cfg["xkeen_saved"]); err != nil || len(saved) == 0 || !slices.Equal(saved, strList(cfg["xkeen_saved"])) {
+		if saved, err := publicInputsMax(cfg["xkeen_saved"], xkeenInputLimit(cfg)); err != nil || len(saved) == 0 || !slices.Equal(saved, strList(cfg["xkeen_saved"])) {
 			return nil, E(publicUnknown, 409)
 		}
 	}
@@ -204,6 +213,18 @@ func (s *Service) publicView(snap M) (M, error) {
 	for k, x := range serviceFields(cfg) {
 		v[k] = x
 	}
+	managed := strList(cfg["owned"])
+	combined, err := compactPublic(managed)
+	if err != nil {
+		return nil, E(publicUnknown, 409)
+	}
+	v["compact"] = gb(cfg, "compact")
+	v["available_slots"] = publicSlots(live, managed)
+	v["candidate_count"] = len(managed) - len(combined)
+	if !gb(cfg, "xkeen") {
+		pausedXkeen(v, cfg)
+	}
+	s.publicDNS.include(cfg, v)
 	return v, nil
 }
 
@@ -220,18 +241,25 @@ func (s *Service) planPublic(p, snap, record, preview M) error {
 	if gs(p, "revision") != gs(view, "revision") {
 		return E(publicStale, 409)
 	}
-	selected, err := selectedServices(p, view)
+	base, err := compactParams(p, view)
 	if err != nil {
 		return err
 	}
-	legacy := p
+	selected, err := selectedServices(base, view)
+	if err != nil {
+		return err
+	}
+	legacy := base
 	if selected != nil {
 		legacy = pick(p, []string{"revision", "entries", "enabled", "xkeen", "xkeen_auto"})
+		selected["compact"] = gb(p, "compact")
 	}
 	if enabled && len(entries) == 0 && len(strList(selected["services"])) == 0 {
 		return E(publicInvalid)
 	}
-	settings, err := publicationSettings(legacy, view)
+	requested := pick(view, []string{"xkeen", "xkeen_import"})
+	requested["compact"] = gb(p, "compact")
+	settings, err := publicationSettings(legacy, requested)
 	if err != nil {
 		return err
 	}
@@ -241,7 +269,10 @@ func (s *Service) planPublic(p, snap, record, preview M) error {
 	}
 	var prefixes []netip.Prefix
 	partial := false
-	if enabled && selected != nil && !gb(settings, "xkeen") {
+	if gb(p, "compact") && gb(settings, "xkeen") {
+		prefixes, partial, err = compactImport(context.Background(), snap, entries, enabled, inputs, strList(view["owned"]), net.DefaultResolver.LookupNetIP, false)
+	} else if enabled && selected != nil && !gb(settings, "xkeen") {
+		selected["owned"] = view["owned"]
 		prefixes, partial, err = selectedTargets(context.Background(), snap, entries, strList(selected["service_entries"]), selected, net.DefaultResolver.LookupNetIP, false)
 	} else if len(inputs) > 0 {
 		prefixes, partial, err = previewPublication(inputs, entries, enabled, net.DefaultResolver.LookupNetIP)
@@ -257,7 +288,9 @@ func (s *Service) planPublic(p, snap, record, preview M) error {
 	}
 	previewXkeen(view, settings, record, preview)
 	previewServices(view, selected, record, preview)
-	if partial && selected != nil && !gb(settings, "xkeen") {
+	previewCompact(p, view, record, preview)
+	pausedXkeen(gm(record, "route_after"), view)
+	if partial && selected != nil && (!gb(settings, "xkeen") || gb(p, "compact")) {
 		preview["message"] = servicePartial
 	} else if partial {
 		preview["message"] = publicXkeenPartial
@@ -329,10 +362,11 @@ func (s *Service) applyPublic(record M) (M, error) {
 		}
 		prefixes = append(prefixes, p)
 	}
-	if after["services"] != nil && !gb(after, "xkeen") && len(prefixes) > 0 {
+	if after["services"] != nil && (!gb(after, "xkeen") || gb(after, "compact")) && len(prefixes) > 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
 		defer cancel()
-		guard, e := serviceGuards(ctx, snap, len(strList(after["services"])) > 0, net.DefaultResolver.LookupNetIP)
+		requiresImport := gb(after, "xkeen") && !gb(record, "manual_refresh")
+		guard, e := serviceGuards(ctx, snap, requiresImport || len(strList(after["services"])) > 0, net.DefaultResolver.LookupNetIP)
 		if e != nil {
 			return nil, e
 		}
@@ -459,20 +493,33 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 		}
 	}
 	inputs, settings, degraded := refreshPublication(cfg, imp)
+	answers := publicAnswers{}
+	observed := answers.watch(inputs, net.DefaultResolver.LookupNetIP)
 	deadline, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	lookup := func(_ context.Context, network, name string) ([]netip.Addr, error) {
-		return net.DefaultResolver.LookupNetIP(deadline, network, name)
+		return observed(deadline, network, name)
 	}
 	// DNS failures withdraw only the affected names. A manually withdrawn
 	// advertisement, a different account, or an unfinished save stops automation.
 	var targets []netip.Prefix
 	var dnsIssue bool
 	selective := cfg["services"] != nil && !gb(cfg, "xkeen")
-	if selective {
+	if selective || gb(cfg, "compact") {
 		names, changed := selectionNames(cfg, imp)
 		degraded = degraded || changed
-		targets, dnsIssue, err = selectedTargets(ctx, snap, entries, names, cfg, net.DefaultResolver.LookupNetIP, true)
+		if selective {
+			exclusions := strList(cfg["exclusions"])
+			active := slices.DeleteFunc(append(slices.Clone(entries), names...), func(item string) bool { return slices.Contains(exclusions, item) })
+			observed = answers.watch(active, net.DefaultResolver.LookupNetIP)
+		}
+		resolve := func() ([]netip.Prefix, bool, error) {
+			if selective {
+				return selectedTargets(ctx, snap, entries, names, cfg, observed, true)
+			}
+			return compactImport(ctx, snap, entries, gb(cfg, "enabled"), inputs, strList(cfg["owned"]), observed, true)
+		}
+		targets, dnsIssue, err = resolve()
 		if err == nil && dnsIssue && len(targets) < len(strList(cfg["owned"])) {
 			// DNS can be briefly unavailable during the same reload. Revalidate
 			// every address and exclusion from scratch before withdrawing routes.
@@ -481,7 +528,7 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 				return ctx.Err()
 			case <-time.After(2 * time.Second):
 			}
-			targets, dnsIssue, err = selectedTargets(ctx, snap, entries, names, cfg, net.DefaultResolver.LookupNetIP, true)
+			targets, dnsIssue, err = resolve()
 		}
 	} else {
 		targets, dnsIssue, err = resolvePublication(inputs, nil, lookup)
@@ -491,6 +538,9 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 	}
 	degraded = degraded || dnsIssue
 	r := M{"prefs_revision": policyRevision(gm(snap, "prefs"))}
+	if gb(cfg, "compact") && gb(cfg, "xkeen") && gb(cfg, "enabled") && slices.Equal(inputs, entries) {
+		r["manual_refresh"] = true
+	}
 	if imp != nil {
 		r["xkeen_revision"] = policyRevision(imp)
 	}
@@ -498,7 +548,7 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 	if err == nil {
 		err = s.publicChange(snap, entries, targets, enabled, degraded, r, nil)
 	}
-	if !selective && imp != nil && (err != nil || s.validatePublicRoutes(snap, targets) != nil) {
+	if !selective && !gb(cfg, "compact") && imp != nil && (err != nil || s.validatePublicRoutes(snap, targets) != nil) {
 		// Reject the whole imported batch on a collision or overflow.
 		degraded = true
 		storeXkeenSettings(settings, cfg)
@@ -520,12 +570,16 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 		return E(publicStale, 409)
 	}
 	storeXkeenSettings(gm(r, "route_after"), settings)
+	if compact, ok := cfg["compact"].(bool); ok {
+		gm(r, "route_after")["compact"] = compact
+	}
 	if cfg["services"] != nil {
 		for k, v := range serviceFields(cfg) {
 			gm(r, "route_after")[k] = v
 		}
 	}
 	if netEqual(gm(r, "route_after"), cfg) {
+		s.publicDNS.update(cfg, answers)
 		return nil
 	}
 	if !s.jobs.lock.TryLock() {
@@ -542,6 +596,7 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 		}
 		_, e := s.applyPublic(r)
 		if e == nil {
+			s.publicDNS.update(gm(r, "route_after"), answers)
 			s.event("public_routes_updated", M{"count": len(targets), "degraded": degraded})
 		}
 		return e

@@ -731,10 +731,37 @@ const publicRoutes=(()=>{
   const match=/^v?(\d+)\.(\d+)\./.exec(data.panel_version||session.version||'');
   return !match||Number(match[1])>1||Number(match[1])===1&&Number(match[2])>=17;
  }
+ let receiveOpen=false;
  function xkeenView(){
-  return intro('XKeen',uiText("Раздавайте маршруты к выбранным сервисам или принимайте их от другого роутера без включения Exit Node."),
-   `${supported()?`<button type="button" id="xkeen-to-receive" aria-controls="accept-routes-form">${uiText("Приём маршрутов")}</button>`:''}
-   <a class="button-link" href="#routes">${uiText("Подсети и DNS")}</a>`)+view(true);
+  const directions=supported()?`<div class="serve-tabs xkeen-tabs" role="group" aria-label="${uiText("Направление маршрутов")}">
+    <button type="button" id="xkeen-to-share" aria-controls="public-routes" aria-pressed="${!receiveOpen}">
+     ${uiText("Раздавать через этот роутер")}<small id="xkeen-share-state">${uiText("Загрузка…")}</small>
+    </button>
+    <button type="button" id="xkeen-to-receive" aria-controls="xkeen-incoming" aria-pressed="${receiveOpen}">
+     ${uiText("Использовать на этом роутере")}<small id="xkeen-accept-state"></small>
+    </button>
+   </div>`:'';
+  return intro('XKeen',uiText("Через Tailscale идут только выбранные адреса. Включать Exit Node не нужно."))+directions+view(true);
+ }
+ function showDirection(receive){
+  if(!$('#xkeen-to-share'))return;
+  receiveOpen=receive;
+  $('#xkeen-to-share').setAttribute('aria-pressed',String(!receive));
+  $('#xkeen-to-receive').setAttribute('aria-pressed',String(receive));
+  $('#public-routes').hidden=receive;
+  $('#xkeen-incoming').hidden=!receive;
+ }
+ function routeCount(n){
+  const form=new Intl.PluralRules(panelLanguage).select(n);
+  return n+' '+(form==='one'?uiText("маршрут"):form==='few'?uiText("маршрута"):uiText("маршрутов"));
+ }
+ function shareStatus(state){
+  const status=$('#xkeen-share-state');
+  if(!status)return;
+  const active=state.enabled||state.xkeen;
+  const problem=state.pending||state.drift||state.degraded||state.dns_missing?.length;
+  status.textContent=state.pending||state.drift?uiText("Проверьте маршруты"):active?uiText("Включено")+' · '+routeCount(state.owned.length):uiText("Выключено");
+  status.className=problem?'exit-warning':active?'exit-ok':'';
  }
  function receivers(){
   const lan=data.lan_access||{};
@@ -747,13 +774,17 @@ const publicRoutes=(()=>{
     !id?uiText("Не принимать"):!peer?uiText("Узел недоступен")+' · '+id:
     [peer.HostName||address(peer),!peer.Online?uiText("Не в сети"):''].filter(Boolean).join(' · ');
    const [ip,mac]=device.split(' ');
+   const grants=data.xkeen_grants?.[device];
+   const routes=lan.peer_routes?.['@'+id]||[];
+   const summary=disabled?'':Number.isSafeInteger(grants)&&grants>=0?uiText("Разрешено маршрутов")+' · '+grants:
+    id&&peer?.Online?routeCount(routes.length):'';
    return `<li><button type="button" class="text-link" data-xkeen-client="${i}">
-    <span><bdi>${E(ip)}</bdi><small>${E(mac)}</small></span><bdi>${E(label)}</bdi>
+    <span><bdi>${E(ip)}</bdi><small>${E(mac)}</small></span><bdi>${E(label)}${summary?`<small>${E(summary)}</small>`:''}</bdi>${icon('arrow')}
    </button></li>`;
   });
   return `<section id="xkeen-receive" aria-labelledby="receive-title">
-   <h3 id="receive-title">${uiText("Принимать маршруты XKeen")}</h3>
-   <p class="muted small">${uiText("Выберите устройство локальной сети и укажите источник в разделе «Доступ устройств».")}</p>
+   <h3 id="receive-title">${uiText("Устройства и источники")}</h3>
+   <p class="muted small">${rows.length?uiText("Нажмите на устройство, чтобы выбрать роутер с XKeen или отключить приём его маршрутов."):uiText("В разделе «Доступ устройств» добавьте устройство и выберите источник маршрутов XKeen.")}</p>
    ${rows.length?`<ul>${rows.join('')}</ul>`:''}
    <a href="#lan-access">${uiText("Настроить доступ устройств")}</a>
   </section>`;
@@ -767,19 +798,20 @@ const publicRoutes=(()=>{
    <div class="form-actions"><button type="submit">${uiText("Сохранить приём маршрутов")}</button></div>
   </form>`;
   if(!supported())return `<section class="surface">${accept}</section>`;
-  const publish=`<section class="surface" id="public-routes" aria-labelledby="public-title">
-    <div class="section-heading"><h2 id="public-title">${uiText("Через этот роутер")}</h2>
+  const egress=`<div id="egress-section"><p class="muted">${uiText("Получение политик подключений…")}</p></div>`;
+  const publish=`<section class="surface" id="public-routes" aria-labelledby="public-title" ${xkeenPage&&receiveOpen?'hidden':''}>
+    <div class="section-heading"><h2 id="public-title">${xkeenPage?uiText("Раздача маршрутов"):uiText("Через этот роутер")}</h2>
      <button type="button" class="icon-button" id="public-refresh" title="${uiText("Обновить")}" aria-label="${uiText("Обновить")}">${icon('refresh')}</button></div>
     <div id="public-status" role="status"></div><div id="public-error" class="error" role="alert"></div>
     <div id="public-content"></div>
+    ${xkeenPage?`<details id="xkeen-egress" class="xkeen-fold"><summary>${uiText("Выход для внешних адресов")}<span id="xkeen-current-egress"></span></summary>${egress}</details>`:''}
    </section>`;
-  const receive=`<section class="surface">
-    <h2 tabindex="-1" id="receive-heading">${uiText("Через другие устройства")}</h2>${accept}
+  const receive=`<section class="surface" id="xkeen-incoming" ${xkeenPage&&!receiveOpen?'hidden':''}>
+    <h2 tabindex="-1" id="receive-heading">${xkeenPage?uiText("Приём маршрутов"):uiText("Через другие устройства")}</h2>${accept}
     ${xkeenPage&&data.xkeen_lan===true?receivers():''}
-    <div class="keyline"></div>
-    <div id="egress-section"><p class="muted">${uiText("Получение политик подключений…")}</p></div>
+    ${xkeenPage?'':'<div class="keyline"></div>'+egress}
    </section>`;
-  return `<div class="split" id="route-directions">${xkeenPage?publish+receive:receive+publish}</div>`;
+  return `<div class="${xkeenPage?'xkeen-directions':'split'}" id="route-directions">${xkeenPage?publish+receive:receive+publish}</div>`;
  }
  function manualPrefix(value){
   if(value.includes('/'))return value;
@@ -808,6 +840,12 @@ const publicRoutes=(()=>{
  function setAccept(state){
   const form=$('#accept-routes-form'),editor=settingsEditors.get(form.id);
   const box=form.elements.accept_routes;
+  const status=$('#xkeen-accept-state');
+  if(status){
+   const accept=state?.accept??data.tailscale.prefs.RouteAll;
+   status.textContent=accept?uiText("Приём включён"):uiText("Приём выключен");
+   status.className=accept?'exit-ok':'';
+  }
   if(state&&(!editor.changed()||state.lan_required&&state.accept)){
    box.checked=state.accept;
    editor.saved(editor.snapshot());
@@ -841,11 +879,13 @@ const publicRoutes=(()=>{
   const changes=preview?.changes;
   const extended=imports.has(params);
   const selection=selections.get(params);
-  if(!preview?.id||!Array.isArray(changes)||changes.length!==(selection?10:extended?6:3))return false;
+  const compact=selection&&Object.hasOwn(params,'compact');
+  if(!preview?.id||!Array.isArray(changes)||changes.length!==(compact?11:selection?10:extended?6:3))return false;
   const [toggle,entries,announced,xkeen,automatic,imported]=changes;
   if(selection){
    const expected=[['Сервисы XKeen',params.services],['Адреса выбранных сервисов',selection.values],
     ['Исключения из раздачи',params.exclusions],['Лимит внешних маршрутов',params.limit]];
+   if(compact)expected.push(['Объединять соседние адреса',params.compact]);
    if(expected.some(([name,after],i)=>changes[i+6]?.name!==name||JSON.stringify(changes[i+6].after)!==JSON.stringify(after)))return false;
   }
   if(extended&&(xkeen?.name!=='Раздавать маршруты XKeen'||xkeen.after!==params.xkeen||
@@ -867,29 +907,32 @@ const publicRoutes=(()=>{
   if(!['xkeen','xkeen_auto','xkeen_saved','xkeen_import'].some(k=>Object.hasOwn(state,k)))return false;
   const source=state.xkeen_import;
   if(!source||typeof state.xkeen!=='boolean'||typeof state.xkeen_auto!=='boolean'||
-   !items(state.xkeen_saved,32)||!items(source.entries,512)||
+   !items(state.xkeen_saved,state.compact===true?64:32)||!items(source.entries,512)||
    !['ready','available'].every(k=>typeof source[k]==='boolean')||
    !['rules','skipped','apex'].every(k=>Number.isSafeInteger(source[k])&&source[k]>=0))throw malformed();
   return true;
  }
- function importIssue(source,manual){
+ function importIssue(source,manual,compact=false){
   if(!source.available)return uiText("Не удалось прочитать правила XKeen. Проверьте конфигурацию Xray.");
   if(!source.entries.length)return uiText("В XKeen нет подходящих внешних адресов для раздачи.");
-  if(new Set([...source.entries,...manual]).size>32)return uiText("Активных записей больше 32. Выберите нужные адреса и скопируйте их в ручной список без автообновления.");
+  if(new Set([...source.entries,...manual]).size>(compact?64:32))return compact?
+   uiText("Активных записей больше 64. Выберите отдельные адреса вместо полного импорта."):
+   uiText("Активных записей больше 32. Выберите нужные адреса и скопируйте их в ручной список без автообновления.");
   if(!source.ready)return uiText("Для раздачи выберите и примените «XKeen — по правилам роутера».");
   return '';
  }
- function importPanel(state){
+ function importPanel(state,modern=false){
   const source=state.xkeen_import;
   const count=source.entries.length;
+  const switches=modern?'':`${check('xkeen',uiText("Раздавать маршруты XKeen"),uiText("При каждом сохранении панель заново импортирует все подходящие адреса. Ручной список включается отдельно. Нужна политика «XKeen — по правилам роутера»."),state.xkeen)}
+    ${automaticSwitch(state)}
+    <p class="note warn" id="xkeen-issue" role="status" hidden></p>`;
   return `<section id="public-xkeen" aria-label="XKeen">
-   ${check('xkeen',uiText("Раздавать маршруты XKeen"),uiText("При каждом сохранении панель заново импортирует все подходящие адреса. Ручной список включается отдельно. Нужна политика «XKeen — по правилам роутера»."),state.xkeen)}
-   ${check('xkeen_auto',uiText("Обновлять из XKeen автоматически"),uiText("Панель опубликует и будущие подходящие адреса без повторного подтверждения."),state.xkeen_auto)}
-   <p class="note warn" id="xkeen-issue" role="status" hidden></p>
+   ${switches}
    ${source.available?`<p class="muted small">${uiText("Проверено правил")} · ${source.rules} &nbsp; ${uiText("Пропущено целей")} · ${source.skipped} &nbsp; ${uiText("Только корневой домен")} · ${source.apex}</p>`:''}
    <p class="muted small">${uiText("Для domain: публикуется только указанный домен без поддоменов. Маршруты нужно одобрить на сервере.")}</p>
    ${source.available&&count?`<details id="xkeen-preview"><summary>${uiText("Предпросмотр импорта")} · ${count}</summary>
-    <p class="muted small">${uiText("Отметки нужны только для копирования. Чтобы раздавать выбранные адреса, включите ручной список и выключите раздачу из XKeen.")}</p>
+    <p class="muted small">${modern?uiText("Отметьте адреса для копирования. Чтобы раздавать только их, выберите режим «Сервисы и свои адреса»."):uiText("Отметки нужны только для копирования. Чтобы раздавать выбранные адреса, включите ручной список и выключите раздачу из XKeen.")}</p>
     <div class="xkeen-choices">${source.entries.map((entry,i)=>`<label class="lan-combine"><input type="checkbox" data-copy-index="${i}"><bdi>${E(entry)}</bdi></label>`).join('')}</div>
     <button type="button" id="xkeen-copy" disabled>${uiText("Скопировать в ручной список")}</button>
     <p class="small" role="status" id="xkeen-copy-status"></p>
@@ -897,20 +940,29 @@ const publicRoutes=(()=>{
    ${state.xkeen_saved.length?`<details id="xkeen-saved"><summary>${uiText("Сохранённые адреса XKeen")} · ${state.xkeen_saved.length}</summary><ul>${state.xkeen_saved.map(entry=>`<li><bdi>${E(entry)}</bdi></li>`).join('')}</ul></details>`:''}
   </section>`;
  }
+ function automaticSwitch(state){
+  return check('xkeen_auto',uiText("Обновлять из XKeen автоматически"),uiText("Панель опубликует и будущие подходящие адреса без повторного подтверждения."),state.xkeen_auto);
+ }
+ function sharing(form){
+  const {sharing,source,enabled,xkeen}=form.elements;
+  if(!sharing)return {enabled:enabled.checked,xkeen:xkeen?.checked};
+  return {enabled:sharing.checked&&source.value!=='all',xkeen:sharing.checked&&source.value!=='selected'};
+ }
  function bindImport(form,source){
-  const {xkeen,xkeen_auto:auto,enabled,entries}=form.elements;
+  const {xkeen,xkeen_auto:auto,entries,compact}=form.elements;
   const issue=$('#xkeen-issue',form),copy=$('#xkeen-copy',form),status=$('#xkeen-copy-status',form);
   const selected=()=>$$('[data-copy-index]:checked',form);
   function update(){
-   const problem=importIssue(source,enabled.checked?entriesOf(entries.value)||[]:[]);
+   const active=sharing(form);
+   const problem=importIssue(source,active.enabled?entriesOf(entries.value)||[]:[],compact?.checked);
    issue.textContent=problem;
-   issue.hidden=!problem;
+   issue.hidden=!problem||(!xkeen&&!active.xkeen);
    // A previous import must be removable even when the rules are gone.
-   xkeen.disabled=!!problem&&!xkeen.checked;
-   auto.disabled=!xkeen.checked;
+   if(xkeen)xkeen.disabled=!!problem&&!xkeen.checked;
+   auto.disabled=!active.xkeen;
    if(copy)copy.disabled=!selected().length;
   }
-  xkeen.addEventListener('input',()=>{if(!xkeen.checked)auto.checked=false});
+  xkeen?.addEventListener('input',()=>{if(!xkeen.checked)auto.checked=false});
   form.addEventListener('input',update);
   $('.draft-actions button',form).addEventListener('click',()=>{
    for(const box of selected())box.checked=false;
@@ -934,7 +986,9 @@ const publicRoutes=(()=>{
   update();
  }
  function serviceCatalog(state,extended){
-  if(!['catalog','services','service_entries','exclusions','service_ready','limit'].some(key=>Object.hasOwn(state,key)))return null;
+  if(!['catalog','services','service_entries','exclusions','service_ready','limit','compact','available_slots','candidate_count'].some(key=>Object.hasOwn(state,key)))return null;
+  if(['compact','available_slots','candidate_count'].some(key=>Object.hasOwn(state,key))&&
+     (typeof state.compact!=='boolean'||![state.available_slots,state.candidate_count].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=64)))throw malformed();
   const list=state.catalog;
   if(!extended||!Array.isArray(list)||list.length>1024||typeof state.service_ready!=='boolean'||
     !items(state.services,32)||!items(state.service_entries,32)||!items(state.exclusions,64)||
@@ -963,9 +1017,10 @@ const publicRoutes=(()=>{
     ${!s.entries.length&&!s.missing?`<p class="muted small">${uiText("Нет подходящих адресов")}</p>`:''}
    </div>`;
   });
-  return `<section id="public-services" aria-labelledby="public-services-heading">
-   <h3 id="public-services-heading">${uiText("Сервисы XKeen")} <span id="service-count" class="pill"></span></h3>
-   <p class="muted small">${uiText("Выберите сервисы и включите «Раздавать маршруты». Перед применением проверьте IP в строке «Объявляемые подсети».")}</p>
+  return `<details id="xkeen-catalog" class="xkeen-fold">
+   <summary id="public-services-heading">${uiText("Сервисы XKeen")} <span id="service-count" class="pill"></span></summary>
+   <section id="public-services" aria-labelledby="public-services-heading">
+   <p id="service-help" class="muted small"></p>
    ${catalog.length>5?`<input type="search" class="search" id="service-search" aria-label="${search}" placeholder="${search}" autocomplete="off" spellcheck="false">`:''}
    <div id="service-list">${rows.join('')}</div>
    <p class="muted small" id="service-empty" hidden>${uiText("Нет совпадений")}</p>
@@ -973,37 +1028,73 @@ const publicRoutes=(()=>{
    ${catalog.some(s=>s.preset)?`<p class="muted small">${uiText("Шаблоны содержат только отдельные домены. Для выхода через прокси нужны подходящие правила XKeen на роутере.")}</p>`:''}
    ${state.service_entries.length?`<details id="service-saved"><summary>${uiText("Сохранённые адреса сервисов")} · ${state.service_entries.length}</summary><ul>${state.service_entries.map(v=>`<li><bdi>${E(v)}</bdi></li>`).join('')}</ul></details>`:''}
    <p class="muted small" id="service-total" aria-live="polite"></p>
-   <p id="service-issue" role="status" class="note warn" hidden></p>
-  </section>`;
+  </section></details>`;
  }
  function exclusionPanel(state){
-  return `<details class="public-options" id="service-options" ${state.exclusions.length||state.limit!==32?'open':''}>
-   <summary>${uiText("Исключения и лимит")} <span id="service-options-count" class="pill"></span></summary>
+  const compact=Object.hasOwn(state,'compact')?`${check('compact',uiText("Объединять соседние адреса"),uiText("Сокращает число маршрутов без добавления лишних IP. Новые подсети могут потребовать одобрения на сервере."),state.compact)}
+   <p class="muted small" id="compact-status">${uiText("Доступно для раздачи")} · ${state.available_slots} &nbsp; ${uiText("Можно сэкономить маршрутов")} · ${state.candidate_count}</p>`:'';
+  return `<details class="xkeen-fold" id="service-options">
+   <summary>${uiText("Дополнительные настройки")} <span id="service-options-count" class="pill" hidden></span></summary>
+   ${compact}
+   <div id="service-limits">
    <label>${uiText("Исключения из раздачи")}<textarea name="exclusions" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="exclusions-help">${E(state.exclusions.join('\n'))}</textarea></label>
    <p class="muted small" id="exclusions-help">${uiText("До 64 строк. Точный домен исключает только это имя. IPv4 или сеть /24–/32 исключает адреса и для других доменов, в том числе после обновления DNS.")}</p>
    <label>${uiText("Лимит внешних маршрутов")}<input type="number" name="limit" inputmode="numeric" min="1" max="62" step="1" value="${state.limit}" required aria-describedby="limit-help"></label>
    <p class="muted small" id="limit-help">${uiText("От 1 до 62 маршрутов после разрешения доменов по DNS. Лимит общий для сервисов и ручного списка.")}</p>
+   </div>
   </details>`;
  }
+ function sharingControls(state,catalog,manual,warning){
+  const paused=!state.enabled&&!state.xkeen&&!state.services.length&&!state.exclusions.length&&
+   ['all','combined'].includes(state.paused_source);
+  const mode=state.xkeen?state.enabled?'combined':'all':paused?state.paused_source:'selected';
+  return `${check('sharing',uiText("Раздавать маршруты"),uiText("Маршруты нужно одобрить на сервере."),state.xkeen||state.enabled)}
+   ${warning}
+   <label>${uiText("Что раздавать")}
+    <select name="source" aria-describedby="source-help">
+     <option value="selected" ${mode==='selected'?'selected':''}>${uiText("Сервисы и свои адреса")}</option>
+     <option value="all" ${mode==='all'?'selected':''}>${uiText("Правила XKeen")}</option>
+     <option value="combined" ${mode==='combined'?'selected':''}>${uiText("Правила XKeen и свои адреса")}</option>
+    </select>
+   </label>
+   <p class="muted small" id="source-help"></p>
+   <button type="button" class="text-link" id="xkeen-configure" aria-controls="xkeen-egress" hidden>${uiText("Выбрать выход через XKeen")}</button>
+   <div id="xkeen-automatic">${automaticSwitch(paused?{xkeen_auto:state.paused_auto===true}:state)}</div>
+   <p class="note warn" id="xkeen-issue" role="status" hidden></p>
+   <p class="note warn" id="service-issue" role="status" hidden></p>
+   ${servicePanel(state,catalog)}
+   <details class="xkeen-fold" id="manual-list">
+    <summary>${uiText("Свои адреса и домены")} <span class="pill" id="manual-count"></span></summary>
+    <p class="muted small" id="manual-inactive" hidden>${uiText("Список сохранится без раздачи. Чтобы включить его вместе с импортом, выберите «Правила XKeen и свои адреса».")}</p>
+    ${manual}
+   </details>
+   <details class="xkeen-fold" id="full-import">
+    <summary>${uiText("Адреса из XKeen")} <span class="pill">${state.xkeen_import.entries.length}</span></summary>
+    ${importPanel(state,true)}
+   </details>
+   ${exclusionPanel(state)}`;
+ }
  function selectionOf(form,state,catalog){
-  const {enabled,exclusions,limit,xkeen,xkeen_auto}=form.elements;
+  const {exclusions,limit,compact}=form.elements;
+  const {enabled,xkeen}=sharing(form);
   const picked=catalog.filter(s=>form.elements[s.field].checked);
   const services=picked.map(s=>s.id).sort();
-  const preserve=!enabled.checked&&JSON.stringify(services)===JSON.stringify([...state.services].sort());
+  const preserve=!enabled&&JSON.stringify(services)===JSON.stringify([...state.services].sort());
   const values=preserve?state.service_entries:[...new Set(picked.flatMap(s=>s.entries))].sort();
   const except=entriesOf(exclusions.value,64);
   let issue='';
-  if((xkeen.checked||xkeen_auto.checked)&&(picked.length||exclusions.value.trim()))issue=uiText("Для выбора сервисов или исключений сначала отключите раздачу всех маршрутов из XKeen.");
+  if(xkeen&&(picked.length||exclusions.value.trim()))issue=uiText("Для полного импорта снимите отметки с сервисов и очистите исключения.");
   else if(!except)issue=uiText("Проверьте исключения. Укажите до 64 точных доменов, IPv4 или сетей /24–/32.");
   else if(!preserve&&picked.some(s=>!s.entries.length))issue=uiText("Список сервисов XKeen изменился. Обновите страницу и проверьте выбор.");
   else if(services.length>32)issue=uiText("Выберите не больше 32 сервисов.");
   else if(values.length>32)issue=uiText("У выбранных сервисов больше 32 адресов. Снимите отметку с сервиса и скопируйте только нужные адреса в ручной список.");
   else if(!preserve&&picked.length&&(!state.xkeen_import.available||!state.service_ready))issue=uiText("Для выбранных сервисов нужен работающий выход через XKeen.");
   const params={services,exclusions:except,limit:limit.valueAsNumber};
+  if(compact)params.compact=compact.checked;
   return {params,values,issue};
  }
  function bindServices(form,state,catalog){
-  const {entries,exclusions,limit,xkeen}=form.elements;
+  const {entries,exclusions,limit,source}=form.elements;
   const list=$('#service-list',form),search=$('#service-search',form),issue=$('#service-issue',form),status=$('#service-copy-status',form);
   const boxes=$$('[data-service]',form),rows=$$('.service-row',form);
   for(const box of boxes)box.removeAttribute('role');
@@ -1039,22 +1130,38 @@ const publicRoutes=(()=>{
    const {params,issue:problem,values}=selectionOf(form,state,catalog);
    $('#service-count',form).textContent=params.services.length+' / '+catalog.length;
    $('#service-total',form).textContent=uiText("Адреса выбранных сервисов")+' · '+values.length+' / 32';
-   $('#service-options-count',form).textContent=(params.exclusions?.length??'–')+' · '+(limit.value||'–');
-   const full=xkeen.checked;
-   issue.textContent=problem||(full?uiText("Для выбора сервисов или исключений сначала отключите раздачу всех маршрутов из XKeen."):
-    catalog.length&&(!state.xkeen_import.available||!state.service_ready)?uiText("Для выбранных сервисов нужен работающий выход через XKeen."):'');
+   const full=source.value!=='selected';
+   const locked=params.services.length>0||!!exclusions.value.trim();
+   for(const option of source.options)option.disabled=option.value!=='selected'&&locked;
+   const active=form.elements.sharing.checked;
+   const hint=full?uiText("При сохранении панель заново импортирует подходящие адреса из правил XKeen."):
+    locked?uiText("Для полного импорта снимите отметки с сервисов и очистите исключения."):
+    uiText("Выберите сервисы или добавьте свои адреса. Для собственных адресов XKeen не требуется.");
+   $('#source-help',form).textContent=!active&&(state.enabled||state.xkeen)?uiText("После применения раздача сервисов, своих адресов и правил XKeen остановится."):hint;
+   $('#xkeen-automatic',form).hidden=!full||!active;
+   $('#xkeen-configure',form).hidden=full?state.xkeen_import.ready:state.service_ready;
+   $('#xkeen-catalog',form).hidden=full;
+   $('#manual-inactive',form).hidden=source.value!=='all';
+   $('#manual-count',form).textContent=(entriesOf(entries.value)?.length??'–')+(source.value==='all'?' · '+uiText("Выключено"):'');
+   $('#service-help',form).textContent=!state.xkeen_import.available||!state.service_ready?
+    uiText("Для выбранных сервисов нужен работающий выход через XKeen."):uiText("Перед применением проверьте IP в строке «Объявляемые подсети».");
+   const summary=$('#service-options-count',form);
+   summary.hidden=full||!params.exclusions?.length;
+   summary.textContent=uiText("Исключения из раздачи")+' · '+(params.exclusions?.length??'–');
+   issue.textContent=problem;
    issue.hidden=!issue.textContent;
    boxes.forEach((box,i)=>box.disabled=!box.checked&&(full||!state.xkeen_import.available||!state.service_ready||!catalog[i].entries.length));
    exclusions.disabled=full&&!exclusions.value.trim();
    limit.disabled=full;
-   if(!full&&(params.services.length||exclusions.value.trim())){
-    xkeen.disabled=true;
-    const hint=$('#xkeen-issue',form);
-    hint.hidden=false;
-    hint.textContent=uiText("Для полного импорта снимите отметки с сервисов и очистите исключения.");
-   }
+   $('#service-limits',form).hidden=full;
+   $('#service-options',form).hidden=full&&!form.elements.compact;
   }
   form.addEventListener('input',event=>{if(event.target!==search)status.textContent='';update()});
+  $('#xkeen-configure',form).onclick=()=>{
+   const fold=$('#xkeen-egress');
+   fold.open=true;
+   ($('select',fold)||$('summary',fold)).focus();
+  };
   limit.addEventListener('invalid',()=>{$('#service-options',form).open=true});
   $('.draft-actions button',form).addEventListener('click',()=>{
    status.textContent='';
@@ -1069,7 +1176,13 @@ const publicRoutes=(()=>{
   const warnings=[];
   if(state.pending)warnings.push(uiText("Результат предыдущей записи неизвестен. Сверьте маршруты перед повторным применением."));
   if(state.drift)warnings.push(uiText("Объявленные маршруты изменены вне панели. Проверьте список и примените нужные настройки."));
-  if(state.degraded)warnings.push(uiText("Не удалось обновить адреса по DNS. Проверьте домены и соединение."));
+  if(state.dns_missing?.length){
+   if(!items(state.dns_missing,64)||!Number.isSafeInteger(state.dns_checked)||
+     state.dns_checked<state.dns_missing.length||state.dns_checked>64)throw malformed();
+   const names=state.dns_missing.map(name=>`<bdi>${E(name)}</bdi>`).join(', ');
+   const title=uiText("Пропущены домены без подходящего IPv4")+' ('+state.dns_missing.length+' / '+state.dns_checked+')';
+   warnings.push(state.dns_missing.length>3?`<details><summary>${title}</summary>${names}</details>`:`${title}<br>${names}`);
+  }else if(state.degraded)warnings.push(uiText("Часть адресов недоступна для раздачи. Проверьте DNS, работу XKeen и лимит маршрутов."));
   const warning=warnings.length?`<div class="note warn">${warnings.join(' ')}</div>`:'';
   const owned=state.owned.length?`<details id="public-owned"><summary>${uiText("Адреса под управлением панели")} · ${state.owned.length}</summary><ul>${state.owned.map(cidr=>`<li>${E(cidr)}</li>`).join('')}</ul></details>`:'';
   // A single editor owns manual entries, service selections and import state.
@@ -1088,22 +1201,22 @@ const publicRoutes=(()=>{
    updateManual(state);
    return;
   }
-  root.innerHTML=`<form id="public-routes-form">
-   ${check('enabled',uiText("Раздавать маршруты"),uiText("Предоставить доступ к выбранным адресам через этот роутер без раздачи всего интернета."),state.enabled)}
-   ${catalog?servicePanel(state,catalog):''}
-   <label>${uiText("Список адресов и доменов")}<textarea name="entries" rows="4" placeholder="example.org" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="public-help public-error">${E(state.entries.join('\n'))}</textarea></label>
+  const manual=`<label>${uiText("Список адресов и доменов")}<textarea name="entries" rows="4" placeholder="example.org" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="public-help public-error">${E(state.entries.join('\n'))}</textarea></label>
    <p class="muted small" id="public-help">${uiText("По одной записи в строке, до 32 точных доменов, внешних IPv4 или сетей /24–/32. Поддомены указывайте отдельно. Всего до 64 маршрутов с учётом ручных.")}</p>
-   <p class="muted small">${uiText("Роутер обновляет IPv4 доменов по DNS. Сайты с общим IP тоже могут сменить маршрут. Проверьте одобрение и доступ в Headscale или Tailscale.")}</p>
-   ${catalog?exclusionPanel(state)+`<details class="public-options" id="full-import" ${state.xkeen?'open':''}><summary>${uiText("Все маршруты из XKeen")}</summary>${importPanel(state)}</details>`:extended?importPanel(state):''}
-   ${warning}
+   <p class="muted small">${uiText("Роутер обновляет IPv4 доменов по DNS. Сайты с общим IP тоже могут сменить маршрут. Проверьте одобрение и доступ в Headscale или Tailscale.")}</p>`;
+  root.innerHTML=`<form id="public-routes-form">
+   ${catalog?sharingControls(state,catalog,manual,warning):
+    warning+check('enabled',uiText("Раздавать маршруты"),uiText("Предоставить доступ к выбранным адресам через этот роутер без раздачи всего интернета."),state.enabled)+manual+(extended?importPanel(state):'')}
    <div class="form-actions"><button type="submit" class="primary">${uiText("Проверить и применить")}</button></div>
   </form>
   ${owned}`;
   const form=$('#public-routes-form',root),error=$('#public-error'),input=form.elements.entries;
   decorateFields(form);
-  const names=extended?['enabled','entries','xkeen','xkeen_auto']:['enabled','entries'];
+  const names=catalog?['sharing','source','entries','xkeen_auto']:extended?['enabled','entries','xkeen','xkeen_auto']:['enabled','entries'];
   if(catalog)names.push('exclusions','limit',...catalog.map(s=>s.field));
-  bindSettingsForm(form,names,'public_routes',({enabled,entries,xkeen,xkeen_auto})=>{
+  if(catalog&&Object.hasOwn(state,'compact'))names.push('compact');
+  bindSettingsForm(form,names,'public_routes',({entries,xkeen_auto,compact})=>{
+   const {enabled,xkeen}=sharing(form);
    const values=entriesOf(entries);
    const selection=catalog&&selectionOf(form,state,catalog);
    if(selection?.issue){
@@ -1114,14 +1227,24 @@ const publicRoutes=(()=>{
     return null;
    }
    if(!values||enabled&&!values.length&&!selection?.values.length){
+    if(catalog){
+     if(values&&form.elements.source.value==='selected'){
+      const hint=$('#service-issue',form);
+      hint.textContent=uiText("Выберите хотя бы один сервис или добавьте свой адрес.");
+      hint.hidden=false;
+      $('#xkeen-catalog',form).open=true;
+      $('#xkeen-catalog summary',form).focus();return null;
+     }
+     $('#manual-list',form).open=true;
+    }
     error.textContent=uiText("Укажите до 32 точных доменов, внешних IPv4 или сетей от /24 до /32.");
     input.setAttribute('aria-invalid','true');input.focus();return null;
    }
    const params={enabled,entries:values,revision:state.revision};
    if(extended){
-    if(xkeen&&importIssue(state.xkeen_import,enabled?values:[])){
+    if(xkeen&&importIssue(state.xkeen_import,enabled?values:[],compact)){
      $('#xkeen-issue',form).scrollIntoView({block:'center'});
-     form.elements.xkeen.focus({preventScroll:true});
+     (form.elements.source||form.elements.xkeen).focus({preventScroll:true});
      return null;
     }
     params.xkeen=xkeen;params.xkeen_auto=xkeen&&xkeen_auto;
@@ -1138,6 +1261,7 @@ const publicRoutes=(()=>{
   $('.draft-actions button',form).addEventListener('click',clear);
   if(extended)bindImport(form,state.xkeen_import);
   if(catalog)bindServices(form,state,catalog);
+  shareStatus(state);
   setAccept(state);
   updateManual(state);
  }
@@ -1156,6 +1280,8 @@ const publicRoutes=(()=>{
   button.disabled=true;
   root.setAttribute('aria-busy','true');
   status.textContent=job?uiText("Выполняется"):uiText("Загрузка…");
+  const share=$('#xkeen-share-state');
+  if(share){share.textContent=status.textContent;share.className=''}
   if(job)return;
   try{
    const state=await api('/api/public-routes');
@@ -1166,6 +1292,7 @@ const publicRoutes=(()=>{
   }catch(e){
    if(!current())return;
    error.textContent=e.status===404?uiText("Обновите панель для работы с публичными маршрутами."):e.message;
+   if(share)share.textContent=uiText("Нет данных");
   }finally{
    if(current()){
     status.textContent='';
@@ -1181,12 +1308,11 @@ const publicRoutes=(()=>{
    if(settingsEditors.get('public-routes-form')?.changed()&&!window.confirm(uiText("Обновить данные и сбросить несохранённые изменения?")))return;
    void load();
   };
-  const jump=$('#xkeen-to-receive');
-  if(jump)jump.onclick=()=>{
-   const heading=$('#receive-heading');
-   heading.focus({preventScroll:true});
-   heading.scrollIntoView({block:'start'});
-  };
+  if($('#xkeen-to-receive')){
+   $('#xkeen-to-receive').onclick=()=>showDirection(true);
+   $('#xkeen-to-share').onclick=()=>showDirection(false);
+   setAccept(null);
+  }
   const clients=data.lan_access?.devices||[];
   $$('[data-xkeen-client]').forEach(button=>button.onclick=()=>{
    clientTarget={button,device:clients[Number(button.dataset.xkeenClient)]};
@@ -1201,7 +1327,7 @@ const publicRoutes=(()=>{
   clientTarget=null;
   return target?.button.isConnected?target.device:null;
  }
- return {view,xkeenView,takeClient,bind,manualParams,matches,serviceLabels,load,pending:j=>job===j,start(j){job=j;void load()},finish(){job=null;void load();void refresh()},reset(){job=null;clientTarget=null;generation++}};
+ return {view,xkeenView,takeClient,bind,manualParams,matches,serviceLabels,load,pending:j=>job===j,start(j){job=j;void load()},finish(){job=null;void load();void refresh()},reset(){job=null;clientTarget=null;receiveOpen=false;generation++}};
 })();
 
 function routesView(){const p=data.tailscale.prefs;return intro(uiText("Подсети и DNS"),uiText("Управление маршрутами клиента без перезаписи остальных параметров."), `<a class="button-link" href="#lan-access">${uiText("Настроить доступ устройств")}</a>`)+publicRoutes.view()+`<div class="split"><section class="surface"><h2>${uiText("Маршруты подсетей")}</h2><form id="routes-form"><label>${uiText("Подсети за этим роутером")}<textarea name="routes" spellcheck="false" placeholder="192.168.10.0/24">${E((p.AdvertiseRoutes||[]).filter(x=>!x.endsWith('/0')).join('\n'))}</textarea></label><p class="muted small">${uiText("Для локальных сетей и отдельных адресов. Укажите по одной записи в строке. Для IP без маски панель добавит /32 или /128. Разрешите маршруты на сервере.")}</p><div id="manual-protected" class="note warn" hidden>${uiText("Сначала сверьте раздачу публичных маршрутов и обновите список.")}</div><button type="submit" class="primary">${uiText("Проверить маршруты")}</button></form><div class="keyline"></div><form id="route-options">${check('snat',uiText("SNAT для маршрутов подсетей"),uiText("Подменять адрес источника при доступе из Tailscale в локальные сети."),!p.NoSNAT)}${check('stateful',uiText("Фильтрация перенаправленных соединений"),uiText("Отслеживать состояния соединений между интерфейсами."),!p.NoStatefulFiltering)}<div class="form-actions"><button type="submit">${uiText("Сохранить параметры")}</button></div></form></section><section class="surface"><h2>${uiText("DNS и доступ")}</h2><form id="dns-form">${check('accept_dns',uiText("Принимать DNS с сервера"),uiText("На Keenetic обычно выключено, чтобы сохранить штатный DNS роутера."),p.CorpDNS)}${check('shields_up',uiText("Блокировать входящие подключения"),uiText("Узел останется в сети, но перестанет принимать входящие подключения от пиров."),p.ShieldsUp)}<div class="form-actions"><button type="submit">${uiText("Сохранить DNS и доступ")}</button></div></form><div class="note">${uiText("Настройки DHCP и DNS в самой KeeneticOS эта панель не заменяет.")}</div><div class="keyline"></div><h3>${uiText("Объявленные другими узлами сети")}</h3>${pairs(data.tailscale.peers.filter(n=>n.PrimaryRoutes?.length).map(n=>[n.HostName,E(n.PrimaryRoutes.join(', '))]))}</section></div>`}
@@ -3164,8 +3290,10 @@ async function loadEgress(){
   if(!current?.target||!Array.isArray(choices))throw Error(uiText("Роутер вернул неполный ответ. Проверьте соединение."));
   const known=choices.some(x=>x.id===current.target);
   const title=egressLabel(current.target,current.label||current.target);
+  const label=$('#xkeen-current-egress');
+  if(label)label.textContent=title+(known?'':' '+uiText("— нет подключения"));
   const external=page==='routes'||page==='xkeen';
-  root.innerHTML=`<h3>${external?uiText("Выход для внешних адресов"):uiText("Через что раздавать интернет")}</h3>
+  root.innerHTML=`${label?'':`<h3>${external?uiText("Выход для внешних адресов"):uiText("Через что раздавать интернет")}</h3>`}
    <p class="muted small">${uiText("Выбранная политика действует на все публичные маршруты и всех клиентов этого Exit Node. Локальные сети остаются доступны напрямую.")}</p>
    <p class="muted small">${uiText("Перед остановкой XKeen отзовите публичные маршруты и выберите другую политику.")}</p>
    <form id="egress-form">
@@ -3192,7 +3320,7 @@ async function loadEgress(){
   select.onchange=update;
   $('.draft-actions button',form).addEventListener('click',update);
   update();
- }catch(e){if(root?.isConnected)root.textContent=e.message}
+ }catch(e){if(root?.isConnected){root.textContent=e.message;const label=$('#xkeen-current-egress');if(label)label.textContent=uiText("Нет данных")}}
 }
 function openDevice(id){const peer=[data.tailscale.self,...data.tailscale.peers].find(n=>String(n.ID)===id);const card=data.devices?.[id];if(!peer||!card)return;activeDevice={id,revision:card.revision};$('#device-title').textContent=peer.HostName||peer.DNSName||uiText("Устройство");$('#device-addresses').textContent=(peer.TailscaleIPs||[]).join(' · ');const f=$('#device-form');f.elements.notes.value=card.notes||'';f.elements.url.value=card.custom_url||'';f.elements.url.placeholder=card.url||'';$('#device-open').href=deviceURL({...peer,is_self:String(data.tailscale.self.ID)===id},card);$('#device-open').hidden=!$('#device-open').getAttribute('href');$('#device-error').textContent='';$('#device-dialog').showModal()}
 $('#device-form').onsubmit=async e=>{

@@ -305,11 +305,15 @@ func resolveSelected(manual, names []string, settings M, protected []netip.Prefi
 	deny := exclusionNetworks(settings)
 	ok := []string{}
 	partial, conflict := false, false
+	bound := 64
+	if gb(settings, "compact") {
+		bound = 256
+	}
 	for _, item := range netUnique(append(slices.Clone(manual), names...)) {
 		if slices.Contains(excluded, item) {
 			continue
 		}
-		rows, e := publicResolve([]string{item}, lookup)
+		rows, e := boundedPublicResolve([]string{item}, lookup, bound)
 		if e != nil {
 			if !refresh && slices.Contains(manual, item) {
 				return nil, false, e
@@ -334,6 +338,17 @@ func resolveSelected(manual, names []string, settings M, protected []netip.Prefi
 			return nil, false, E(serviceConflict, 409)
 		}
 		return nil, false, E(publicDNS, 409)
+	}
+	if gb(settings, "compact") {
+		limit, _ := nativeInteger(settings["limit"], 1, 62)
+		if gb(settings, "xkeen") {
+			limit = 64
+		}
+		if slots, present := nativeInteger(settings["available_slots"], 0, 64); present {
+			limit = min(slots, limit)
+		}
+		out, limited, err := compactTargets(ok, strList(settings["owned"]), limit, refresh)
+		return out, partial || limited, err
 	}
 	items, e := publicResolve(ok, lookup)
 	limit, _ := nativeInteger(settings["limit"], 1, 62)
@@ -360,6 +375,10 @@ func resolveSelected(manual, names []string, settings M, protected []netip.Prefi
 func selectedTargets(ctx context.Context, snap M, manual, names []string, settings M, lookup routeLookup, refresh bool) ([]netip.Prefix, bool, error) {
 	deadline, cancel := context.WithTimeout(ctx, 9*time.Second)
 	defer cancel()
+	if gb(settings, "compact") {
+		settings = pick(settings, []string{"compact", "limit", "exclusions", "owned", "xkeen"})
+		settings["available_slots"] = publicSlots(publicLive(snap), strList(settings["owned"]))
+	}
 	protected, err := serviceGuards(deadline, snap, len(names) > 0, lookup)
 	if err != nil {
 		return nil, false, err

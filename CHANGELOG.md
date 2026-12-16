@@ -1,5 +1,21 @@
 # Изменения
 
+## 1.20.0
+
+**Русский**
+
+- В разделе **XKeen** два направления. Откройте **Раздавать через этот роутер**, чтобы выбрать сервисы, адреса или подходящие правила XKeen. Один переключатель останавливает всю раздачу панели после подтверждения. Вкладка **Использовать на этом роутере** показывает доступ локальных устройств и открывает выбор источника.
+- Для выборочной маршрутизации включать Exit Node не требуется. После фоновой проверки панель показывает имена без подходящего IPv4. Остальные маршруты продолжают работать.
+- В **Дополнительных настройках** можно объединить соседние IPv4 без добавления лишних адресов. С этой опцией полный импорт принимает до 64 уникальных записей вместо 32. Лимит панели после DNS и объединения составляет 64 сети вместе с обычными подсетями. Новым префиксам может потребоваться одобрение на сервере.
+- Обновление сохраняет клиент Tailscale, выход и правила доступа. Объединение выключено по умолчанию.
+
+**English**
+
+- **XKeen** now has two directions. **Share through this router** lets you choose services, destinations or eligible XKeen rules. One switch stops all panel-managed public sharing after confirmation. **Use on this router** shows LAN grants and opens the source selector.
+- Selective routing works without enabling an exit node. After a background DNS check the panel lists names without usable IPv4 answers. Other routes keep working.
+- Under **Advanced settings**, merge adjacent IPv4 prefixes without including additional addresses. This lets full imports accept up to 64 unique entries instead of 32. The overall panel limit after DNS and merging is 64 prefixes including ordinary subnets. New prefixes may need controller approval.
+- Upgrading preserves the Tailscale client, outbound connection and access policies. Merging is off by default.
+
 ## 1.19.3
 
 **Русский**

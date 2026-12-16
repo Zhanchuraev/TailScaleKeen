@@ -27,7 +27,9 @@ function initSettingsSearch(){
   ['routes','[name=accept_routes]','Принимать маршруты','accept routes приём маршрутов других устройств'],
   ['xkeen','h1','XKeen','xray икскин хкин'],
   ['xkeen','#public-routes','Раздавать маршруты','public routes advertise публикация внешние адреса домены публичные маршруты'],
-  ['xkeen','#public-services','Сервисы XKeen','xray xkeen адреса шаблоны домены исключения лимит services geosite preset domain exclusions limit'],
+  ['xkeen','#public-services','Сервисы XKeen','xray xkeen адреса шаблоны домены services geosite preset domain'],
+  ['xkeen','#manual-list','Свои адреса и домены','xray xkeen ipv4 manual domains'],
+  ['xkeen','#service-options','Дополнительные настройки','xkeen исключения лимит объединять соседние адреса exclusions limit compact merge'],
   ['xkeen','#public-xkeen','Раздавать маршруты XKeen','xray xkeen импорт автообновление import domains advertise'],
   ['xkeen','#xkeen-receive','Принимать маршруты XKeen','xray xkeen источник устройство lan peer source accept'],
   ['routes','#egress-section','Выход для внешних адресов','xkeen провайдер policy выход публичных маршрутов'],
@@ -98,16 +100,21 @@ function initSettingsSearch(){
  function focusTarget(item){
   if(item.page==='peers'&&item.selector==='#router-clients-tab')$('#router-clients-tab')?.click();
   if(item.page==='peers'&&item.selector==='#peer-search')$('#tailscale-clients-tab')?.click();
+  if(item.page==='xkeen')$(item.selector==='#xkeen-receive'?'#xkeen-to-receive':'#xkeen-to-share')?.click();
   const main=$('#main'),content=$('#public-content',main);
-  if(['#public-services','#public-xkeen'].includes(item.selector)&&content?.getAttribute('aria-busy')==='true'){
+  if(['#public-services','#public-xkeen','#manual-list','#service-options'].includes(item.selector)&&content?.getAttribute('aria-busy')==='true'){
    const active=document.activeElement;
    content.ready?.then(()=>{
     if(content.isConnected&&active===document.activeElement&&content.getAttribute('aria-busy')==='false')focusTarget(item);
    });
    return;
   }
-  const target=$(item.selector,main)||$('h1',main)||main;
-  if(item.selector==='#public-xkeen'&&target.closest('details'))target.closest('details').open=true;
+  let target=$(item.selector,main)||$('h1',main)||main;
+  if(item.page==='xkeen'){
+   if(target.closest('[hidden]'))target=$('#public-routes-form [name=source]',main)||$('h1',main);
+   const fold=target.closest('details');
+   if(fold)fold.open=true;
+  }
   const block=target.closest('label,.node-choice')||target;
   if(!block.matches('button,input,select,textarea,a[href],[tabindex]'))block.tabIndex=-1;
   block.focus({preventScroll:true});

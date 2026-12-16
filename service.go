@@ -39,6 +39,7 @@ type Service struct {
 	audit          string
 	panelReleases  releaseCache
 	clientReleases releaseCache
+	publicDNS      publicationDNS
 	monitor        networkMonitor
 	exit           exitMonitor
 	healthMu       sync.Mutex
@@ -209,6 +210,7 @@ func (s *Service) dashboard() (M, error) {
 		"exit_failover":  s.exitInfo(snap),
 		"devices":        devs,
 		"xkeen_lan":      true, "lan_access": lan,
+		"xkeen_grants":        lanPublicGrants(lan),
 		"lan_access_revision": lanRevision(lan),
 		"awg_trial":           s.awgPublicTrial(),
 		"jobs":                jobs,

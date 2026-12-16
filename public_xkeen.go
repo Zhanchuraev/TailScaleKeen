@@ -51,22 +51,22 @@ func publicationSettings(p, view M) (M, error) {
 	saved := []string{}
 	if x {
 		var err error
-		saved, err = xkeenCandidates(gm(view, "xkeen_import"))
+		saved, err = xkeenCandidates(gm(view, "xkeen_import"), xkeenInputLimit(view))
 		if err != nil {
 			return nil, err
 		}
 	}
-	return M{"xkeen": x, "xkeen_auto": auto, "xkeen_saved": saved}, nil
+	return M{"xkeen": x, "xkeen_auto": auto, "xkeen_saved": saved, "compact": gb(view, "compact")}, nil
 }
 
-func xkeenCandidates(imp M) ([]string, error) {
+func xkeenCandidates(imp M, limit int) ([]string, error) {
 	if !gb(imp, "ready") {
 		return nil, E(xkeenNeedsRules, 409)
 	}
 	if !gb(imp, "available") {
 		return nil, E(xkeenUnreadable, 409)
 	}
-	entries, err := publicInputs(imp["entries"])
+	entries, err := publicInputsMax(imp["entries"], limit)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func publicationInputs(entries []string, enabled bool, settings M) ([]string, er
 			}
 		}
 	}
-	return publicInputs(active)
+	return publicInputsMax(active, xkeenInputLimit(settings))
 }
 
 func storeXkeenSettings(after, settings M) {
@@ -98,6 +98,29 @@ func storeXkeenSettings(after, settings M) {
 	after["xkeen"] = gb(settings, "xkeen")
 	after["xkeen_auto"] = gb(settings, "xkeen_auto")
 	after["xkeen_saved"] = append([]string{}, strList(settings["xkeen_saved"])...)
+}
+
+// Stopping sharing must withdraw the routes and release the egress lock.
+// Retain only a form preference. Starting again always needs a new, checked
+// import and explicit confirmation of the resulting prefixes.
+func pausedXkeen(after, before M) {
+	if gb(after, "enabled") || gb(after, "xkeen") || len(strList(after["services"])) > 0 || len(strList(after["exclusions"])) > 0 {
+		return
+	}
+	mode, auto := gs(before, "paused_source"), gb(before, "paused_auto")
+	if gb(before, "xkeen") {
+		mode, auto = "all", gb(before, "xkeen_auto")
+		if gb(before, "enabled") {
+			mode = "combined"
+		}
+	}
+	if mode == "combined" && len(strList(after["entries"])) == 0 {
+		mode = "all"
+	}
+	if mode == "combined" || mode == "all" {
+		after["paused_source"] = mode
+		after["paused_auto"] = auto
+	}
 }
 
 func previewXkeen(view, settings, record, preview M) {
@@ -119,11 +142,14 @@ func refreshPublication(cfg, imp M) (inputs []string, settings M, degraded bool)
 	if _, ok := cfg["xkeen"]; ok {
 		settings = M{}
 		storeXkeenSettings(settings, cfg)
+		if gb(cfg, "compact") {
+			settings["compact"] = true
+		}
 	}
 	if gb(cfg, "xkeen") {
 		valid := gb(imp, "ready")
 		if gb(cfg, "xkeen_auto") {
-			fresh, err := xkeenCandidates(imp)
+			fresh, err := xkeenCandidates(imp, xkeenInputLimit(cfg))
 			valid = err == nil
 			if valid {
 				settings["xkeen_saved"] = fresh
@@ -136,6 +162,22 @@ func refreshPublication(cfg, imp M) (inputs []string, settings M, degraded bool)
 		}
 		storeXkeenSettings(settings, cfg)
 		degraded = true
+		// If a valid import outgrows its input budget, retain the intersection
+		// with the last reviewed names. Never pick an arbitrary first 64 or
+		// keep advertising a name that the new configuration no longer lists.
+		if gb(cfg, "compact") && gb(cfg, "xkeen_auto") && gb(imp, "available") && gb(imp, "ready") {
+			now, e := xkeenCandidates(imp, 512)
+			if e == nil {
+				common := slices.DeleteFunc(slices.Clone(strList(cfg["xkeen_saved"])), func(item string) bool { return !slices.Contains(now, item) })
+				if len(common) > 0 {
+					settings["xkeen_saved"] = common
+					if entries, e := publicationInputs(manual, enabled, settings); e == nil {
+						return entries, settings, true
+					}
+					storeXkeenSettings(settings, cfg)
+				}
+			}
+		}
 	}
 	if enabled {
 		inputs = manual
