@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.13.0
+
+**Русский**
+
+- В разделе **Сетевые правила → Карта маршрутов** показаны подсети, основные узлы, возможный резерв и пересечения.
+- Мастер 4via6 рассчитывает адрес устройства и префикс площадки. Объявление маршрута требует подтверждения. Для Site-to-Site проверяйте обе площадки. Приём маршрутов и отключение SNAT действуют на весь клиент.
+- Управление службой панели и штатной интеграцией S07 перенесено в Go. Обновление самой панели не включает новые маршруты. [Инструкция](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.13.0/README.ru.md#карта-маршрутов).
+
+**English**
+
+- The **Route map** shows subnets, primary nodes, potential backups and overlaps.
+- Calculate a 4via6 prefix and device address, review the advertisement or configure the local side of a site-to-site link. Route acceptance and subnet SNAT affect the whole client.
+- Go now controls the panel service and managed S07 integration. Updating the panel does not enable new routes. [Guide](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.13.0/README.md#route-map).
+
 ## 1.12.0
 
 **Русский**

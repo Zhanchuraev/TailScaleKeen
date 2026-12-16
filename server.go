@@ -39,6 +39,8 @@ var staticFiles = map[string]string{
 	"i18n.js":          "text/javascript; charset=utf-8",
 	"app.js":           "text/javascript; charset=utf-8",
 	"app.css":          "text/css; charset=utf-8",
+	"routing.js":       "text/javascript; charset=utf-8",
+	"routing.css":      "text/css; charset=utf-8",
 	"profiles.js":      "text/javascript; charset=utf-8",
 	"monitor.js":       "text/javascript; charset=utf-8",
 	"monitor.css":      "text/css; charset=utf-8",
@@ -475,6 +477,12 @@ func (a *App) doGet(r *http.Request) reply {
 	var data any
 	var err error
 	switch {
+	case path == "/api/routing":
+		var p M
+		p, err = routingInputs(query)
+		if err == nil {
+			data, err = svc.readOperation("routing", p)
+		}
 	case path == "/api/profiles":
 		data, err = svc.readOperation("profiles", nil)
 	case path == "/api/dashboard":

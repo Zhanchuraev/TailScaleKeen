@@ -7,6 +7,7 @@ import (
 )
 
 var actionLabels = map[string]string{
+	"routing":       "Маршруты площадки",
 	"login_profile": "Вход в профиль", "switch_profile": "Смена профиля", "add_profile": "Добавление профиля", "remember_profile": "Сохранение настроек профиля",
 	"serve":            "Порты и сервисы",
 	"restore_official": "Возврат официального клиента",
@@ -28,6 +29,8 @@ func (s *Service) readOperation(op string, p M) (any, error) {
 		return nil, E("Роутер занят. Повторите запрос.", 503)
 	}
 	switch op {
+	case "routing":
+		return s.routingPage(p)
 	case "profiles":
 		return s.profileInfo()
 	case "serve":
@@ -150,6 +153,10 @@ func (s *Service) plan(fields M) (M, error) {
 			}
 		case "awg":
 			if err = s.planAWG(params, snap, record, preview); err != nil {
+				return nil, err
+			}
+		case "routing":
+			if err = s.planRouting(params, snap, preview); err != nil {
 				return nil, err
 			}
 		case "settings", "restore":
@@ -388,7 +395,7 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 	case "resume":
 		err := localPatch(M{"WantRunning": true})
 		return M{"message": "Подключение возобновлено"}, err
-	case "settings", "restore", "restart":
+	case "settings", "restore", "restart", "routing":
 		policies, err := routerOp(s, "policy-list", M{})
 		if err != nil {
 			return nil, err
@@ -415,6 +422,12 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 			if err != nil {
 				return nil, err
 			}
+			if action == "routing" {
+				p, err = s.routingSettings(p, snap)
+				if err != nil {
+					return nil, err
+				}
+			}
 			if err = s.checkLANSettings(p, snap); err != nil {
 				return nil, err
 			}
@@ -423,6 +436,7 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 				return nil, err
 			}
 			changes = delta
+			before := snap
 			if len(args) > 0 {
 				if truthy(p["exit_node"]) && gs(s.lanCurrent(), "mode") != "off" {
 					if _, err = networkOp(s, "lan-recover", M{}); err != nil {
@@ -436,6 +450,11 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 			snap, err = s.ts.snapshot(true)
 			if err != nil {
 				return nil, err
+			}
+			if action == "routing" {
+				if err = confirmRouting(before, snap, p); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if err != nil {

@@ -4,8 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -19,77 +17,86 @@ type legacyUpdate struct {
 	stopped, attempted bool
 }
 
+// The last shell implementation shipped with 1.12.0. Only its exact digest
+// and the matching migration record authorize an in-place conversion.
+const legacyShellInitDigest = "b55f72b2f324dec76576e4865040d878dd755670b08112278d9c0fb6124af3be"
+const legacyStatusPath = "/tmp/tailscale-policy.status"
+
+func recognizedLegacyInit(hash string) bool {
+	return hash == legacyShellInitDigest || hash == nativeDigest(legacyNativeInit)
+}
+
 func (u *legacyUpdate) owned() bool {
 	rec, err := u.r.legacyRecord()
-	if err != nil || rec.State != "done" || !slices.ContainsFunc(rec.Files, func(f legacyFile) bool {
-		return f.Path == legacyInit && f.After == nativeDigest(legacyNativeInit)
-	}) {
+	if err != nil || rec.State != "done" {
 		return false
 	}
-	for path, content := range map[string]string{legacyInit: legacyNativeInit, "/opt/bin/tailscalekeen": launcherScript} {
+	hash := ""
+	for _, f := range rec.Files {
+		if f.Path == legacyInit {
+			if hash != "" || !recognizedLegacyInit(f.After) {
+				return false
+			}
+			hash = f.After
+		}
+	}
+	if hash == "" {
+		return false
+	}
+	for path, want := range map[string]string{legacyInit: hash, "/opt/bin/tailscalekeen": nativeDigest(launcherScript)} {
 		st, err := os.Lstat(u.r.path(path))
-		if err != nil || !st.Mode().IsRegular() || st.Mode()&0111 == 0 || st.Size() != int64(len(content)) {
+		if err != nil || !st.Mode().IsRegular() || st.Mode()&0111 == 0 || st.Size() > 4096 {
 			return false
 		}
 		b, err := os.ReadFile(u.r.path(path))
-		if err != nil || string(b) != content {
+		if err != nil || nativeDigest(string(b)) != want {
 			return false
 		}
 	}
 	return true
 }
 
-type legacyProcess uint8
-
-const (
-	legacyInactive legacyProcess = iota
-	legacyPrevious
-	legacyCurrent
-)
-
-// Never act on a PID alone. Accept a previous (possibly unlinked) panel
-// only for stopping an older daemon, never as proof of successful activation.
-func (u *legacyUpdate) daemon() legacyProcess {
-	path := u.r.path("/tmp/tailscale-policy.pid")
-	st, err := os.Lstat(path)
-	if err != nil || !st.Mode().IsRegular() || st.Size() > 16 {
-		return legacyInactive
+// Called only for a running service stopped by this upgrade. Restore both
+// original files before the old binary is asked to restart on rollback.
+func (u *legacyUpdate) upgradeInit(originals *[]savedFile) error {
+	if !u.stopped || !u.owned() {
+		return E("Изменилась интеграция S07, обновление отменено")
 	}
-	data, _ := os.ReadFile(path)
-	pid := strings.TrimSpace(string(data))
-	n, err := strconv.ParseUint(pid, 10, 31)
-	if err != nil || n <= 1 || pid != strconv.FormatUint(n, 10) {
-		return legacyInactive
+	init, err := snapshotFile(u.r.path(legacyInit))
+	if err != nil {
+		return err
 	}
-	proc := u.r.path("/proc/" + pid)
-	args, err := os.ReadFile(filepath.Join(proc, "cmdline"))
-	if err != nil || string(args) != appPath+"/"+serverFile+"\x00legacy-policy-daemon\x00" {
-		return legacyInactive
+	if string(init.data) == legacyNativeInit {
+		return nil
 	}
-	exe := filepath.Join(proc, "exe")
-	running, err := os.Stat(exe)
-	if err != nil || !running.Mode().IsRegular() {
-		return legacyInactive
+	journal, err := snapshotFile(filepath.Join(u.r.s.state, "native-legacy.json"))
+	if err != nil {
+		return err
 	}
-	current := u.r.path(appPath + "/" + serverFile)
-	if installed, err := os.Lstat(current); err == nil && os.SameFile(running, installed) {
-		return legacyCurrent
+	if nativeDigest(string(init.data)) != legacyShellInitDigest || strings.Count(string(journal.data), legacyShellInitDigest) != 1 {
+		return E("Не удалось подтвердить предыдущую версию S07")
 	}
-	previous := filepath.Join(filepath.Dir(u.r.path(appPath)), ".tailscale-panel-previous", serverFile)
-	if old, err := os.Lstat(previous); err == nil && os.SameFile(running, old) {
-		return legacyPrevious
+	// Preserve the original migration's backups, before-digests and metadata.
+	updated := strings.Replace(string(journal.data), legacyShellInitDigest, nativeDigest(legacyNativeInit), 1)
+	*originals = append(*originals, init, journal)
+	if err = putFile(init.path, []byte(legacyNativeInit), init.mode); err != nil {
+		return err
 	}
-	target, err := os.Readlink(exe)
-	if err == nil && (target == previous+" (deleted)" || target == current+" (deleted)") {
-		return legacyPrevious
-	}
-	return legacyInactive
+	return putFile(journal.path, []byte(updated), journal.mode)
 }
 
-const legacyStatusPath = "/tmp/tailscale-policy.status"
+func (u *legacyUpdate) daemon() serviceProcess {
+	s := u.r.initService(true)
+	pid, err := s.pid()
+	if err != nil {
+		return serviceInactive
+	}
+	state, _ := s.process(pid)
+	return state
+}
 
 func (u *legacyUpdate) stop() error {
-	if !u.owned() || u.daemon() == legacyInactive {
+	if !u.owned() || u.daemon() == serviceInactive {
 		return nil
 	}
 	if !u.attempted {
@@ -103,7 +110,7 @@ func (u *legacyUpdate) stop() error {
 		}
 	}
 	err := u.control(u.r.path(legacyInit), "stop", 30*time.Second)
-	if u.daemon() != legacyInactive {
+	if u.daemon() != serviceInactive {
 		return errors.Join(err, E("Служба политики S07 не остановилась"))
 	}
 	u.stopped = true
@@ -136,9 +143,9 @@ func (u *legacyUpdate) start() error {
 			continue
 		}
 		switch u.daemon() {
-		case legacyInactive:
+		case serviceInactive:
 			continue
-		case legacyPrevious:
+		case servicePrevious:
 			return E("Служба S07 запустилась из предыдущей версии панели")
 		}
 		now := readJSON(status)

@@ -130,6 +130,17 @@ func manageCLI(args []string) error {
 		fmt.Print(thirdPartyNotices)
 		return nil
 	}
+	switch name {
+	case "panel-service", "legacy-policy-service":
+		policy := name == "legacy-policy-service"
+		action := "status"
+		if len(args) == 2 && args[1] != "" {
+			action = args[1]
+		} else if len(args) > 2 || policy {
+			return E("Usage: {start|stop|restart|status}")
+		}
+		return controlService(policy, action)
+	}
 	if name != "doctor" && name != "status" && os.Geteuid() != 0 {
 		return E("Выполните команду от root через SSH", 403)
 	}
@@ -137,15 +148,7 @@ func manageCLI(args []string) error {
 		return E("Неверные аргументы команды")
 	}
 	if name == "start" || name == "stop" || name == "status" || name == "restart" {
-		r, err := run([]string{"/opt/etc/init.d/S98tailscale-panel", name}, 250*time.Second, false, "")
-		if err != nil {
-			return err
-		}
-		fmt.Print(r.Stdout)
-		if r.Code != 0 {
-			return E("Служба не ответила", 503)
-		}
-		return nil
+		return controlService(false, name)
 	}
 	if name == "files-status" {
 		td := newTaildropAPI()
@@ -165,6 +168,21 @@ func manageCLI(args []string) error {
 		return runNetworkHook(panelState, name, 2*time.Second, os.Stdout)
 	}
 	s := NewService(panelState)
+	if name == "routing-status" {
+		snap, err := s.ts.snapshot(true)
+		if err != nil {
+			return err
+		}
+		view, err := s.routingState(M{}, snap)
+		if err != nil {
+			return err
+		}
+		rendered, err := renderRoutingView(view)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(M{"complete": view.Complete, "online": view.Online, "forwarding": view.Forwarding, "prefixes": len(view.Groups), "segments": len(view.LAN), "html_bytes": len(rendered)})
+	}
 	if name == "serve-status" {
 		view, err := s.serveInfo()
 		if err != nil {

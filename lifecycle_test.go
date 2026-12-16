@@ -176,30 +176,28 @@ func TestPanelServiceKeepsPIDAfterExecutableIsReplaced(t *testing.T) {
 		_ = process.Process.Kill()
 		_ = process.Wait()
 	})
-	init, pidFile := at(panelInit), at("/opt/var/run/tailscale-panel.pid")
+	service := routerAt(&Service{state: at(liveState)}, root).initService(false)
+	service.proc = "/proc"
+	service.argv = process.Args
+	pidFile := service.pidFile
 	pid := strconv.Itoa(process.Process.Pid) + "\n"
-	paths := strings.NewReplacer(
-		"/opt/share/", filepath.ToSlash(at("/opt/share"))+"/",
-		"/opt/var/", filepath.ToSlash(at("/opt/var"))+"/",
-		"/opt/etc/", filepath.ToSlash(at("/opt/etc"))+"/",
-	)
-	script := paths.Replace(string(panelServiceScript))
-	if err = putFile(init, []byte(script), 0755); err != nil {
+	if err = os.MkdirAll(at(liveState), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err = putFile(pidFile, []byte(pid), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := exec.Command("sh", init, "status").CombinedOutput(); err != nil {
-		t.Fatalf("initial status: %v %s", err, output)
+	var output strings.Builder
+	if err := service.control("status", &output); err != nil || output.String() != "running "+pid {
+		t.Fatalf("initial status: %v %s", err, output.String())
 	}
 	if err = copyAtomic(fixture, server, 0755); err != nil {
 		t.Fatal(err)
 	}
 	for _, action := range []string{"stop", "start", "restart"} {
-		output, err := exec.Command("sh", init, action).CombinedOutput()
-		if err == nil || !strings.Contains(string(output), "different executable inode") {
-			t.Fatalf("%s accepted a second executable: %v %s", action, err, output)
+		err := service.control(action, &output)
+		if err == nil || !strings.Contains(err.Error(), "different executable inode") {
+			t.Fatalf("%s accepted a second executable: %v", action, err)
 		}
 		current, err := os.ReadFile(pidFile)
 		if err != nil || string(current) != pid {

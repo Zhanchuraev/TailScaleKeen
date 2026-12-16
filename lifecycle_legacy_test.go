@@ -11,11 +11,16 @@ import (
 )
 
 func TestActivationRefreshesOnlyOwnedRunningLegacyPolicy(t *testing.T) {
+	shell, err := os.ReadFile("tests/testdata/legacy/S07tailscale-policy.v1.12.txt")
+	if err != nil || nativeDigest(string(shell)) != legacyShellInitDigest {
+		t.Fatalf("previous S07 fixture: %v", err)
+	}
 	for _, tc := range []struct {
 		name           string
 		skip, rollback bool
 	}{
 		{"running", false, false},
+		{"shell-to-go", false, false},
 		{"previous-inode", false, false},
 		{"stopped", true, false},
 		{"disabled", true, false},
@@ -49,11 +54,15 @@ func TestActivationRefreshesOnlyOwnedRunningLegacyPolicy(t *testing.T) {
 			put(app, "old server")
 			put(at(panelInit), "old panel init")
 			put(at("/opt/bin/tailscalekeen"), launcherScript)
-			put(init, legacyNativeInit)
+			original := string(shell)
+			if tc.name == "running" {
+				original = legacyNativeInit
+			}
+			put(init, original)
 			put(at(liveState+"/config.json"), `{"version":"1.0.0"}`)
 			candidate := at("/candidate")
 			put(candidate, "#!/bin/sh\necho "+Version+"\n")
-			rec := legacyTxn{State: "done", Files: []legacyFile{{Path: legacyInit, After: nativeDigest(legacyNativeInit)}}}
+			rec := legacyTxn{State: "done", Files: []legacyFile{{Path: legacyInit, Before: legacyOriginalInit, After: nativeDigest(original)}}}
 			if tc.name == "wrong-record" {
 				rec.Files[0].After = "other"
 			}
@@ -89,6 +98,10 @@ func TestActivationRefreshesOnlyOwnedRunningLegacyPolicy(t *testing.T) {
 			if tc.name != "stopped" {
 				must(os.Link(target, exe))
 			}
+			before, err := snapshotFile(init)
+			must(err)
+			journal, err := snapshotFile(at(liveState + "/native-legacy.json"))
+			must(err)
 			var calls []string
 			control := func(path, action string, _ time.Duration) error {
 				if path == at(panelInit) {
@@ -103,6 +116,18 @@ func TestActivationRefreshesOnlyOwnedRunningLegacyPolicy(t *testing.T) {
 				if string(server) == "old server" {
 					version = "old"
 				}
+				expected := legacyNativeInit
+				if version == "old" {
+					expected = original
+				}
+				script, err := os.ReadFile(init)
+				must(err)
+				r := routerAt(&Service{state: at(liveState)}, root)
+				if string(script) != expected {
+					t.Fatalf("wrong S07 script for %s %s", action, version)
+				}
+				_, err = r.legacyPurgePaths()
+				must(err)
 				calls = append(calls, action+" "+version)
 				if action == "stop" {
 					return os.Remove(exe)
@@ -129,9 +154,18 @@ func TestActivationRefreshesOnlyOwnedRunningLegacyPolicy(t *testing.T) {
 				return nil
 			}
 			check := func(_ M, v string, _ bool) bool { return tc.name != "rollback-after-health" || v == "1.0.0" }
-			err := activatePanelAt(root, candidate, M{}, nil, control, check, func(*Service, M) (any, error) { return nil, nil })
+			err = activatePanelAt(root, candidate, M{}, nil, control, check, func(*Service, M) (any, error) { return nil, nil })
 			if (err != nil) != tc.rollback {
 				t.Fatalf("unexpected activation result: %v", err)
+			}
+			if tc.skip || tc.rollback {
+				for _, old := range []savedFile{before, journal} {
+					now, err := snapshotFile(old.path)
+					must(err)
+					if now.present != old.present || now.mode != old.mode || string(now.data) != string(old.data) {
+						t.Fatalf("changed original S07 file: %s", old.path)
+					}
+				}
 			}
 			if tc.skip {
 				return

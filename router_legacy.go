@@ -23,40 +23,10 @@ const legacyOriginalInit = "8a70c53dabefea61dc846d1f27602af3bdc28df427af2a512cb5
 const legacyFixedInit = "75b9c173d05505a6f2d46d9572d3c44a170f545decf1cd5de68ecd6472fe3952"
 const legacyPolicy = "/opt/etc/tailscale/policy.py"
 const legacyInit = "/opt/etc/init.d/S07tailscale-policy"
+const legacyPIDPath = "/tmp/tailscale-policy.pid"
 const legacySettings = "/opt/etc/tailscale/integration.json"
 const legacyNativeHook = "#!/bin/sh\n/opt/bin/tailscalekeen legacy-policy-sync >/dev/null 2>&1\n"
-const legacyNativeInit = `#!/bin/sh
-PATH=/opt/bin:/opt/sbin:/usr/sbin:/usr/bin:/sbin:/bin
-pidfile=/tmp/tailscale-policy.pid
-active() {
-    [ -f "$pidfile" ] || return 1
-    read -r pid <"$pidfile"
-    case "$pid" in ''|*[!0-9]*) return 1;; esac
-    [ -r "/proc/$pid/cmdline" ] || return 1
-    [ "$(tr '\000' '\n' <"/proc/$pid/cmdline" | sed -n '1p')" = /opt/share/tailscale-panel/tailscalekeen-server ] &&
-        [ "$(tr '\000' '\n' <"/proc/$pid/cmdline" | sed -n '2p')" = legacy-policy-daemon ]
-}
-case "$1" in
-    start)
-        active && exit 0
-        /opt/bin/tailscalekeen legacy-policy-sync || exit 1
-        nohup /opt/bin/tailscalekeen legacy-policy-daemon </dev/null >/dev/null 2>&1 &
-        ;;
-    stop)
-        active || exit 0
-        kill -TERM "$pid" || exit 1
-        n=0
-        while active; do
-            [ "$n" -lt 10 ] || exit 1
-            n=$((n+1))
-            sleep 1
-        done
-        ;;
-    restart) "$0" stop && "$0" start;;
-    status) cat /tmp/tailscale-policy.status;;
-    *) exit 2;;
-esac
-`
+const legacyNativeInit = "#!/bin/sh\nexec /opt/share/tailscale-panel/tailscalekeen-server legacy-policy-service \"$@\"\n"
 
 var legacyPolicyHeader = regexp.MustCompile(`(?m)^[ \t]*policy, name = ([A-Za-z0-9_]+), description = (.*):[ \t]*$`)
 var legacyMarkLine = regexp.MustCompile(`(?m)^[ \t]*mark:[ \t]*((?:0x)?[a-fA-F0-9]+)[ \t]*$`)
@@ -189,7 +159,7 @@ func (r *keenRouter) legacyControl(action string) error {
 	if action == "stop" {
 		deadline := time.Now().Add(10 * time.Second)
 		for {
-			b, _ := os.ReadFile("/tmp/tailscale-policy.pid")
+			b, _ := readInitFile(legacyPIDPath, 16)
 			pid, e := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 31)
 			if e != nil {
 				return nil
@@ -211,17 +181,22 @@ func (r *keenRouter) legacyReady(start time.Time, meta M) error {
 	if r.root != "/" {
 		return nil
 	}
+	service := r.initService(true)
 	deadline := time.Now().Add(8 * time.Second)
 	for {
-		b, _ := os.ReadFile("/tmp/tailscale-policy.pid")
-		pid, e := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 31)
-		if e == nil {
-			cmd, _ := os.ReadFile(filepath.Join("/proc", strconv.FormatUint(pid, 10), "cmdline"))
-			has := slices.ContainsFunc(bytes.Split(cmd, []byte{0}), func(a []byte) bool { return string(a) == "legacy-policy-daemon" })
-			st, e := os.Stat("/tmp/tailscale-policy.status")
+		pid, e := service.pid()
+		if e != nil {
+			return e
+		}
+		state, e := service.process(pid)
+		if e != nil {
+			return e
+		}
+		if state == serviceCurrent {
+			st, e := os.Stat(legacyStatusPath)
 			recentErr, _ := os.Stat("/tmp/tailscale-policy.last-error")
-			v := readJSON("/tmp/tailscale-policy.status")
-			if has && e == nil && !st.ModTime().Before(start) && (recentErr == nil || recentErr.ModTime().Before(start)) && fmt.Sprint(v["native_table"]) == fmt.Sprint(meta["table4"]) && v["native_mark"] == float64(meta["mark"].(uint64)) {
+			v := readJSON(legacyStatusPath)
+			if e == nil && !st.ModTime().Before(start) && (recentErr == nil || recentErr.ModTime().Before(start)) && fmt.Sprint(v["native_table"]) == fmt.Sprint(meta["table4"]) && v["native_mark"] == float64(meta["mark"].(uint64)) {
 				return nil
 			}
 		}
@@ -435,9 +410,14 @@ func (r *keenRouter) legacyMigrate() M {
 	return result
 }
 func legacyLock(path string) (*os.File, error) {
-	f, e := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
+	f, e := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if e != nil {
 		return nil, e
+	}
+	st, e := f.Stat()
+	if e != nil || !st.Mode().IsRegular() {
+		f.Close()
+		return nil, E("Unexpected lock file: " + path)
 	}
 	if e = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); e != nil {
 		f.Close()
@@ -648,7 +628,7 @@ func (r *keenRouter) legacySync() error {
 	if e = os.WriteFile(r.path("/proc/sys/net/ipv4/ip_forward"), []byte("1\n"), 0600); e != nil {
 		return e
 	}
-	return writeJSON(r.path("/tmp/tailscale-policy.status"), M{"time": time.Now().Unix(), "routes": len(want), "native_table": meta["table4"], "native_mark": meta["mark"], "exit_default": exit})
+	return writeJSON(r.path(legacyStatusPath), M{"time": time.Now().Unix(), "routes": len(want), "native_table": meta["table4"], "native_mark": meta["mark"], "exit_default": exit})
 }
 func (r *keenRouter) legacyDaemon() error {
 	lock, e := legacyLock(r.path("/tmp/tailscale-policy.daemon.lock"))
@@ -656,7 +636,7 @@ func (r *keenRouter) legacyDaemon() error {
 		return e
 	}
 	defer lock.Close()
-	pid := r.path("/tmp/tailscale-policy.pid")
+	pid := r.path(legacyPIDPath)
 	if e = nativeAtomic(pid, []byte(strconv.Itoa(os.Getpid())+"\n"), 0600); e != nil {
 		return e
 	}

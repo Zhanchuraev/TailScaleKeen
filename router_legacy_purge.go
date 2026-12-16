@@ -27,10 +27,6 @@ func (r *keenRouter) legacyPurgePaths() ([]string, error) {
 		if f.Path != legacyInit && (path.Dir(f.Path) != "/opt/etc/ndm/netfilter.d" || !strings.HasSuffix(f.Path, ".sh") || path.Clean(f.Path) != f.Path) {
 			return nil, E("Повреждён список файлов KGTS", 409)
 		}
-		expected := legacyNativeHook
-		if f.Path == legacyInit {
-			expected = legacyNativeInit
-		}
 		fi, e := os.Lstat(r.path(f.Path))
 		if errors.Is(e, os.ErrNotExist) {
 			continue
@@ -45,7 +41,11 @@ func (r *keenRouter) legacyPurgePaths() ([]string, error) {
 		if e != nil {
 			return nil, e
 		}
-		if f.After != nativeDigest(expected) || string(b) != expected {
+		expected := f.After == nativeDigest(legacyNativeHook)
+		if f.Path == legacyInit {
+			expected = recognizedLegacyInit(f.After)
+		}
+		if !expected || nativeDigest(string(b)) != f.After {
 			return nil, E("Администратор изменил файл KGTS. Автоматическое удаление остановлено", 409)
 		}
 		if f.Path != legacyInit {

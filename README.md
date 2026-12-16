@@ -6,6 +6,34 @@ Manage Tailscale or your own Headscale network from a Keenetic or Netcraze route
 
 One ARM64 Go executable serves the panel and handles the CLI, accounts, routing, installation, updates and removal. Python is not required. Run `tailscalekeen licenses` to read third-party notices. By default the official `tailscaled` service runs separately. The release contains no personal control server, account or enrollment key. [Releases](https://github.com/Zhanchuraev/TailscaleKeen/releases) · [Changelog](CHANGELOG.md) · [Licenses](THIRD_PARTY.md)
 
+## Route map
+
+Go to **Network rules → Route map** and refresh the view. Search by subnet or device name. Each prefix links to local interfaces, local advertisements and known remote sources. Primary status comes from `PrimaryRoutes`. Another source might be a standby router. Table 52 tells you whether a prefix is installed through the tunnel. It cannot identify which peer carried a specific packet.
+
+### Overlapping IPv4 sites
+
+1. On the first site, enter a local network such as `10.1.1.0/24` and a site ID such as `7`. Give the other site a different ID.
+2. Enter a device address such as `10.1.1.16` to calculate its IPv6 address. Site 7 maps the subnet to `fd7a:115c:a1e0:b1a:0:7:a01:100/120` and the device to `fd7a:115c:a1e0:b1a:0:7:a01:110`. Previewing leaves the network unchanged.
+3. Check [4via6 support](https://tailscale.com/docs/features/subnet-routers/4via6-subnets) on your clients and controller. If the route is already advertised by a peer, confirm redundancy only for two routers serving the same physical LAN.
+4. Review the change before applying it. Existing subnet advertisements and Exit Node defaults are kept. The original IPv4 address does not switch sites.
+5. Approve the new route and allow access on the controller. Check the service through its mapped IPv6 address from a separate Tailscale client. Use brackets around the address in a URL. For devices behind the router, check IPv6 routing and permissions separately. Device access rules still target IPv4.
+
+### Site-to-site
+
+Enter the local and remote IPv4 networks in **Connect networks · Site-to-Site**. The panel checks connected LANs, advertisements, known routes, forwarding and overlap. Incomplete data or conflicting local networks block the change.
+
+**Review the scope.** Applying the change advertises the local subnet, accepts approved routes from all peers and disables subnet SNAT globally, including existing advertisements. Check return paths and keep an independent management connection. The remote prefix is used for diagnostics, not access control.
+
+Repeat on the other router with the subnets reversed. Verify forwarding, approvals, access policies, return routes, LAN rules and TCP MSS at each end. The wizard configures the local Tailscale client only. Test a service in both directions. See [Tailscale site-to-site](https://tailscale.com/docs/features/site-to-site) and [Headscale routes](https://headscale.net/stable/ref/routes/).
+
+Back up settings before starting. To undo, remove the added prefix in **Subnets and DNS** and restore the previous route acceptance and SNAT settings. Run `tailscalekeen routing-status` for a summary without names or addresses.
+
+### Runtime
+
+Go handles panel startup, shutdown, PID checks, log rotation, route planning and rendering the map. Entware S98 and the managed S07 delegate to the Go executable. Old S07 migration requires an active service, a recognized digest and its matching migration record. Custom scripts are preserved.
+
+The initial shell bootstrap verifies SHA-256 before executing the binary. HTML, CSS and JavaScript are embedded. The archive retains small adapters for the 1.2.0 updater. Python is not required for native installs.
+
 ## Network health
 
 Open **Status → Network health** to troubleshoot a peer that appears online but whose subnet is unreachable. The overview links to this page and warns 14 days before the router key expires when the client reports an expiry date.

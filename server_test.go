@@ -77,7 +77,7 @@ func TestAccountMigrationAndProtectedEndpoints(t *testing.T) {
 			t.Fatalf("%s without CSRF returned %d", endpoint, result.Code)
 		}
 	}
-	for _, path := range []string{"/api/serve", "/api/native", "/api/egress", "/api/updates", "/api/update-notices", "/api/uninstall-plan", "/api/lan-devices", "/api/lan-segments", "/api/jobs", "/api/backups", "/api/panel-settings"} {
+	for _, path := range []string{"/api/routing", "/api/serve", "/api/native", "/api/egress", "/api/updates", "/api/update-notices", "/api/uninstall-plan", "/api/lan-devices", "/api/lan-segments", "/api/jobs", "/api/backups", "/api/panel-settings"} {
 		if panelRequest(app, "GET", path, nil, guest, "").Code != 401 {
 			t.Fatalf("%s accepted old session", path)
 		}
@@ -190,7 +190,7 @@ func TestVerifiedPortChange(t *testing.T) {
 
 func TestPanelPrivacyHeaders(t *testing.T) {
 	app := testPanel(t)
-	for _, path := range []string{"/", "/api/session", "/static/app.js", "/static/serve.js", "/static/client_extra.js", "/static/profiles.js", "/static/traffic.js", "/static/traffic.css"} {
+	for _, path := range []string{"/", "/api/session", "/static/app.js", "/static/serve.js", "/static/client_extra.js", "/static/profiles.js", "/static/routing.css", "/static/routing.js", "/static/traffic.js", "/static/traffic.css"} {
 		res := panelRequest(app, http.MethodGet, path, nil, nil, "")
 		if res.Code != http.StatusOK {
 			t.Fatalf("%s returned %d", path, res.Code)

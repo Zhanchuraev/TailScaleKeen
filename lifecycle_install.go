@@ -3,7 +3,6 @@ package main
 import (
 	_ "embed"
 	"errors"
-	"flag"
 	"fmt"
 	"net"
 	"os"
@@ -160,7 +159,7 @@ func activatePanelAt(root, binary string, cfg M, rec M,
 			if policy.attempted {
 				if e := policy.stop(); e != nil {
 					e = fmt.Errorf("stop new S07 policy for rollback: %w", e)
-					if policy.daemon() != legacyInactive {
+					if policy.daemon() != serviceInactive {
 						// Keep both trees and bring the panel back on the same
 						// version as the daemon that refused to stop.
 						failure = errors.Join(failure, e, control(init, "start", 35*time.Second))
@@ -261,6 +260,9 @@ func activatePanelAt(root, binary string, cfg M, rec M,
 		}
 	}
 	if policy.stopped {
+		if err = policy.upgradeInit(&originals); err != nil {
+			return fmt.Errorf("upgrade S07 init: %w", err)
+		}
 		if err = policy.start(); err != nil {
 			return fmt.Errorf("start updated S07 policy: %w", err)
 		}
@@ -470,16 +472,7 @@ func lifecycleCLI(args []string) (bool, error) {
 	}
 	switch args[0] {
 	case "install":
-		fs := flag.NewFlagSet("install", flag.ContinueOnError)
-		port := fs.Int("port", 8092, "panel TCP port")
-		only := fs.Bool("panel-only", false, "preserve installed Tailscale client")
-		if err := fs.Parse(args[1:]); err != nil {
-			return true, err
-		}
-		if fs.NArg() != 0 {
-			return true, E("Unexpected install argument")
-		}
-		return true, installNative(*port, *only)
+		return true, installCLI(args[1:])
 	case "panel-worker":
 		return true, runPanelWorker()
 	case "check-update":

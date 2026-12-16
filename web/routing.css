@@ -1,0 +1,67 @@
+/* Branches connect each prefix to all its sources, including local interfaces. */
+.page-routing .page-intro { margin-bottom: 24px; }
+#routing { container: routing / inline-size; overflow-wrap: anywhere; }
+#routing .section-heading, .routing-toolbar, .routing-address {
+ display: flex; align-items: center; justify-content: space-between;
+ gap: 8px 16px; flex-wrap: wrap;
+}
+#routing .section-heading { margin-bottom: 12px; }
+#routing .text-link { min-height: 32px; }
+.routing-toolbar { margin-bottom: 12px; }
+.routing-toolbar>div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.routing-toolbar .search { max-width: 276px; }
+#routing-map, .routing-branches { padding: 0; margin: 0; list-style: none; }
+#routing-map { border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+#routing-map>li {
+ display: grid; grid-template-columns: minmax(0,1fr) minmax(0,3fr); gap: 40px;
+ align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line);
+}
+.routing-prefix, .routing-branches>li { position: relative; }
+.routing-prefix h3 { margin: 0; color: var(--link); font-size: 15px; line-height: 22px; }
+#routing-map small, .routing-issue { display: block; color: var(--muted); font-size: 13px; line-height: 20px; }
+.routing-issue { color: var(--warn); }
+.routing-branches>li {
+ display: grid; align-items: center; gap: 4px 12px; padding: 8px 0;
+ grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,.8fr) minmax(0,1.1fr);
+}
+.routing-branches bdi { font-weight: 500; }
+.routing-approval { grid-column: span 2; }
+.routing-prefix::after, .routing-branches>li::before, .routing-branches>li::after {
+ position: absolute; content: ""; height: 50%; left: -20px; width: 14px; top: 0;
+}
+.routing-prefix::after { left: auto; right: -20px; border-bottom: 1px solid var(--blue); }
+.routing-branches>li::before { border-left: 1px solid var(--blue); border-bottom: 1px solid var(--blue); }
+.routing-branches>li::after { top: 50%; border-left: 1px solid var(--blue); }
+.routing-branches>li:first-child::before { border-left: 0; }
+.routing-branches>li:last-child::after { display: none; }
+.routing-tools form { min-width: 0; }
+.routing-tools .outlined-field { max-width: 440px; }
+#routing-result { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 20px; }
+#routing-result ol { padding-left: 20px; }
+#routing-result li { margin-bottom: 8px; }
+.routing-address { margin: 8px 0; padding: 8px 12px; background: var(--sidebar); gap: 0 12px; }
+.routing-address bdi { user-select: all; }
+#routing :is(.alert, [tabindex="-1"]) { scroll-margin-block: 16px; }
+#routing [tabindex="-1"]:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+@container routing (max-width: 840px) {
+ .routing-branches>li { grid-template-columns: repeat(2, minmax(0,1fr)); }
+ .routing-approval { grid-column: auto; }
+}
+@container routing (max-width: 620px) {
+ #routing-map>li { grid-template-columns: minmax(0,1fr); gap: 2px; padding-top: 12px; }
+ .routing-prefix::after { display: none; }
+ .routing-branches { margin-left: 28px; }
+ .routing-branches>li:first-child::before { border-left: 1px solid var(--blue); }
+ .routing-branches>li { align-items: baseline; }
+ .routing-toolbar .search, .routing-tools .outlined-field { max-width: none; }
+ #routing button { min-height: 40px; }
+}
+@container routing (max-width: 380px) {
+ .routing-branches>li { grid-template-columns: minmax(0,1fr); gap: 0; }
+ .routing-branches>li::before { height: 18px; }
+ .routing-branches>li::after { top: 18px; height: calc(100% - 18px); }
+}
+@media (max-width: 760px) {
+ #routing-reload { min-height: 40px; }
+ .routing-tools input[type=text], #routing-filter { font-size: 16px; }
+}

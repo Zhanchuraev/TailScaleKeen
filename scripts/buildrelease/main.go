@@ -23,6 +23,53 @@ import (
 const binary = "tailscalekeen-linux-arm64"
 const archive = "tailscalekeen.tar.gz"
 
+// Native releases serve all modules separately. The 1.2.0 updater only
+// accepts the original web paths, so keep its concatenation order explicit.
+var webFiles = []string{"web/index.html", "web/app.js", "web/app.css", "web/keenetic.css", "web/favicon.svg", "web/fonts/Roboto.ttf", "web/fonts/OFL.txt"}
+var webScripts = []string{"i18n.js", "serve.js", "client_extra.js", "traffic.js", "monitor.js", "profiles.js", "routing.js"}
+var webStyles = []string{"traffic.css", "monitor.css", "routing.css"}
+
+func nativeWebFiles() []string {
+	paths := append([]string(nil), webFiles...)
+	for _, names := range [][]string{webScripts, webStyles} {
+		for _, name := range names {
+			paths = append(paths, "web/"+name)
+		}
+	}
+	return paths
+}
+
+func legacyAssets(files map[string][]byte, version, hash string) error {
+	// Bind the bootstrap in the verified archive to this exact binary. A
+	// local install using the archive never needs the old Python modules.
+	const marker = "\narchive_pin=\n"
+	if bytes.Count(files["install.sh"], []byte(marker)) != 1 {
+		return fmt.Errorf("missing install.sh release pin")
+	}
+	files["install.sh"] = bytes.Replace(files["install.sh"], []byte(marker), []byte("\narchive_pin="+version+":"+hash+"\n"), 1)
+	var combined bytes.Buffer
+	for _, name := range webScripts {
+		files["web/index.html"] = bytes.ReplaceAll(files["web/index.html"], []byte(`<script defer src="/static/`+name+`"></script>`), nil)
+		combined.Write(files["web/"+name])
+		combined.WriteString("\n;\n")
+		delete(files, "web/"+name)
+	}
+	files["web/app.js"] = append(combined.Bytes(), files["web/app.js"]...)
+	for _, name := range webStyles {
+		files["web/index.html"] = bytes.ReplaceAll(files["web/index.html"], []byte(`<link rel="stylesheet" href="/static/`+name+`">`), nil)
+		files["web/keenetic.css"] = append(append(files["web/keenetic.css"], '\n'), files["web/"+name]...)
+		delete(files, "web/"+name)
+	}
+	for _, file := range []string{"__init__", "server", "releases", "go_runtime", "go_bridge"} {
+		files["panel/"+file+".py"] = []byte("# Migration compatibility marker; the installed panel is a native executable.\n")
+	}
+	files["panel/core.py"] = []byte("VERSION = \"" + version + "\"\n")
+	files["panel/go_binary.py"] = []byte("ARM64_SHA256 = \"" + hash + "\"\n")
+	files["panel/panel_update.py"] = []byte("import os\nfrom pathlib import Path\nscript = str(Path(__file__).resolve().parents[1] / 'install.sh')\nos.execv('/bin/sh', ['sh', script, '--legacy-worker=panel.panel_update'])\n")
+	files["panel/install.py"] = []byte("import os, sys\nfrom pathlib import Path\nscript = str(Path(__file__).resolve().parents[1] / 'install.sh')\nos.execv('/bin/sh', ['sh', script, *sys.argv[1:]])\n")
+	return nil
+}
+
 func source(path string) ([]byte, error) {
 	b, e := os.ReadFile(filepath.FromSlash(path))
 	if e != nil {
@@ -72,7 +119,7 @@ func build() error {
 	}
 	defer os.RemoveAll(tmp)
 	need := map[string]bool{"VERSION": true, "THIRD_PARTY.md": true, "go.mod": true, "go.sum": true, "scripts/S98tailscale-panel": true}
-	embedPaths := []string{"web/index.html", "web/app.js", "web/i18n.js", "web/serve.js", "web/client_extra.js", "web/traffic.js", "web/traffic.css", "web/monitor.css", "web/monitor.js", "web/profiles.js", "web/app.css", "web/keenetic.css", "web/favicon.svg", "web/fonts/Roboto.ttf", "web/fonts/OFL.txt"}
+	embedPaths := nativeWebFiles()
 	for _, f := range embedPaths {
 		need[f] = true
 	}
@@ -138,41 +185,14 @@ func build() error {
 	}
 	files := map[string][]byte{}
 	for _, name := range append([]string{"install.sh", "LICENSE", "VERSION", "README.md", "README.ru.md", "CHANGELOG.md", "SECURITY.md", "THIRD_PARTY.md", "scripts/S98tailscale-panel"}, embedPaths...) {
-		if name == "web/i18n.js" || name == "web/serve.js" || name == "web/client_extra.js" || name == "web/traffic.js" || name == "web/traffic.css" || name == "web/monitor.css" || name == "web/monitor.js" || name == "web/profiles.js" {
-			continue
-		}
 		files[name], e = source(name)
 		if e != nil {
 			return e
 		}
 	}
-	// Older archive validators reject additional web file paths.
-	var combined bytes.Buffer
-	for _, name := range []string{"i18n.js", "serve.js", "client_extra.js", "traffic.js", "monitor.js", "profiles.js"} {
-		files["web/index.html"] = bytes.ReplaceAll(files["web/index.html"], []byte(`<script defer src="/static/`+name+`"></script>`), nil)
-		script, err := source("web/" + name)
-		if err != nil {
-			return err
-		}
-		combined.Write(script)
-		combined.WriteString("\n;\n")
+	if e = legacyAssets(files, version, hash); e != nil {
+		return e
 	}
-	files["web/app.js"] = append(combined.Bytes(), files["web/app.js"]...)
-	for _, name := range []string{"traffic.css", "monitor.css"} {
-		files["web/index.html"] = bytes.ReplaceAll(files["web/index.html"], []byte(`<link rel="stylesheet" href="/static/`+name+`">`), nil)
-		css, err := source("web/" + name)
-		if err != nil {
-			return err
-		}
-		files["web/keenetic.css"] = append(append(files["web/keenetic.css"], '\n'), css...)
-	}
-	for _, file := range []string{"__init__", "server", "releases", "go_runtime", "go_bridge"} {
-		files["panel/"+file+".py"] = []byte("# Migration compatibility marker; the installed panel is a native executable.\n")
-	}
-	files["panel/core.py"] = []byte("VERSION = \"" + version + "\"\n")
-	files["panel/go_binary.py"] = []byte("ARM64_SHA256 = \"" + hash + "\"\n")
-	files["panel/panel_update.py"] = []byte("import os\nfrom pathlib import Path\nscript = str(Path(__file__).resolve().parents[1] / 'install.sh')\nos.execv('/bin/sh', ['sh', script, '--legacy-worker=panel.panel_update'])\n")
-	files["panel/install.py"] = []byte("import os, sys\nfrom pathlib import Path\nscript = str(Path(__file__).resolve().parents[1] / 'install.sh')\nos.execv('/bin/sh', ['sh', script, *sys.argv[1:]])\n")
 	sums := map[string]string{}
 	for name, b := range files {
 		sums[name] = fmt.Sprintf("%x", sha256.Sum256(b))

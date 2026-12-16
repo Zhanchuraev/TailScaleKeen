@@ -1,0 +1,73 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestBootstrap(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("POSIX shell not available")
+	}
+	dir := t.TempDir()
+	for file, name := range map[string]string{"install.sh": "original.sh", "tests/bootstrap.sh": "fixture.sh"} {
+		data, err := source("../../" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(sh, "fixture.sh")
+	cmd.Dir = dir
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	} else {
+		t.Logf("%s", output)
+	}
+}
+
+func TestLegacyAssets(t *testing.T) {
+	files := map[string][]byte{}
+	for _, name := range append(nativeWebFiles(), "install.sh") {
+		data, err := source("../../" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = data
+	}
+	js, css := files["web/routing.js"], files["web/routing.css"]
+	if len(js) == 0 || len(css) == 0 {
+		t.Fatal("routing assets missing from native release")
+	}
+	const version = "1.99.7"
+	hash := strings.Repeat("a", 64)
+	if err := legacyAssets(files, version, hash); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(files["install.sh"], []byte("\narchive_pin="+version+":"+hash+"\n")) ||
+		string(files["panel/go_binary.py"]) != "ARM64_SHA256 = \""+hash+"\"\n" {
+		t.Fatal("bootstrap and migration fingerprint must pin the same release")
+	}
+	if !bytes.Contains(files["web/app.js"], js) || !bytes.Contains(files["web/keenetic.css"], css) {
+		t.Fatal("routing assets missing from the compatibility bundle")
+	}
+	for _, name := range append(append([]string{}, webScripts...), webStyles...) {
+		if _, ok := files["web/"+name]; ok || bytes.Contains(files["web/index.html"], []byte("/static/"+name)) {
+			t.Errorf("legacy archive still requires %s", name)
+		}
+	}
+	if !bytes.Contains(files["panel/panel_update.py"], []byte("os.execv(")) ||
+		!bytes.Contains(files["panel/panel_update.py"], []byte("--legacy-worker=panel.panel_update")) {
+		t.Fatal("the legacy worker must keep its PID")
+	}
+	if err := legacyAssets(files, version, hash); err == nil {
+		t.Fatal("refusing to overwrite an existing pin is required")
+	}
+}
