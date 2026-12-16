@@ -5,20 +5,22 @@
 <div id="login-screen" class="login-screen" hidden>
   <div class="login-column">
     <form id="login-form" class="login-box">
-      <h1 id="login-title">Вход в TailscaleKeen</h1>
-      <p id="login-description">Введите логин и пароль от этой панели.</p>
-      <label>Имя пользователя<input name="username" autocomplete="username" required maxlength="64"></label>
+      <h1 id="login-title">Вход в веб-конфигуратор</h1>
+      <p id="login-description" hidden>Задайте отдельные логин и пароль для TailscaleKeen.</p>
+      <input name="username" aria-label="Имя пользователя" placeholder="Имя пользователя" autocomplete="username" required maxlength="64">
       <div class="password-field">
-        <label>Пароль<input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+        <input id="login-password" name="password" aria-label="Пароль" placeholder="Пароль" type="password" autocomplete="current-password" required maxlength="256">
         <button type="button" id="show-password" class="icon-button" aria-controls="login-password" aria-label="Показать пароль" aria-pressed="false"></button>
       </div>
-      <label id="password-confirm-label" hidden>Повторите пароль<input name="password_confirm" type="password" autocomplete="new-password" maxlength="256"></label>
+      <div id="password-confirm-label" hidden><input name="password_confirm" aria-label="Повторите пароль" placeholder="Повторите пароль" type="password" autocomplete="new-password" maxlength="256"></div>
       <p id="login-error" role="alert" class="error"></p>
       <button type="submit" class="primary">Войти</button>
-      <select id="login-language" aria-label="Язык">
-        <option value="ru" lang="ru">Русский</option>
-        <option value="en" lang="en">English</option>
-      </select>
+      <div class="login-language-field">
+        <select id="login-language" aria-label="Язык">
+          <option value="ru" lang="ru">Русский</option>
+          <option value="en" lang="en">English</option>
+        </select>
+      </div>
       <p class="muted small" id="login-hint" hidden></p>
       <div class="login-links">
         <button type="button" class="text-link" id="login-recovery" aria-haspopup="dialog" aria-controls="login-help" hidden>Не могу войти</button>

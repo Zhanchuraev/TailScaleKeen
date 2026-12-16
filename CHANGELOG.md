@@ -1,5 +1,15 @@
 # Изменения
 
+## 1.14.5
+
+**Русский**
+
+- Форма входа теперь выглядит как в веб-конфигураторе Keenetic. Под заголовком «Вход в веб-конфигуратор» сразу идут поля с подсказками «Имя пользователя» и «Пароль» внутри. При первом запуске сохранена инструкция по созданию учётной записи панели.
+
+**English**
+
+- The sign-in form now matches the Keenetic web configurator. Username and password hints appear inside the fields directly below the heading. First-time setup still explains how to create a panel account.
+
 ## 1.14.4
 
 **Русский**

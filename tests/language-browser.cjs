@@ -238,6 +238,55 @@ test('background refresh retains keyboard focus on a device action', async t => 
     assert.ok(await action.evaluate(el => el === document.activeElement));
 });
 
+for (const lang of ['ru', 'en']) {
+    test('web configurator sign-in keeps accessible names and placeholders on mobile and desktop, ' + lang, async t => {
+        const page = await fixture(t, false);
+        page.setDefaultTimeout(5000);
+        const ru = lang === 'ru', form = page.locator('#login-form');
+        const heading = ru ? 'Вход в веб-конфигуратор' : 'Sign in to the web configurator';
+        const username = ru ? 'Имя пользователя' : 'Username', password = ru ? 'Пароль' : 'Password';
+        const reveal = form.locator('#show-password'), secret = form.locator('#login-password');
+        for (const width of [320, 1440]) {
+            await page.setViewportSize({width, height:800});
+            await page.goto(origin + '/?lang=' + lang);
+            await form.getByRole('heading', {name:heading, exact:true}).waitFor();
+            await page.evaluate(() => document.fonts.ready);
+            assert.ok(await form.locator('#login-description').isHidden());
+            assert.ok(await form.locator('#password-confirm-label').isHidden());
+            assert.equal(await form.locator('#login-language').inputValue(), lang);
+            assert.ok(await form.locator('#login-recovery').isVisible());
+            assert.ok(await form.locator('#login-support').isVisible());
+            assert.ok(await form.evaluate(node => {
+                const box = selector => node.querySelector(selector).getBoundingClientRect();
+                const card = node.getBoundingClientRect(), user = box('[name=username]');
+                const pw = box('#login-password'), eye = box('#show-password');
+                return card.left >= 0 && card.right <= innerWidth && node.scrollWidth <= node.clientWidth &&
+                    box('h1').bottom <= user.top && user.bottom <= pw.top && pw.bottom <= box('[type=submit]').top &&
+                    eye.top >= pw.top && eye.bottom <= pw.bottom && eye.right <= pw.right && eye.left > pw.left;
+            }), 'Sign-in form layout at ' + width);
+            assert.equal(await form.locator('.field-caption:visible').count(), 0);
+            for (const [label, autocomplete, value] of [[username, 'username', 'router'], [password, 'current-password', 'fixture-password']]) {
+                const field = form.getByLabel(label, {exact:true});
+                assert.equal(await field.getAttribute('placeholder'), label);
+                assert.equal(await field.getAttribute('autocomplete'), autocomplete);
+                assert.ok(await field.evaluate(el => el.matches(':placeholder-shown')));
+                await field.fill(value);
+                assert.equal(await field.inputValue(), value);
+                assert.equal(await field.evaluate(el => el.matches(':placeholder-shown')), false);
+                assert.equal(await form.locator('.field-caption:visible').count(), 0);
+            }
+            assert.equal(await secret.getAttribute('type'), 'password');
+            await reveal.click();
+            assert.equal(await secret.getAttribute('type'), 'text');
+            assert.equal(await reveal.getAttribute('aria-pressed'), 'true');
+            await reveal.press('Space');
+            assert.equal(await secret.getAttribute('type'), 'password');
+            assert.equal(await reveal.getAttribute('aria-pressed'), 'false');
+            assert.equal(await secret.inputValue(), 'fixture-password');
+        }
+    });
+}
+
 test('RU/EN at login persists after reload and translates server validation', async t => {
     const page = await fixture(t,false);
     await page.setViewportSize({width:360,height:720});
@@ -247,7 +296,7 @@ test('RU/EN at login persists after reload and translates server validation', as
     const language = page.locator('#login-form #login-language');
     assert.equal(await language.inputValue(),'ru');
     await language.selectOption('en');
-    await page.getByRole('heading',{name:'Sign in to TailscaleKeen'}).waitFor();
+    await page.getByRole('heading',{name:'Sign in to the web configurator', exact:true}).waitFor();
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('lang'),'en');
     assert.equal(await language.inputValue(),'en');
@@ -269,6 +318,10 @@ test('account setup keeps language controls clear and identifies a mismatched pa
     await page.setViewportSize({width:900,height:390});
     await page.goto(origin+'/?lang=en');
     await page.locator('#password-confirm-label').waitFor();
+    assert.equal(await page.locator('#login-title').innerText(),'Create an account');
+    assert.ok(await page.locator('#login-description').isVisible());
+    assert.equal(await page.locator('#login-description').innerText(),'Choose a separate username and password for TailscaleKeen.');
+    assert.equal(await page.locator('#login-password').getAttribute('autocomplete'),'new-password');
     const card=await page.locator('#login-form').boundingBox();
     const submit=await page.locator('#login-form [type=submit]').boundingBox();
     const language=await page.locator('#login-form #login-language').boundingBox();
@@ -326,7 +379,12 @@ for (const initial of ['login', 'setup']) {
         const signIn = async action => {
             await page.locator('#login-form [name=username]').fill('router');
             await page.locator('#login-password').fill('fixture-password');
-            if (action === 'setup') await page.locator('#login-form [name=password_confirm]').fill('fixture-password');
+            if (action === 'setup') {
+                assert.equal(await page.locator('#login-title').innerText(), 'Создание учётной записи');
+                assert.ok(await page.locator('#login-description').isVisible());
+                assert.equal(await page.locator('#login-description').innerText(), 'Задайте отдельные логин и пароль для TailscaleKeen.');
+                await page.locator('#login-form [name=password_confirm]').fill('fixture-password');
+            }
             await submit(action, '#login-form [type=submit]');
             await page.locator('#main h1').waitFor();
         };
