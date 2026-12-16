@@ -17,9 +17,21 @@ One set of limits covers every IPv4 subnet assigned to that device, including fu
 
 Schedules require an accurate router clock and `xt_time`. The panel loads the running firmware's module if necessary and checks rules before saving. If the module becomes unavailable after restart, recovery withholds scheduled permits. Check the firmware components and panel log. Before reverting to a panel older than 1.14.0, block the affected devices. Older panels do not enforce these limits.
 
+## Router menu and refresh
+
+Use the gear for language, theme, support and sign-out. Links to the system log, RCI console and command line open the router interface at the current hostname or IP on its default web port. They may require a separate sign-in. The command line requires the web shell component. Click the gear again, click outside or press Esc to close the menu.
+
+**Reboot** requires confirmation and restarts the entire router. Internet, VPN and panel access will be interrupted. If the connection drops, verify the router state before trying again.
+
+Refresh data next to **System monitor**. The last refresh time and GitHub link appear at the bottom of **Client and panel**.
+
 ## Wake a computer
 
-Open **Devices → Wake-on-LAN**, choose the computer and click **Review device**. Verify the MAC address, LAN segment and IPv4 address if known. If a sleeping computer’s DHCP lease has expired and the router no longer remembers the segment, select it manually. The panel checks the registered device again before sending. **Send wake packet** sends a single packet to the local segment. Wait a few seconds and click **Check if online**. Successful transmission alone cannot confirm the computer has started.
+Open **Devices → Router clients**. The **Tailscale** tab keeps the peer list and notes. Router clients reads the local inventory from Keenetic. Search by name, IP or MAC and toggle **Show offline clients**. Use the refresh icon next to the search box for a new snapshot.
+
+Select a row to see the addresses, segment, connection, traffic, policy and priority reported by the router. Online and unregistered clients cannot be woken from this view. Saved panel devices missing from the current inventory appear separately. The SSH command `tailscalekeen router-clients-status` reports total, registered and online counts without listing device details.
+
+On the computer’s card click **Wake on LAN**. Verify the MAC address, LAN segment and IPv4 address if known. If a sleeping computer’s DHCP lease has expired and the router no longer remembers the segment, select it manually. The panel checks the registered device again before sending. **Send wake packet** sends a single packet to the local segment. Wait a few seconds and click **Check if online**. Successful transmission alone cannot confirm the computer has started.
 
 Enable Wake-on-LAN in the computer's firmware and network adapter settings first. Wired Ethernet is usually required. The panel uses registered Keenetic clients and saved LAN bindings. Conflicting addresses and devices already online or without an eligible segment cannot be targeted. No public port is required.
 

@@ -101,6 +101,7 @@ func main() {
 		port = int(f)
 	}
 	app.ports = &Ports{app: app, bind: bind, timeout: 120 * time.Second}
+	svc.reboot = newRouterReboot(svc, app.ports)
 	if err := app.ports.start(port); err != nil {
 		log.Fatalf("не удалось открыть порт %d: %v", port, err)
 	}

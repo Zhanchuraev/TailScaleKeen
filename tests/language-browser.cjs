@@ -45,7 +45,8 @@ async function fixture(t, signedIn) {
 
 test('header wordmark and controls fit without clipping in both languages', async t => {
     const page = await fixture(t, true);
-    for (const [width, language] of [[320, 'ru'], [390, 'en'], [1440, 'ru']]) {
+    page.setDefaultTimeout(5000);
+    for (const [width, language] of [[320, 'ru'], [390, 'en'], [1024, 'en'], [1440, 'ru']]) {
         await page.setViewportSize({width, height: 800});
         await page.goto(origin + '/?lang=' + language);
         await page.locator('#main h1').waitFor();
@@ -53,16 +54,175 @@ test('header wordmark and controls fit without clipping in both languages', asyn
         const brand = page.getByRole('link', {name:'TailscaleKeen', exact:true});
         assert.equal(await brand.textContent(), 'TailscaleKeen');
         assert.ok((await page.title()).startsWith('TailscaleKeen'));
-        assert.equal(await page.locator('a[aria-label*="GitHub"][href="https://github.com/Zhanchuraev/TailscaleKeen"]').count(), 1);
+        assert.equal(await page.locator('.topbar #refresh, .workspace footer, #last-update').count(), 0);
+        const refresh = page.locator('#main.page-overview .page-intro #refresh');
+        assert.equal(await refresh.getAttribute('aria-label'), language === 'ru' ? 'Обновить данные' : 'Refresh data');
+        assert.ok(await refresh.isVisible());
         const fits = await brand.evaluate(link => {
             const range = document.createRange();
             range.selectNodeContents(link);
             const word = range.getBoundingClientRect();
             const buttons = document.querySelector('.top-actions').getBoundingClientRect();
-            return word.left >= 0 && word.right + 3 <= buttons.left && buttons.right <= innerWidth;
+            const bar = document.querySelector('.topbar').getBoundingClientRect();
+            const refresh = document.querySelector('#refresh').getBoundingClientRect();
+            return word.left >= 0 && word.right + 3 <= buttons.left && buttons.right <= innerWidth &&
+                word.top >= bar.top && word.bottom <= bar.bottom && buttons.top >= bar.top &&
+                buttons.bottom <= bar.bottom && refresh.top >= bar.bottom && refresh.right <= innerWidth;
         });
         assert.ok(fits, 'Header width ' + width);
+
+        await page.evaluate(() => { location.hash = 'system'; });
+        const stamp = page.locator('#main.page-system #last-update');
+        await stamp.waitFor();
+        assert.match(await stamp.innerText(), language === 'ru' ? /^Обновлено \d+:\d\d:\d\d/ : /^Updated \d+:\d\d:\d\d/);
+        const link = page.locator('#main.page-system a[aria-label*="GitHub"][href="https://github.com/Zhanchuraev/TailscaleKeen"]');
+        assert.ok(await link.isVisible());
+        assert.ok(await page.locator('#main.page-system').getByText('TailscaleKeen · Entware', {exact:true}).isVisible());
+        assert.equal(await page.locator('#refresh').count(), 0);
+        assert.ok(await link.evaluate(a => {
+            const box = a.getBoundingClientRect();
+            return box.left >= 0 && box.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth;
+        }), 'System links at ' + width);
     }
+});
+
+test('appearance menu keeps the theme selector and closes with the gear or Escape', async t => {
+    const page = await fixture(t, true);
+    page.setDefaultTimeout(5000);
+    for (const [width, language, mode] of [[320, 'ru', 'dark'], [1440, 'en', 'light']]) {
+        await page.setViewportSize({width, height:720});
+        await page.goto(origin+'/?lang='+language+'#overview');
+        const open = page.locator('#theme');
+        const menu = page.getByRole('dialog', {name:language === 'ru' ? 'Настройки интерфейса' : 'Interface settings'});
+        await open.click();
+        await menu.waitFor();
+        assert.equal(await menu.locator('h2:visible').count(), 0);
+        assert.doesNotMatch(await menu.innerText(), /Автоматический режим использует|Automatic mode follows/);
+        assert.ok(await menu.locator('#logout').isVisible());
+        const close = menu.locator('#appearance-close');
+        assert.ok(await close.getAttribute('aria-label'));
+        assert.ok(await close.locator('svg').isVisible());
+        assert.equal(await menu.locator('#appearance-language').inputValue(), language);
+        await menu.locator('#theme-mode').selectOption(mode);
+        assert.equal(await page.locator('html').getAttribute('data-theme'), mode);
+        assert.ok(await menu.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+        await close.click();
+        await menu.waitFor({state:'hidden'});
+        assert.ok(await open.evaluate(el => el === document.activeElement));
+        await page.keyboard.press('Enter');
+        await menu.waitFor();
+        await page.keyboard.press('Escape');
+        await menu.waitFor({state:'hidden'});
+        assert.ok(await open.evaluate(el => el === document.activeElement));
+        if (width > 1024) {
+            await open.click();
+            await menu.waitFor();
+            const box = await menu.boundingBox();
+            assert.ok(box.x > 0);
+            await page.mouse.click(box.x / 2, box.y + box.height / 2);
+            await menu.waitFor({state:'hidden'});
+        }
+        await open.click();
+        await menu.locator('#appearance-search').click();
+        await menu.waitFor({state:'hidden'});
+        const search = page.locator('#settings-search-input');
+        await search.waitFor();
+        assert.ok(await search.evaluate(el => el === document.activeElement));
+        await page.keyboard.press('Escape');
+        await page.locator('#settings-search').waitFor({state:'hidden'});
+    }
+});
+
+test('appearance menu opens support and remembers language on the current page', async t => {
+    const page = await fixture(t, true);
+    page.setDefaultTimeout(5000);
+    await page.goto(origin+'/?lang=ru#routes');
+    const gear = page.locator('#theme');
+    const picker = page.locator('#appearance-language');
+    const support = page.locator('#login-help');
+    await gear.click();
+    await page.locator('#appearance-support').click();
+    await support.waitFor();
+    assert.equal(await support.locator('#login-help-title').innerText(), 'Центр поддержки');
+    assert.ok(await support.locator('a[href^="mailto:"]').isVisible());
+    assert.equal(await support.locator('#login-copy-command').isVisible(), false);
+    await page.keyboard.press('Escape');
+    await support.waitFor({state:'hidden'});
+    assert.ok(await page.locator('#appearance-support').evaluate(button => button === document.activeElement));
+    await picker.selectOption('en');
+    await page.locator('html[lang=en] #main.page-routes #routes-form').waitFor();
+    await page.reload();
+    await page.locator('html[lang=en] #main.page-routes #routes-form').waitFor();
+    await gear.click();
+    assert.equal(await picker.inputValue(), 'en');
+    await page.locator('#appearance-support').click();
+    await support.waitFor();
+    assert.equal(await support.locator('#login-help-title').innerText(), 'Support center');
+    await page.locator('#login-help-close').click();
+    await support.waitFor({state:'hidden'});
+    assert.ok(await page.locator('#appearance-support').evaluate(button => button === document.activeElement));
+});
+
+test('appearance menu preserves a route draft after cancelling a language change', async t => {
+    const page = await fixture(t, true);
+    page.setDefaultTimeout(5000);
+    await page.goto(origin+'/?lang=ru#routes');
+    const field = page.locator('#routes-form [name=routes]');
+    await field.fill('192.0.2.0/24');
+    const prompts = [];
+    page.on('dialog', dialog => { prompts.push(dialog.type()); return dialog.dismiss(); });
+    await page.locator('#theme').click();
+    const picker = page.locator('#appearance-language');
+    await picker.selectOption('en');
+    assert.deepEqual(prompts, ['confirm']);
+    assert.equal(await picker.inputValue(), 'ru');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
+    await page.keyboard.press('Escape');
+    assert.equal(await field.inputValue(), '192.0.2.0/24');
+});
+
+test('overview refresh reloads data once without writes and keeps keyboard focus', async t => {
+    const page = await fixture(t, true);
+    page.setDefaultTimeout(5000);
+    const writes = [];
+    let dashboards = 0;
+    page.on('request', req => {
+        if (req.method() !== 'GET') writes.push(req.method() + ' ' + new URL(req.url()).pathname);
+        if (req.url().endsWith('/api/dashboard')) dashboards++;
+    });
+    await page.goto(origin+'/?lang=en#overview');
+    const refresh = page.locator('#main.page-overview #refresh');
+    await refresh.focus();
+    assert.equal(dashboards, 1);
+    const response = page.waitForResponse('**/api/dashboard');
+    await page.keyboard.press('Enter');
+    await response;
+    await page.getByText('Data refreshed', {exact:true}).waitFor();
+    assert.equal(dashboards, 2);
+    assert.deepEqual(writes, []);
+    assert.ok(await refresh.evaluate(button => button === document.activeElement &&
+        button.getAttribute('aria-busy') !== 'true' && button.getAttribute('aria-disabled') !== 'true'));
+});
+
+test('system update time follows background refresh without overwriting an edited field', async t => {
+    const page = await fixture(t, true);
+    page.setDefaultTimeout(5000);
+    await page.clock.install();
+    await page.goto(origin+'/?lang=ru#system');
+    const stamp = page.locator('#main.page-system #last-update');
+    const field = page.locator('#panel-port-form [name=port]');
+    await field.fill('8765');
+    const before = await stamp.innerText();
+    const response = page.waitForResponse('**/api/dashboard');
+    await page.clock.fastForward(5100);
+    await response;
+    await page.waitForFunction(old => document.querySelector('#last-update')?.innerText !== old, before);
+    assert.match(await stamp.innerText(), /^Обновлено \d+:\d\d:\d\d/);
+    assert.equal(await field.inputValue(), '8765');
+    assert.ok(await field.evaluate(el => el === document.activeElement));
+    await page.evaluate(() => { location.hash = 'routes'; });
+    await page.locator('#routes-form').waitFor();
+    assert.equal(await page.locator('#refresh, #last-update, .workspace footer').count(), 0);
 });
 
 test('background refresh retains keyboard focus on a device action', async t => {
@@ -367,12 +527,14 @@ test('device addresses and actions fit their panel on phones and tablets', async
 
 test('manual refresh respects unsaved routes when the user declines to discard changes', async t => {
     const page = await fixture(t, true);
-    page.on('dialog', dialog => dialog.dismiss());
+    let prompts = 0;
+    page.on('dialog', dialog => { prompts++; return dialog.dismiss(); });
     await page.goto(origin+'/?lang=ru#routes');
     const field = page.locator('#routes-form [name=routes]');
     await field.fill('192.0.2.0/24');
-    await page.locator('#refresh').click();
-    await page.locator('#refresh[aria-busy=true]').waitFor({state: 'hidden'});
+    assert.equal(await page.locator('#refresh').count(), 0);
+    await page.evaluate(() => refresh(true));
+    assert.equal(prompts, 1);
     assert.equal(await field.inputValue(), '192.0.2.0/24');
 });
 
@@ -491,13 +653,13 @@ test('logout clears the current view and a late dashboard cannot restore it', as
     await page.route('**/api/logout',route=>route.fulfill({json:{}}));
     await page.route('**/api/session',route=>route.fulfill({json:{authenticated:false,configured:true}}));
     const requested=page.waitForRequest('**/api/dashboard');
-    await page.locator('#refresh').click();
+    await page.evaluate(() => { window.lateRefresh = refresh(); });
     await requested;
     await page.locator('#theme').click();
     await page.locator('#logout').click();
     await page.locator('#login-screen').waitFor();
     release();
-    await page.locator('#refresh[aria-busy=true]').waitFor({state:'detached'});
+    await page.evaluate(() => window.lateRefresh);
     assert.equal(await page.locator('#main').innerHTML(),'');
     assert.equal(await page.evaluate(()=>data===null&&!hasDrafts()),true);
 });
@@ -512,7 +674,7 @@ test('offline client and unreachable panel have distinct states, retry keeps rou
     await page.route('**/api/dashboard',route=>reachable?route.fulfill({json:{
         panel_version:'1.2.0',tailscale:{backend_state:'Running',online:false,version:'1.0',prefs:{},peers:[],self:{}}
     }}):route.abort());
-    await page.locator('#refresh').click();
+    await page.evaluate(() => refresh());
     await page.locator('#connection-warning').waitFor();
     assert.equal(await page.locator('#live-state').innerText(),'No response');
     assert.equal(await page.locator('#toasts .toast').count(),0);

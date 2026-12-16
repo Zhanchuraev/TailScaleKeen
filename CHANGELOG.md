@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.14.4
+
+**Русский**
+
+- В «Клиентах» появились вкладки Tailscale и «Клиенты роутера». В локальном списке можно найти устройство по имени, IP или MAC, скрыть отключённых клиентов и открыть карточку. «Разбудить по сети» запрашивает подтверждение для выбранной сетевой карты и сегмента.
+- В меню шестерёнки доступны язык, оформление, журнал, консоли Keenetic, поддержка и выход. «Перезагрузка» относится ко всему роутеру и требует отдельного подтверждения.
+- Обновление данных теперь рядом с заголовком «Системный монитор». Время обновления и ссылка на GitHub перенесены в «Клиент и панель». Индикатор прокрутки меню стал серым.
+
+**English**
+
+- Devices now has Tailscale and Router clients tabs. Search local devices by name, IP or MAC, hide offline clients and open a client card. Wake on LAN asks you to confirm the adapter and segment.
+- The gear menu has language, appearance, router logs, console links, support and sign-out controls. Reboot requires a separate confirmation and restarts the entire router.
+- Refresh moved to System monitor. Client and panel shows the last refresh time and the GitHub link. The navigation scrollbar is now grey.
+
 ## 1.14.3
 
 **Русский**

@@ -73,7 +73,6 @@
     <div class="breadcrumb">Ваша сеть<span>/</span><strong id="page-title">Обзор</strong></div>
     <div class="top-actions">
       <span class="status-badge" id="live-state">Загрузка</span>
-      <button class="icon-button" id="refresh" aria-label="Обновить данные" title="Обновить данные"></button>
       <button type="button" class="icon-button" id="settings-search-open" aria-label="Поиск по настройкам" title="Поиск по настройкам" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog" aria-controls="settings-search"></button>
       <button class="icon-button" id="theme" aria-label="Настройки интерфейса" aria-haspopup="dialog" title="Настройки интерфейса"></button>
     </div>
@@ -84,13 +83,6 @@
   </div>
   <section id="awg-trial" class="note" hidden aria-live="polite"></section>
   <main id="main" tabindex="-1"></main>
-  <footer>
-    <span id="last-update">Получение состояния…</span>
-    <div class="footer-meta">
-      <span>TailscaleKeen · Entware</span>
-      <a href="https://github.com/Zhanchuraev/TailscaleKeen" target="_blank" rel="noopener noreferrer" aria-label="TailscaleKeen на GitHub">GitHub</a>
-    </div>
-  </footer>
 </div>
 </div>
 <dialog id="settings-search" aria-labelledby="settings-search-title">
@@ -102,7 +94,32 @@
   <p id="settings-search-status" class="muted small" role="status"></p>
   <div id="settings-search-results" role="listbox" aria-labelledby="settings-search-title"></div>
 </dialog>
-<dialog id="appearance" class="settings-drawer" aria-labelledby="appearance-title"><div class="dialog-head"><h2 id="appearance-title">Настройки интерфейса</h2><button type="button" id="appearance-close" class="icon-button" aria-label="Закрыть настройки"></button></div><label>Стиль оформления<select id="theme-mode"><option value="auto">Автоматический</option><option value="light">Светлый</option><option value="dark">Тёмный</option></select></label><p class="muted small">Автоматический режим использует оформление вашей системы.</p><div class="keyline"></div><a id="native-web-link" target="_blank" rel="noopener noreferrer">Веб-конфигуратор роутера</a><a href="#system" id="settings-system-link">Клиент и панель</a><div class="settings-bottom"><p id="appearance-error" class="dialog-error error" role="alert"></p><p class="muted small">Оформление сохраняется в этом браузере.</p><button type="button" id="logout" class="primary">Выйти</button></div></dialog>
+<dialog id="appearance" class="settings-drawer" aria-label="Настройки интерфейса">
+  <div class="drawer-tools">
+    <button type="button" class="icon-button" id="appearance-search" aria-label="Поиск по настройкам" title="Поиск по настройкам" aria-haspopup="dialog" aria-controls="settings-search" data-ui-icon="search"></button>
+    <button type="button" class="icon-button" id="appearance-close" aria-label="Закрыть настройки" title="Закрыть настройки" data-ui-icon="settings" autofocus></button>
+  </div>
+  <label>Выберите язык<select id="appearance-language">
+    <option value="ru" lang="ru">Русский</option>
+    <option value="en" lang="en">English</option>
+  </select></label>
+  <label>Стиль оформления<select id="theme-mode">
+    <option value="auto">Автоматический</option>
+    <option value="light">Светлый</option>
+    <option value="dark">Тёмный</option>
+  </select></label>
+  <div class="drawer-links">
+    <a data-keenetic-path="/diagnostics/general/log" target="_blank" rel="noopener noreferrer">Системный журнал</a>
+    <a data-keenetic-path="/webcli" target="_blank" rel="noopener noreferrer">Консоль RCI</a>
+    <a data-keenetic-path="/app/webshell" target="_blank" rel="noopener noreferrer" title="Требуется компонент веб-оболочки роутера">Интерфейс командной строки</a>
+  </div>
+  <div class="settings-bottom">
+    <p id="appearance-error" class="dialog-error error" role="alert"></p>
+    <button type="button" id="appearance-support" aria-haspopup="dialog" aria-controls="login-help">Центр поддержки</button>
+    <button type="button" id="router-reboot" class="primary" aria-haspopup="dialog" aria-controls="confirm">Перезагрузка</button>
+    <button type="button" id="logout" class="primary">Выйти</button>
+  </div>
+</dialog>
 <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-description"><form method="dialog"><div class="dialog-head"><h2 id="confirm-title">Проверка изменений</h2><button value="cancel" class="icon-button" aria-label="Закрыть">×</button></div><p id="confirm-description"></p><div id="confirm-changes"></div><details id="command-details"><summary>Технические подробности</summary><pre id="confirm-commands"></pre></details><p id="confirm-error" class="dialog-error error" role="alert"></p><div class="dialog-actions"><button type="button" class="primary" id="confirm-apply">Применить</button><button value="cancel">Отмена</button></div></form></dialog>
 <dialog id="job-dialog" aria-labelledby="job-title"><div class="dialog-head"><h2 id="job-title">Выполнение</h2><button id="job-close" class="icon-button" aria-label="Закрыть">×</button></div><div id="job-state" class="status-badge" role="status">Выполняется</div><pre id="job-output" class="console"></pre><div id="job-result"></div></dialog>
 <dialog id="panel-update-dialog" aria-labelledby="panel-update-heading" aria-describedby="panel-update-message"><h2 id="panel-update-heading">Обновление TailscaleKeen</h2><p id="panel-update-message" role="status"></p><p id="panel-update-version" class="muted small"></p><pre id="panel-update-detail" class="console" hidden></pre><div class="dialog-actions"><button type="button" id="panel-update-dismiss" class="primary">Скрыть</button><button type="button" id="panel-update-login" hidden>Войти для просмотра подробностей</button><button type="button" id="panel-update-details" hidden>Подробности ошибки</button><button type="button" id="panel-update-retry" hidden>Проверить ещё раз</button></div></dialog>

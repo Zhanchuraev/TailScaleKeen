@@ -40,6 +40,8 @@ async function fixture(t, {lang='ru', width=1280, signedIn=true, start='overview
             case '/api/update-notices': return send({client:{status:'ok'}, panel:{status:'ok'}});
             case '/api/panel-update-status': return send({});
             case '/api/panel-settings': return send({port:8092, username:'fixture'});
+            case '/api/router-clients':
+            case '/api/wake': return send([]);
             case '/api/egress': return send({choices:[], current:{target:'system', label:'System'}});
             default: errors.push(url.pathname); return route.fulfill({status:404, json:{}});
         }
@@ -76,7 +78,7 @@ for (const [width, lang] of [[320, 'ru'], [390, 'en'], [1440, 'ru']]) {
         assert.ok(await page.locator('#dns-form').evaluate(node => node === document.activeElement));
         for (const [term, target, selector] of [
             [lang === 'ru' ? 'выходной узел' : 'exit node', 'exit', '#exit-chooser'],
-            ['wake', 'peers', '#wake-open'],
+            ['Wake-on-LAN', 'peers', '#router-clients-tab'],
             [lang === 'ru' ? 'пароль' : 'password', 'system', '#account-form'],
         ]) {
             await open.click();
@@ -87,6 +89,11 @@ for (const [width, lang] of [[320, 'ru'], [390, 'en'], [1440, 'ru']]) {
             await page.locator(selector).waitFor();
             assert.ok(await page.locator(selector).evaluate(node => node === document.activeElement), term);
             assert.equal(new URL(page.url()).hash, '#' + target);
+            if (selector === '#router-clients-tab') {
+                assert.equal(await page.getAttribute(selector, 'aria-pressed'), 'true');
+                await page.locator('#router-client-list[aria-busy=false]').waitFor();
+                assert.equal(await page.locator('dialog[open]').count(), 0);
+            }
         }
     });
 }

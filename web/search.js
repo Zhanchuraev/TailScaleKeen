@@ -32,7 +32,7 @@ function initSettingsSearch(){
   ['exit','#advertise-form','Этот роутер — Exit node','раздача раздавать интернет выходной узел advertise'],
   ['exit','[name=allow_lan]','Доступ к своей LAN при использовании внешнего Exit node','allow lan локальная сеть'],
   ['exit','#egress-section','Через что раздавать интернет','egress политика провайдер'],
-  ['peers','#wake-open','Пробуждение по сети','wake on lan wol разбудить компьютер включить пк'],
+  ['peers','#router-clients-tab','Клиенты роутера','пробуждение по сети wake on lan wake-on-lan wol разбудить компьютер включить пк lan mac локальные устройства router clients'],
   ['peers','#peer-search','Клиенты','устройства peers devices ip адреса'],
   ['files','#drop-title','Входящие','taildrop папка файлы получить download inbox'],
   ['files','#drop-send-title','Отправить файл','taildrop передача файлов send upload'],
@@ -47,7 +47,7 @@ function initSettingsSearch(){
   ['diagnostics','#check-health','Состояние панели и клиента','отчёт диагностика health report'],
   ['logs','#log-kind','Журналы','лог логи события ошибки audit logs events'],
   ['backups','h1','Резервные копии','импорт экспорт восстановить восстановление бэкап backup restore import export'],
-  ['appearance','#theme-mode','Настройки интерфейса','цвет оформление тема тёмная светлая dark light theme']
+  ['appearance','#theme-mode','Настройки интерфейса','цвет оформление тема тёмная светлая язык перезагрузка роутера консоль журнал dark light theme language reboot restart rci cli']
  ].map(([page,selector,ru,keywords,aliases=[]])=>{
   const label=uiText(ru),section=pages[page]||uiText('Настройки интерфейса');
   const title=normalize([ru,enMessages[ru],...aliases].join(' '));
@@ -86,6 +86,8 @@ function initSettingsSearch(){
   select(0);
  }
  function focusTarget(item){
+  if(item.page==='peers'&&item.selector==='#router-clients-tab')$('#router-clients-tab')?.click();
+  if(item.page==='peers'&&item.selector==='#peer-search')$('#tailscale-clients-tab')?.click();
   const main=$('#main'),target=$(item.selector,main)||$('h1',main)||main;
   const block=target.closest('label,.node-choice')||target;
   if(!block.matches('button,input,select,textarea,a[href],[tabindex]'))block.tabIndex=-1;

@@ -549,6 +549,44 @@ const enMessages = {
     "Найдено настроек": "Matching settings",
     "Обновление панели": "Panel updates",
     "Проверка DNS": "DNS check",
+    "Выберите язык": "Select language",
+    "Системный журнал": "System log",
+    "Консоль RCI": "RCI console",
+    "Интерфейс командной строки": "Command-line interface",
+    "Требуется компонент веб-оболочки роутера": "Requires the router web shell component",
+    "Смена языка прервёт передачу файла. Продолжить?": "Changing the language will interrupt the file transfer. Continue?",
+    "Перезагрузка": "Reboot",
+    "Перезагрузить роутер?": "Reboot the router?",
+    "Перезагрузить роутер": "Reboot router",
+    "Перезагрузка роутера": "Router reboot",
+    "На время перезагрузки роутера пропадёт доступ к интернету, локальной сети и VPN. Связь с панелью прервётся.": "Internet, LAN and VPN access will be interrupted while the router reboots. The panel will disconnect.",
+    "Команда перезагрузки отправлена. Дождитесь восстановления связи с роутером.": "Reboot command sent. Wait for the router to reconnect.",
+    "Перезагрузка уже запрошена. Дождитесь восстановления связи с роутером.": "Reboot already requested. Wait for the router to reconnect.",
+    "Сначала завершите проверку нового порта панели.": "Complete the new panel port check first.",
+    "Команда перезагрузки недоступна на этом роутере.": "The reboot command is unavailable on this router.",
+    "Роутер не подтвердил команду перезагрузки. Проверьте его состояние перед повтором.": "The router did not confirm the reboot command. Check its status before trying again.",
+    "Несохранённые изменения могут быть потеряны.": "Unsaved changes may be lost.",
+    "Клиенты роутера": "Router clients",
+    "Выберите устройство, чтобы посмотреть сведения о подключении или разбудить его по сети.": "Select a device to see connection details or wake it over the network.",
+    "Клиенты не в сети": "Show offline clients",
+    "Имя, IP или MAC": "Name, IP or MAC",
+    "Мбит/с": "Mbps",
+    "По проводу": "Wired",
+    "Адрес": "Address",
+    "Сегмент": "Segment",
+    "Политика": "Policy",
+    "Приоритет трафика": "Traffic priority",
+    "Политика по умолчанию": "Default policy",
+    "Незарегистрированные клиенты": "Unregistered clients",
+    "Зарегистрированные клиенты": "Registered clients",
+    "Сохранённые устройства": "Saved devices",
+    "Нет подходящих устройств.": "No matching devices.",
+    "Разбудить по сети": "Wake on LAN",
+    "Устройство уже в сети.": "This device is already online.",
+    "Для пробуждения зарегистрируйте устройство на роутере.": "Register this device on the router to wake it.",
+    "Роутер не подтвердил устройство и сегмент для пробуждения.": "The router could not verify the device and segment for Wake-on-LAN.",
+    "Сетевая карта должна поддерживать Wake-on-LAN. Перед отправкой пакета проверьте устройство и сегмент.": "The network adapter must support Wake-on-LAN. Check the device and segment before sending the packet.",
+    "Не удалось получить список клиентов Keenetic.": "Could not load the Keenetic client list.",
     "Закрыть": "Close",
     "Поиск по имени или адресу": "Search by name or address",
     "Например, ноутбук": "For example, laptop",
@@ -799,9 +837,7 @@ const enMessages = {
     "Автоматический": "Automatic",
     "Светлый": "Light",
     "Тёмный": "Dark",
-    "Автоматический режим использует оформление вашей системы.": "Automatic mode follows your system theme.",
     "Веб-конфигуратор роутера": "Router web interface",
-    "Оформление сохраняется в этом браузере.": "Your appearance preference is saved in this browser.",
     "Выйти": "Sign out",
     "Технические подробности": "Technical details",
     "Отмена": "Cancel",
@@ -1331,7 +1367,9 @@ loginLanguage.form.addEventListener('input', event => {
 loginLanguage.form.addEventListener('reset', () => { loginEdited = false; });
 function switchLanguage(lang) {
     if (lang === panelLanguage || !Object.hasOwn(panelLanguages, lang)) return false;
-    const dirty = loginEdited || (typeof lanDraft !== 'undefined' && lanDraft?.changed());
+    const dirty = loginEdited || (typeof hasDrafts === 'function' && hasDrafts());
+    if (typeof dropTransfer !== 'undefined' && dropTransfer &&
+        !window.confirm(uiText('Смена языка прервёт передачу файла. Продолжить?'))) return false;
     if (dirty && !window.confirm(uiText('Сменить язык и сбросить несохранённые изменения на экране?'))) return false;
     const url = new URL(location.href);
     try {
@@ -1343,11 +1381,13 @@ function switchLanguage(lang) {
     else location.replace(url.href);
     return true;
 }
-for (const option of loginLanguage.options) option.defaultSelected = option.value === panelLanguage;
-loginLanguage.value = panelLanguage;
-loginLanguage.addEventListener('change', () => {
-    if (!switchLanguage(loginLanguage.value)) loginLanguage.value = panelLanguage;
-});
+for (const picker of [loginLanguage, document.getElementById('appearance-language')]) {
+    for (const option of picker.options) option.defaultSelected = option.value === panelLanguage;
+    picker.value = panelLanguage;
+    picker.addEventListener('change', () => {
+        if (!switchLanguage(picker.value)) picker.value = panelLanguage;
+    });
+}
 
 // Use complete, anchored templates for the few backend messages that contain
 // arguments. Never translate the argument itself (a policy, interface or IP).

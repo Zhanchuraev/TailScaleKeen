@@ -16,14 +16,15 @@ import (
 // During a port change both listeners serve the same sessions. Persist only
 // after a CSRF-protected confirmation actually arrives on the candidate socket.
 type Ports struct {
-	mu      sync.Mutex
-	app     *App
-	bind    string
-	current int
-	servers map[int]*http.Server
-	pending M
-	timer   *time.Timer
-	timeout time.Duration
+	mu          sync.Mutex
+	app         *App
+	bind        string
+	current     int
+	servers     map[int]*http.Server
+	pending     M
+	rebootUntil time.Time
+	timer       *time.Timer
+	timeout     time.Duration
 }
 
 func (p *Ports) listen(port int) (int, error) {
@@ -70,6 +71,9 @@ func stopListener(server *http.Server) {
 func (p *Ports) begin(port int) (M, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if time.Now().Before(p.rebootUntil) {
+		return nil, E(rebootWait, 409)
+	}
 	if p.pending != nil {
 		return nil, E("Уже проверяется другой порт.", 409)
 	}

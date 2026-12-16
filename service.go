@@ -28,6 +28,7 @@ type Service struct {
 
 	devices *Devices
 	jobs    *Jobs
+	reboot  *routerReboot
 
 	profileGate sync.RWMutex // exclude network changes during Taildrop and profile reads
 	plansMu     sync.Mutex

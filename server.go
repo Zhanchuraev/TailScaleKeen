@@ -485,6 +485,8 @@ func (a *App) doGet(r *http.Request) reply {
 		if err == nil {
 			data, err = svc.readOperation("routing", p)
 		}
+	case path == "/api/router-clients":
+		data, err = svc.routerClients()
 	case path == "/api/wake":
 		data, err = svc.readOperation("wake", nil)
 	case path == "/api/profiles":

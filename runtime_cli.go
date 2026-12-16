@@ -168,6 +168,22 @@ func manageCLI(args []string) error {
 		return runNetworkHook(panelState, name, 2*time.Second, os.Stdout)
 	}
 	s := NewService(panelState)
+	if name == "router-clients-status" {
+		rows, err := s.routerClients()
+		if err != nil {
+			return err
+		}
+		online, registered := 0, 0
+		for _, row := range rows {
+			if row.Online {
+				online++
+			}
+			if row.Registered {
+				registered++
+			}
+		}
+		return json.NewEncoder(os.Stdout).Encode(M{"total": len(rows), "online": online, "registered": registered})
+	}
 	if name == "wake-status" {
 		targets, err := s.wake().list()
 		if err != nil {

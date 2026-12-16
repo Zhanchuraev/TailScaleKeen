@@ -7,6 +7,7 @@ import (
 )
 
 var actionLabels = map[string]string{
+	"router_reboot": "Перезагрузка роутера",
 	"wake":          "Пробуждение по сети",
 	"routing":       "Маршруты площадки",
 	"login_profile": "Вход в профиль", "switch_profile": "Смена профиля", "add_profile": "Добавление профиля", "remember_profile": "Сохранение настроек профиля",
@@ -89,10 +90,19 @@ func (s *Service) plan(fields M) (M, error) {
 	if s.updateActive() {
 		return nil, E("Панель обновляется. Дождитесь завершения и войдите снова.", 409)
 	}
+	if err := s.checkReboot(action, false); err != nil {
+		return nil, err
+	}
 	id := randHex(16)
 	preview := M{"id": id, "action": action, "changes": []M{}, "commands": [][]string{}, "expires_in": 180}
 	record := M{"action": action, "params": params}
-	if action == "update_panel" {
+	if action == "router_reboot" {
+		if len(params) != 0 {
+			return nil, E("Это действие не принимает параметров")
+		}
+		preview["message"] = "На время перезагрузки роутера пропадёт доступ к интернету, локальной сети и VPN. Связь с панелью прервётся."
+		preview["commands"] = [][]string{{"ndmc", "-c", routerRebootCommand}}
+	} else if action == "update_panel" {
 		if len(params) != 0 {
 			return nil, E("Это действие не принимает параметров")
 		}
@@ -310,7 +320,10 @@ func (s *Service) validatePlan(r M) error {
 	if s.updateActive() {
 		return E("Обновление панели уже выполняется", 409)
 	}
-	if action != "update_panel" {
+	if err := s.checkReboot(action, false); err != nil {
+		return err
+	}
+	if action != "update_panel" && action != "router_reboot" {
 		snap, err := s.ts.snapshot(true)
 		if err != nil {
 			return err
@@ -357,6 +370,8 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 	action := gs(r, "action")
 	log(actionLabels[action])
 	switch action {
+	case "router_reboot":
+		return s.rebootRouter()
 	case "wake":
 		return s.wake().apply(p)
 	case "serve":
