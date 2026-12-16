@@ -34,6 +34,7 @@ type asset struct {
 }
 
 var staticFiles = map[string]string{
+	"wake.js":          "text/javascript; charset=utf-8",
 	"serve.js":         "text/javascript; charset=utf-8",
 	"client_extra.js":  "text/javascript; charset=utf-8",
 	"i18n.js":          "text/javascript; charset=utf-8",
@@ -483,6 +484,8 @@ func (a *App) doGet(r *http.Request) reply {
 		if err == nil {
 			data, err = svc.readOperation("routing", p)
 		}
+	case path == "/api/wake":
+		data, err = svc.readOperation("wake", nil)
 	case path == "/api/profiles":
 		data, err = svc.readOperation("profiles", nil)
 	case path == "/api/dashboard":

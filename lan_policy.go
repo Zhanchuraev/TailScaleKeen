@@ -55,7 +55,7 @@ func lanNormalize(p M) (M, error) {
 		bkey = "bridges"
 	}
 	for key := range p {
-		if key != bkey && key != "mode" && key != "devices" && key != "subnets" && key != "grants" && key != "peer_grants" && key != "device_modes" {
+		if key != bkey && key != "mode" && key != "devices" && key != "subnets" && key != "grants" && key != "peer_grants" && key != "device_modes" && key != "limits" {
 			return nil, E("Укажите режим, сегменты LAN, устройства и подсети")
 		}
 	}
@@ -172,6 +172,11 @@ func lanNormalize(p M) (M, error) {
 	}
 	if raw, present := p["device_modes"]; present {
 		if err := lanModes(m, raw); err != nil {
+			return nil, err
+		}
+	}
+	if raw, present := p["limits"]; present {
+		if err := lanLimits(m, raw); err != nil {
 			return nil, err
 		}
 	}
@@ -334,6 +339,9 @@ func (n *networkRuntime) lanWanted(params, snap, prior M) (M, error) {
 	if e != nil {
 		return nil, e
 	}
+	if _, present := params["limits"]; !present && len(gm(prior, "limits")) > 0 && gs(c, "mode") != "off" {
+		return nil, E("Обновите страницу и проверьте ограничения устройств", 409)
+	}
 	if gs(c, "mode") == "off" {
 		return c, nil
 	}
@@ -483,6 +491,9 @@ func (n *networkRuntime) lanPreview(params M) (M, error) {
 	before, after := lanGrants(prior), lanGrants(wanted)
 	for _, row := range netUnique(append(netSorted(before), netSorted(after)...)) {
 		add("Режим доступа · "+row, lanModeName(prior, row), lanModeName(wanted, row))
+		if gm(prior, "limits")[row] != nil || gm(wanted, "limits")[row] != nil {
+			add("Ограничения IPv4 · "+row, lanLimitLabel(prior, row), lanLimitLabel(wanted, row))
+		}
 		a, z := before[row], after[row]
 		if a == nil {
 			a = []string{}

@@ -107,6 +107,26 @@ device_mode() {
 device_mode all
 probe home 198.51.100.38
 probe guest 198.51.100.38
+# Two listening ports, one permitted. Test through the real forwarding path.
+ip netns exec remote env TSK_PORT_ROLE=listen "$TSK_PACKET_TEST" -test.run '^TestLANPortNamespace$' &
+listener=$!
+ready=/run/tailscalekeen-test/ports.ready
+for i in $(seq 1 50); do
+    if [ -e "$ready" ]; then break; fi
+    sleep 0.1
+done
+test -e "$ready"
+ports() { ip netns exec home env TSK_PORT_ROLE="$1" "$TSK_PACKET_TEST" -test.run '^TestLANPortNamespace$'; }
+ports both
+device_mode limited
+ports limited
+if probe home 198.51.100.38; then
+    echo 'TCP-only rule allowed ICMP' >&2
+    exit 1
+fi
+probe guest 198.51.100.38
+rm "$ready"
+wait "$listener"
 # A preferred ZeroTier route must still reach an overlapping destination.
 ip link add zt0 type veth peer name ztremote netns remote
 ip addr add 203.0.113.5/30 dev zt0

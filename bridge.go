@@ -7,6 +7,7 @@ import (
 )
 
 var actionLabels = map[string]string{
+	"wake":          "Пробуждение по сети",
 	"routing":       "Маршруты площадки",
 	"login_profile": "Вход в профиль", "switch_profile": "Смена профиля", "add_profile": "Добавление профиля", "remember_profile": "Сохранение настроек профиля",
 	"serve":            "Порты и сервисы",
@@ -29,6 +30,8 @@ func (s *Service) readOperation(op string, p M) (any, error) {
 		return nil, E("Роутер занят. Повторите запрос.", 503)
 	}
 	switch op {
+	case "wake":
+		return s.wake().list()
 	case "routing":
 		return s.routingPage(p)
 	case "profiles":
@@ -119,6 +122,10 @@ func (s *Service) plan(fields M) (M, error) {
 		record["prefs_revision"] = policyRevision(gm(snap, "prefs"))
 		record["realm"] = lanPeerRealm(snap)
 		switch action {
+		case "wake":
+			if err = s.wake().plan(params, preview); err != nil {
+				return nil, err
+			}
 		case "serve":
 			if err = s.planServe(params, snap, record, preview); err != nil {
 				return nil, err
@@ -204,6 +211,9 @@ func (s *Service) plan(fields M) (M, error) {
 			v, ok := value.(M)
 			if !ok {
 				return nil, E("Некорректный предварительный просмотр", 500)
+			}
+			if action == "lan_access" && fields["lan_revision"] != nil && fields["lan_revision"] != v["revision"] {
+				return nil, E("Правила доступа изменились после открытия страницы. Обновите список.", 409)
 			}
 			for _, k := range []string{"changes", "commands", "message"} {
 				if val, ok := v[k]; ok {
@@ -347,6 +357,8 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 	action := gs(r, "action")
 	log(actionLabels[action])
 	switch action {
+	case "wake":
+		return s.wake().apply(p)
 	case "serve":
 		return s.applyServe(r, log)
 	case "restore_official":

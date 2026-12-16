@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.14.0
+
+**Русский**
+
+- В разделе **Доступ устройств** для каждого клиента можно ограничить доступ к удалённым IPv4-подсетям по протоколу, портам и расписанию. Ограничения распространяются и на автоматически добавляемые маршруты. При обновлении существующие разрешения сохраняются.
+- В разделе **Клиенты** можно разбудить компьютер по Wake-on-LAN, проверить его адреса и сегмент перед отправкой, затем отдельно проверить, появился ли он в сети.
+- Для расписаний нужен модуль `xt_time` и верное время. Смещение UTC задаётся вручную. Перед откатом на старую версию заблокируйте устройства с ограничениями. [Инструкция](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.14.0/README.ru.md#ограничения-для-одного-устройства).
+
+**English**
+
+- **Device access** supports per-device protocols, destination ports and weekly schedules for remote IPv4 subnets, including future automatic routes. Existing permissions are preserved on upgrade.
+- **Devices** includes Wake-on-LAN with a target and segment review and a separate online status check.
+- Schedules require `xt_time`, an accurate clock and a fixed UTC offset. Block restricted devices before downgrading to a version that ignores limits. [Guide](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.14.0/README.md#per-device-limits).
+
 ## 1.13.0
 
 **Русский**

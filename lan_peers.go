@@ -231,7 +231,7 @@ func lanPeerLabels(c M, row string, snap M) []string {
 
 // Refresh only the derived part. A sleeping LAN client need not answer ARP
 // for a remote route withdrawal to take effect. The saved MAC remains enforced.
-func (n *networkRuntime) refreshLANPeers(old M) (M, error) {
+func (n *networkRuntime) refreshLANPeers(old M, blockTimed bool) (M, error) {
 	snap, err := n.ts.snapshot(true)
 	var local []netip.Prefix
 	if err == nil {
@@ -256,14 +256,18 @@ func (n *networkRuntime) refreshLANPeers(old M) (M, error) {
 	c["peer_routes"] = routes
 	// Reuse the exact journal and rollback path used by the editor. Changes
 	// to route ownership must never toggle accept-routes or replace hooks.
-	if e := n.syncLAN(c, old, true); e != nil {
+	render := c
+	if blockTimed {
+		render = lanWithoutTimedPermits(c)
+	}
+	if e := n.syncLAN(render, old, true); e != nil {
 		return nil, e
 	}
 	journal := n.path("lan-access-pending.json")
 	if e := writeJSON(journal, M{"prior": old, "wanted": c, "accepted": true, "new_accept": true, "had_hook": true}); e != nil {
 		return nil, e
 	}
-	if e := n.syncLAN(c, old, false); e != nil {
+	if e := n.syncLAN(render, old, false); e != nil {
 		return nil, errors.Join(e, n.pendingLAN())
 	}
 	if e := writeJSON(n.path("lan-access.json"), c); e != nil {

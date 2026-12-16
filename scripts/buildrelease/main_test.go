@@ -42,8 +42,8 @@ func TestLegacyAssets(t *testing.T) {
 		}
 		files[name] = data
 	}
-	js, css := files["web/routing.js"], files["web/routing.css"]
-	if len(js) == 0 || len(css) == 0 {
+	js, css, wake := files["web/routing.js"], files["web/routing.css"], files["web/wake.js"]
+	if len(js) == 0 || len(css) == 0 || len(wake) == 0 {
 		t.Fatal("routing assets missing from native release")
 	}
 	const version = "1.99.7"
@@ -55,7 +55,7 @@ func TestLegacyAssets(t *testing.T) {
 		string(files["panel/go_binary.py"]) != "ARM64_SHA256 = \""+hash+"\"\n" {
 		t.Fatal("bootstrap and migration fingerprint must pin the same release")
 	}
-	if !bytes.Contains(files["web/app.js"], js) || !bytes.Contains(files["web/keenetic.css"], css) {
+	if !bytes.Contains(files["web/app.js"], js) || !bytes.Contains(files["web/app.js"], wake) || !bytes.Contains(files["web/keenetic.css"], css) {
 		t.Fatal("routing assets missing from the compatibility bundle")
 	}
 	for _, name := range append(append([]string{}, webScripts...), webStyles...) {

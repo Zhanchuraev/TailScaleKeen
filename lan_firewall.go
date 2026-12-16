@@ -232,11 +232,18 @@ func (t lanTable) body(c M, tun string) []string {
 		if t.name == "filter" {
 			end = " -o " + tun + end
 		}
-		if slices.Equal(netUnique(s.routes), netUnique(nets)) {
-			v = append(v, base+end)
-		} else {
+		all := slices.Equal(netUnique(s.routes), netUnique(nets))
+		for _, match := range t.lanMatches(c, s) {
+			prefix := base
+			if match != "" {
+				prefix += " " + match
+			}
+			if all {
+				v = append(v, prefix+end)
+				continue
+			}
 			for _, d := range s.routes {
-				v = append(v, base+" -d "+d+end)
+				v = append(v, prefix+" -d "+d+end)
 			}
 		}
 	}
@@ -328,6 +335,11 @@ func (n *networkRuntime) syncLAN(c, prior M, test bool) error {
 	if gs(c, "mode") == "off" && gs(prior, "mode") == "off" {
 		return nil
 	}
+	if lanTimed(c) {
+		if err := n.ensureLANTime(); err != nil {
+			return err
+		}
+	}
 	changes, e := n.ruleChanges(c, prior)
 	if e != nil {
 		return e
@@ -389,7 +401,9 @@ func (n *networkRuntime) pendingLAN() error {
 		if gs(previous, "mode") == "off" {
 			previous = old
 		}
-		if e = n.syncLAN(old, previous, false); e != nil {
+		// Do not strand a pending journal if the new firmware lacks xt_time.
+		restored, _ := n.lanRecoveryPolicy(old)
+		if e = n.syncLAN(restored, previous, false); e != nil {
 			return e
 		}
 		if accepted != next && accepted {
@@ -523,13 +537,25 @@ func (n *networkRuntime) reconcileLAN(recoverOnly bool) error {
 	if gs(c, "mode") == "off" {
 		return nil
 	}
+	render, warning := n.lanRecoveryPolicy(c)
 	if lanDynamic(c) {
-		var err error
-		c, err = n.refreshLANPeers(c)
-		if err != nil {
+		current, err := n.refreshLANPeers(c, warning != nil)
+		if current == nil {
+			return errors.Join(err, warning)
+		}
+		render = current
+		if warning != nil {
+			render = lanWithoutTimedPermits(current)
+		}
+		if err != nil && warning == nil {
 			return err
 		}
+		warning = errors.Join(warning, err)
 	}
+	return errors.Join(n.recoverLANRules(render, recoverOnly), warning)
+}
+
+func (n *networkRuntime) recoverLANRules(c M, recoverOnly bool) error {
 	if recoverOnly {
 		if e := n.hook(lanHook, lanHookScript, true); e != nil {
 			return e
@@ -562,6 +588,13 @@ func (n *networkRuntime) reconcileLAN(recoverOnly bool) error {
 					break
 				}
 			}
+		}
+		if ready && len(gm(c, "limits")) > 0 {
+			text, err := n.output(true, "iptables", "-t", "filter", "-S", "TSKL_FWD_ACCESS")
+			if err != nil {
+				return err
+			}
+			ready = lanPermitsMatch(c, n.tun, text)
 		}
 		if ready {
 			return nil

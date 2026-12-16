@@ -191,7 +191,7 @@ function peerTable(peers,short=false){return `<div class="table-wrap device-tabl
 function authLink(){const url=data.tailscale.auth_url;if(!url||!/^https:\/\//.test(url))return '';return `<div class="note warn">${uiText("Подтвердите вход в браузере:")} <a href="${E(url)}" target="_blank" rel="noopener noreferrer">${uiText("Открыть страницу регистрации")}</a></div>`}
 function overview(){const s=data.tailscale,p=s.prefs,exit=selectedExit(),own=s.self;return intro(uiText("Системный монитор"),uiText("Tailscale на роутере: устройства, защищённые маршруты и выход в интернет."),`<button data-action="${s.backend_state==='Running'?'disconnect':'resume'}">${s.backend_state==='Running'?uiText("Отключить"):uiText("Подключить")}</button><button data-action="restart" class="quiet">${uiText("Перезапустить")}</button>`)+health()+authLink()+`<div id="update-notices" aria-live="polite">${updateNoticeRows()}</div>${panelMonitor.summary()}<div class="split"><section class="surface"><div class="network-head"><div class="identity">${E(own.HostName||p.Hostname||uiText("Роутер"))}<small>${E(own.DNSName||uiText("Узел Keenetic / Netcraze"))}</small></div><span id="overview-state" class="status-badge ${s.backend_state==='Running'&&s.online?'good':'warn'}">${E(connectionLabel(s))}</span></div><div class="network-path"><div class="path-node"><strong>${uiText("Ваш роутер")}</strong><small>${E(address(own))}</small></div><span class="path-connector">⟷</span><div class="path-node"><strong>${exit?E(exit.HostName):uiText("Сеть Tailscale")}</strong><small>${exit?uiText("Выход через Exit node"):(s.peers.filter(n=>n.Online).length+` ${uiText("устройств в сети")}`)}</small></div><span class="path-connector">⟷</span><div class="path-node"><strong>${exit?uiText("Интернет"):uiText("Другие устройства")}</strong><small>${exit?uiText("Защищённый выход"):uiText("Прямые связи / DERP")}</small></div></div>${trafficView()}${pairs([[uiText("Сервер управления"),E(p.ControlURL||'—')],[uiText("Выходной узел"),exit?`<a href="#exit">${E(exit.HostName)}</a>`:`<a href="#exit">${uiText("Не используется")}</a>`],[uiText("Адрес IPv6"),E((own.TailscaleIPs||[]).find(x=>x.includes(':'))||'—')],[uiText("Версия клиента"),E(data.client_channel==='awg'?'Tailscale-AWG '+(data.client_release||uiText("Не проверен")):s.version.split('-')[0]||uiText("Не установлен"))]])}<div class="stat-row"><div><strong>${s.peers.filter(n=>n.Online).length}<span> / ${s.peers.length}</span></strong><span>${uiText("Устройств в сети")}</span></div><div><strong>${bytes(data.metrics?.rx_bytes)}</strong><span>${uiText("Получено")}</span></div><div><strong>${bytes(data.metrics?.tx_bytes)}</strong><span>${uiText("Отправлено")}</span></div></div></section><div class="stack"><section class="surface"><h2>${uiText("Состояние роутера")}</h2>${pairs([[uiText("Работает"),E(duration(data.system.uptime))],[uiText("Интерфейс"),E(data.config.tun)],[uiText("Архитектура"),E(data.system.architecture)],[uiText("Подсети"),E((p.AdvertiseRoutes||[]).filter(x=>!x.endsWith('/0')).length)],[uiText("Выход через роутер"),s.exit_advertised?uiText("Объявлен в сети"):uiText("Выключен")]])}<p class="muted small">${uiText("Одобрение маршрутов и Exit node задаётся на сервере вашей сети.")}</p><a href="#native">${uiText("Подключение в Keenetic")}</a></section><section class="surface"><h2>${uiText("Последние операции")}</h2><ul class="job-list">${jobRows()}</ul></section></div></div><section class="surface"><div class="section-heading"><h2>${uiText("Клиенты в сети")}</h2><a href="#peers">${uiText("Все клиенты")}</a></div>${peerTable(s.peers.filter(n=>n.Online).slice(0,5),true)}</section>`}
 function exitView(){const s=data.tailscale,p=s.prefs,selected=selectedExit(),nodes=s.peers.filter(n=>n.ExitNodeOption);return intro(uiText("Выход в интернет"),uiText("Настройка внешнего Exit node и раздачи интернета через этот роутер."))+`<div class="split"><section class="surface"><div class="section-heading"><h2>${uiText("Выход через другое устройство")}</h2><span class="pill">${nodes.length} ${uiText("доступно")}</span></div><div class="node-choice ${!selected?'selected':''}"><div><h3>${uiText("Прямое подключение")}</h3><p>${uiText("Не использовать другой Exit node")}</p></div><button data-exit="" ${!selected?'disabled':''}>${!selected?uiText("Выбрано"):uiText("Выбрать")}</button></div>${nodes.map(n=>`<div class="node-choice ${n.ID===p.ExitNodeID?'selected':''}"><div><h3>${E(n.HostName)} ${n.ID===p.ExitNodeID?`<span class="pill">${uiText("Текущий")}</span>`:''}</h3><p>${goodBadge(n.Online)} · ${E(address(n))} · ${E(n.OS||uiText("Устройство"))}</p></div><button data-exit="${E(n.ID)}" ${!n.Online||n.ID===p.ExitNodeID?'disabled':''}>${n.ID===p.ExitNodeID?uiText("Выбран"):uiText("Выбрать")}</button></div>`).join('')}${nodes.length?'':`<p class="empty">${uiText("В сети пока нет одобренных Exit nodes. Сначала включите эту роль на одном из устройств и разрешите её в консоли сервера.")}</p>`}<form id="exit-options">${check('allow_lan',uiText("Доступ к своей LAN"),uiText("Исключение для локальной сети при использовании внешнего Exit node. Не управляет объявлением подсетей."),p.ExitNodeAllowLANAccess)}<div class="form-actions"><button type="submit" ${!selected?'disabled':''}>${uiText("Сохранить доступ к LAN")}</button></div></form></section><section class="surface"><h2>${uiText("Этот роутер — Exit node")}</h2><p class="muted">${uiText("Другие устройства смогут использовать интернет-подключение вашего роутера.")}</p><form id="advertise-form">${check('advertise_exit',uiText("Раздавать интернет в Tailscale"),uiText("Объявить этот роутер как выходной узел."),s.exit_advertised)}<div class="note">${uiText("После включения разрешите маршруты")} <code>0.0.0.0/0</code> ${uiText("и")} <code>::/0</code> ${uiText("в консоли Tailscale / Headscale.")}</div><div class="form-actions"><button type="submit" class="primary">${uiText("Проверить и применить")}</button></div></form><div id="egress-section" class="egress-control"><h3>${uiText("Через что раздавать интернет")}</h3><p class="muted">${uiText("Получение политик подключений…")}</p></div><div class="keyline"></div><h3>${uiText("Проверка выхода")}</h3><p class="muted small">${uiText("HTTPS-запрос через интерфейс Tailscale без изменения настроек.")}</p><button data-diag="exit">${uiText("Проверить выход")}</button></section></div>`}
-function peersView(){const all=[{...data.tailscale.self,Online:data.tailscale.online,is_self:true},...data.tailscale.peers];const peers=all.filter(n=>[n.HostName,n.DNSName,...(n.TailscaleIPs||[]),data.devices?.[n.ID]?.notes].join(' ').toLowerCase().includes(query.toLowerCase()));return intro(uiText("Клиенты"),uiText("Клиенты сети Tailscale, их веб-интерфейсы и ваши личные заметки."))+`<section class="surface"><div class="section-heading"><h2>${uiText("Узлы сети")} <span class="pill">${all.length}</span></h2><input id="peer-search" class="search" type="search" aria-label="${uiText("Найти клиента")}" placeholder="${uiText("Имя, IP или заметка")}" value="${E(query)}"></div>${peerTable(peers)}<p class="device-help">${uiText("«Панель» открывает управление этим роутером. «Веб» — адрес другого узла, обычно Tailscale :5252. Это ссылка, а не подтверждение доступности: нужен включённый веб-клиент и доступ через Tailscale. На Headscale 0.29.7 встроенный веб-клиент работает для просмотра сведений. Другой адрес и заметку можно задать в карточке.")}</p></section>`}
+function peersView(){const all=[{...data.tailscale.self,Online:data.tailscale.online,is_self:true},...data.tailscale.peers];const peers=all.filter(n=>[n.HostName,n.DNSName,...(n.TailscaleIPs||[]),data.devices?.[n.ID]?.notes].join(' ').toLowerCase().includes(query.toLowerCase()));return intro(uiText("Клиенты"),uiText("Клиенты сети Tailscale, их веб-интерфейсы и ваши личные заметки."),'<button type="button" id="wake-open" aria-haspopup="dialog">Wake-on-LAN</button>')+`<section class="surface"><div class="section-heading"><h2>${uiText("Узлы сети")} <span class="pill">${all.length}</span></h2><input id="peer-search" class="search" type="search" aria-label="${uiText("Найти клиента")}" placeholder="${uiText("Имя, IP или заметка")}" value="${E(query)}"></div>${peerTable(peers)}<p class="device-help">${uiText("«Панель» открывает управление этим роутером. «Веб» — адрес другого узла, обычно Tailscale :5252. Это ссылка, а не подтверждение доступности: нужен включённый веб-клиент и доступ через Tailscale. На Headscale 0.29.7 встроенный веб-клиент работает для просмотра сведений. Другой адрес и заметку можно задать в карточке.")}</p></section>`}
 function routesView(){const p=data.tailscale.prefs;return intro(uiText("Подсети и DNS"),uiText("Управление маршрутами клиента без перезаписи остальных параметров."), `<a class="button-link" href="#lan-access">${uiText("Настроить доступ устройств")}</a>`)+`<div class="split"><section class="surface"><h2>${uiText("Маршруты подсетей")}</h2><form id="routes-form"><label>${uiText("Подсети за этим роутером")}<textarea name="routes" spellcheck="false" placeholder="192.168.10.0/24">${E((p.AdvertiseRoutes||[]).filter(x=>!x.endsWith('/0')).join('\n'))}</textarea></label><p class="muted small">${uiText("По одной сети в строке. После объявления разрешите маршруты в консоли сервера.")}</p><button type="submit" class="primary">${uiText("Проверить маршруты")}</button></form><div class="keyline"></div><form id="route-options">${check('accept_routes',uiText("Принимать маршруты других устройств"),uiText("Использовать доступные подсети вашей сети Tailscale."),p.RouteAll)}${check('snat',uiText("SNAT для маршрутов подсетей"),uiText("Подменять адрес источника при доступе из Tailscale в локальные сети."),!p.NoSNAT)}${check('stateful',uiText("Фильтрация перенаправленных соединений"),uiText("Отслеживать состояния соединений между интерфейсами."),!p.NoStatefulFiltering)}<div class="form-actions"><button type="submit">${uiText("Сохранить параметры")}</button></div></form></section><section class="surface"><h2>${uiText("DNS и доступ")}</h2><form id="dns-form">${check('accept_dns',uiText("Принимать DNS с сервера"),uiText("На Keenetic обычно выключено, чтобы сохранить штатный DNS роутера."),p.CorpDNS)}${check('shields_up',uiText("Блокировать входящие подключения"),uiText("Узел останется в сети, но перестанет принимать входящие подключения от пиров."),p.ShieldsUp)}<div class="form-actions"><button type="submit">${uiText("Сохранить DNS и доступ")}</button></div></form><div class="note">${uiText("Настройки DHCP и DNS в самой KeeneticOS эта панель не заменяет.")}</div><div class="keyline"></div><h3>${uiText("Объявленные другими узлами сети")}</h3>${pairs(data.tailscale.peers.filter(n=>n.PrimaryRoutes?.length).map(n=>[n.HostName,E(n.PrimaryRoutes.join(', '))]))}</section></div>`}
 function nativeView(){
  const button=`<button type="button" id="native-check">${uiText("Проверить подключение")}</button>`;
@@ -591,6 +591,69 @@ function lanAccessView(){
   `<button type="button" data-lan-manual>${uiText("Добавить вручную")}</button></details></dialog></form></section>`;
 }
 
+// The same restriction follows fixed and automatic destinations for this device.
+// Keep partially edited values outside the DOM when changing device or source.
+const lanDayNames=[uiText("Пн"),uiText("Вт"),uiText("Ср"),uiText("Чт"),uiText("Пт"),uiText("Сб"),uiText("Вс")];
+const lanProtocols={all:uiText("Все протоколы"),tcp:'TCP',udp:'UDP',tcpudp:'TCP + UDP',icmp:'ICMP'};
+function lanOffset(minutes){
+ const two=n=>String(n).padStart(2,'0'), absolute=Math.abs(minutes);
+ return (minutes<0?'-':'+')+two(Math.floor(absolute/60))+':'+two(absolute%60);
+}
+function lanLimitError(limit){
+ if(limit.ports){
+  const ports=limit.ports.split(',');
+  if(ports.length>8||ports.some(part=>{
+   if(!/^\d{1,5}(?:-\d{1,5})?$/.test(part))return true;
+   const [start,end=start]=part.split('-').map(Number);
+   return start<1||start>end||end>65535;
+  }))return ['ports',uiText("Укажите до 8 портов или диапазонов от 1 до 65535")];
+ }
+ const s=limit.schedule;
+ if(s&&!s.days)return ['day',uiText("Выберите хотя бы один день недели")];
+ if(s&&(!s.start||!s.end||s.start===s.end))
+  return [s.start?'end':'start',uiText("Укажите разное время начала и окончания в формате ЧЧ:ММ")];
+}
+function lanLimitSummary(limit){
+ if(!limit)return uiText("Без ограничений");
+ const s=limit.schedule;
+ const parts=[lanProtocols[limit.protocol]];
+ if(limit.ports)parts.push(limit.ports);
+ if(s){
+  const days=s.days==='1234567'?uiText("Ежедневно"):[...s.days].map(day=>lanDayNames[Number(day)-1]).join(' ');
+  parts.push(days+' '+s.start+'–'+s.end+' UTC'+s.offset);
+ }
+ return parts.join(' · ');
+}
+function lanLimitView(limit,open){
+ const protocol=limit?.protocol||'all';
+ const localOffset=lanOffset(Math.max(-720,Math.min(840,Math.round(-new Date().getTimezoneOffset()/15)*15)));
+ const s=limit?.schedule||{days:'1234567',start:'09:00',end:'18:00',offset:localOffset};
+ const offsets=Array.from({length:105},(_,i)=>lanOffset(-720+i*15));
+ return `<details class="lan-limits" ${open?'open':''}>
+  <summary>${uiText("Протокол, порты и расписание")}<span data-limit-summary>${E(lanLimitSummary(limit))}</span></summary>
+  <div class="lan-limit-fields">
+   <label>${uiText("Протокол")}<select data-limit-protocol>${Object.entries(lanProtocols).map(([v,text])=>`<option value="${v}" ${v===protocol?'selected':''}>${E(text)}</option>`).join('')}</select></label>
+   <label>${uiText("Порты назначения")}<input type="text" data-limit-ports value="${E(limit?.ports)}" placeholder="${uiText("Все порты")}" autocomplete="off" spellcheck="false">
+    <span>${uiText("До 8 портов или диапазонов, например 80,443,8000-8100. Оставьте пустым для всех портов.")}</span></label>
+  </div>
+  <label class="lan-combine"><input type="checkbox" data-limit-scheduled ${limit?.schedule?'checked':''}>${uiText("Доступ по расписанию")}</label>
+  <div data-limit-schedule>
+   <div role="group" aria-label="${uiText("Дни недели")}" class="lan-limit-days">
+    ${lanDayNames.map((day,i)=>`<button type="button" data-limit-day="${i+1}" aria-pressed="${s.days.includes(String(i+1))}">${day}</button>`).join('')}
+   </div>
+   <div class="lan-limit-fields">
+    <label>${uiText("Начало")}<input type="time" data-limit-start value="${E(s.start)}"></label>
+    <label>${uiText("Окончание")}<input type="time" data-limit-end value="${E(s.end)}"></label>
+    <label>${uiText("Смещение UTC")}<select data-limit-offset>${offsets.map(v=>`<option value="${v}" ${v===s.offset?'selected':''}>UTC${v}</option>`).join('')}</select></label>
+   </div>
+   <p class="muted" data-limit-overnight>${uiText("День недели задаёт начало доступа. Окончание придётся на следующий день.")}</p>
+   <p class="muted">${uiText("Смещение UTC фиксированное. Для расписания на роутере нужен модуль xt_time.")}</p>
+  </div>
+  <p class="lan-limit-error" role="alert" id="lan-limit-error"></p>
+  <p class="muted">${uiText("После подтверждения правило действует для всех разрешённых этому устройству подсетей, включая новые. Только IPv4 через Tailscale.")}</p>
+  <button type="button" class="quiet" data-limit-reset>${uiText("Снять ограничения")}</button>
+ </details>`;
+}
 function bindLanAccess(){
  lanDraft=null;
  const form=$('#lan-access-form');
@@ -607,6 +670,16 @@ function bindLanAccess(){
   (peerGrants.get(device).size?(grants.get(device).size?'mixed':'peers'):'manual')]));
  const modeLabels={all:uiText("Все подсети Tailscale"),peers:uiText("Выбранные устройства Tailscale"),
   manual:uiText("Подсети вручную"),deny:uiText("Запретить доступ")};
+ // Match the editor's key order for stable snapshots even when the API sorts keys.
+ const expandedLimits=new Set(),limits=new Map();
+ for(const [device,{protocol,ports,schedule}] of Object.entries(state.limits||{})){
+  const limit={protocol,ports};
+  if(schedule){
+   const {days,start,end,offset}=schedule;
+   limit.schedule={days,start,end,offset};
+  }
+  limits.set(device,limit);
+ }
  const hasPeers=device=>['peers','mixed'].includes(deviceModes.get(device));
  const hasManual=device=>['manual','mixed'].includes(deviceModes.get(device));
  const bridges=new Set(state.bridges||[state.bridge]);
@@ -638,6 +711,8 @@ function bindLanAccess(){
   grants.delete(active);
   peerGrants.delete(active);
   deviceModes.delete(active);
+  limits.delete(active);
+  expandedLimits.delete(active);
   deviceBridges.delete(active);
   active=visibleDevices()[0];
   if(last)mode.value='off';
@@ -728,6 +803,60 @@ function bindLanAccess(){
   return live.length?live.join(' · '):uiText("Нет активных подсетей");
  }
 
+ function bindLimits(device){
+  const box=$('.lan-limits',editor);
+  const field=id=>$('[data-limit-'+id+']',box);
+  const protocol=field('protocol'),ports=field('ports'),scheduled=field('scheduled');
+  const days=$$('[data-limit-day]',box);
+  box.ontoggle=()=>{
+   if(!box.isConnected)return;
+   if(box.open)expandedLimits.add(device);else expandedLimits.delete(device);
+  };
+  function update(){
+   const supportsPorts=['tcp','udp','tcpudp'].includes(protocol.value);
+   ports.parentElement.hidden=!supportsPorts;
+   field('schedule').hidden=!scheduled.checked;
+   field('start').disabled=field('end').disabled=!scheduled.checked;
+   const limit={protocol:protocol.value,ports:supportsPorts?ports.value.trim().replace(/\s*([,-])\s*/g,'$1'):''};
+   if(scheduled.checked){
+    const checked=days.filter(button=>button.getAttribute('aria-pressed')==='true');
+    const start=field('start').value,end=field('end').value;
+    limit.schedule={days:checked.map(button=>button.dataset.limitDay).join(''),start,end,offset:field('offset').value};
+    field('overnight').hidden=!end||end>=start;
+   }
+   const had=limits.has(device);
+   if(limit.protocol==='all'&&!limit.schedule)limits.delete(device);else limits.set(device,limit);
+   if(had!==limits.has(device))renderDevices();
+   field('summary').textContent=lanLimitSummary(limits.get(device));
+   field('reset').hidden=!limits.has(device);
+   const error=lanLimitError(limit);
+   const alert=$('#lan-limit-error',box);
+   alert.textContent=error?.[1]||'';
+   for(const node of $$('[aria-invalid]',box)){
+    node.removeAttribute('aria-invalid');
+    node.removeAttribute('aria-describedby');
+   }
+   if(error){
+    const node=field(error[0]);
+    node.setAttribute('aria-invalid','true');
+    node.setAttribute('aria-describedby',alert.id);
+   }
+  }
+  for(const button of days)button.onclick=()=>{
+   button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
+   update();
+  };
+  field('reset').onclick=()=>{
+   limits.delete(device);
+   expandedLimits.add(device);
+   render();
+   $('.lan-limits summary',editor).focus();
+  };
+  box.oninput=update;
+  box.onchange=update;
+  update();
+ }
+
  function renderEditor(){
   if(!active){
    editor.innerHTML=`<div class="lan-empty"><h2>${uiText("Куда разрешить доступ?")}</h2><p class="muted">${uiText("Сначала добавьте устройство из Keenetic.")}</p></div>`;
@@ -743,6 +872,7 @@ function bindLanAccess(){
    `<label class="lan-access-mode">${uiText("Доступ этого устройства")}<select data-lan-mode>`+
    Object.entries(modeLabels).map(([value,label])=>`<option value="${value}" ${selectedMode===value?'selected':''}>${E(label)}</option>`).join('')+
    '</select></label>'+
+   (access==='deny'?'':lanLimitView(limits.get(active),expandedLimits.has(active)))+
    (access==='all'?`<section class="lan-mode-info"><p>${uiText("Все подходящие IPv4-подсети этой сети Tailscale, включая новые. Локальные сети и маршрут выхода в интернет исключены.")}</p>`+
     `<strong>${uiText("Активные подсети")}</strong><p class="muted small" data-lan-automatic>${E(automaticDetail())}</p></section>`:'')+
    (access==='deny'?`<p class="lan-mode-info">${uiText("Роутер заблокирует IPv4-трафик этого устройства через Tailscale, включая Exit Node. Обычный выход через WAN сохранится.")}</p>`:'')+
@@ -756,9 +886,14 @@ function bindLanAccess(){
   const choose=$('[data-lan-mode]',editor);
   choose.onchange=()=>{
    deviceModes.set(active,choose.value);
+   if(choose.value==='deny'){
+    limits.delete(active);
+    expandedLimits.delete(active);
+   }
    render();
    $('[data-lan-mode]',editor).focus();
   };
+  if(access!=='deny')bindLimits(active);
   if(hasPeers(active)){
    bindPeers();
    const combine=$('[data-lan-combine]',editor);
@@ -794,6 +929,7 @@ function bindLanAccess(){
    '<span class="lan-device-count">'+(hasManual(device)?available.filter(route=>grants.get(device).has(route)).length+` ${uiText("из")} `+available.length:'')+
    (hasPeers(device)?`<small>${uiText("Источники")} · ${peerGrants.get(device).size}</small>`:'')+
    (deviceModes.get(device)==='all'?`<small>${uiText("Все сети")}</small>`:'')+
+   (deviceModes.get(device)!=='deny'&&limits.has(device)?`<small>${uiText("Ограничения")}</small>`:'')+
    (deviceModes.get(device)==='deny'?uiText("Запрещено"):'')+'</span></button>').join('');
   $$('[data-lan-index]',devices).forEach(button=>button.onclick=()=>{
    active=visible[Number(button.dataset.lanIndex)];
@@ -854,7 +990,7 @@ function bindLanAccess(){
    selected&&excluded?uiText("Правила для устройств снятых сегментов будут удалены при сохранении."):'';
   openPicker.disabled=!bridges.size;
   $('[type="submit"]',form).disabled=enabled&&!bridges.size;
-  if(selected){renderDevices();renderEditor();}
+  if(selected){renderDevices();renderEditor();}else editor.replaceChildren();
   renderPicker();
  }
 
@@ -944,10 +1080,12 @@ function bindLanAccess(){
    params.grants=Object.fromEntries(params.devices.map(device=>[device,hasManual(device)?available.filter(route=>grants.get(device).has(route)):[]]));
    params.device_modes=Object.fromEntries(params.devices.map(device=>[device,
     deviceModes.get(device)==='mixed'&&!params.grants[device].length?'peers':deviceModes.get(device)]));
+   const restricted=params.devices.filter(device=>deviceModes.get(device)!=='deny'&&limits.has(device));
+   if(state.limits||restricted.length)params.limits=Object.fromEntries(restricted.map(device=>[device,limits.get(device)]));
    if(state.peer_grants||params.devices.some(hasPeers)){
     params.peer_grants=Object.fromEntries(params.devices.map(device=>[device,hasPeers(device)?[...peerGrants.get(device)].sort():[]]));
    }
-  }
+  }else if(state.limits)params.limits={};
   return params;
  }
  const snapshot=()=>JSON.stringify(paramsForPlan());
@@ -977,6 +1115,14 @@ function bindLanAccess(){
   if(picker.open)return;
   const params=paramsForPlan();
   if(params.mode==='selected'){
+   const invalid=Object.keys(params.limits||{}).find(device=>lanLimitError(params.limits[device]));
+   if(invalid){
+    active=invalid;
+    expandedLimits.add(active);
+    render();
+    $('.lan-limits [aria-invalid]',editor)?.focus();
+    return;
+   }
    const missing=params.devices.find(device=>(hasPeers(device)&&!peerGrants.get(device).size)||
     (deviceModes.get(device)==='manual'&&!params.subnets.length));
    if(missing){
@@ -1229,12 +1375,16 @@ async function plan(action,params={},revision,editor=null){
   $('#confirm-commands').textContent=preview.commands.map(x=>Array.isArray(x)?x.join(' '):x).join('\n');
   $('#command-details').hidden=!preview.commands.length;
   $('#confirm-apply').textContent=['install_awg','update_awg','restore_official','awg'].includes(action)?uiText("Применить и перезапустить"):preview.changes.length?uiText("Применить"):uiText("Подтвердить проверку");
+  if(action==='wake')wakePanel.review(preview.device,params.target);
   pendingPlan={id:preview.id,savedDraft,action};
   if(action==='update_panel')pendingPlan.update={version:preview.version||preview.changes[0].after,transaction:preview.transaction||null};
   $('#confirm').showModal();
  }catch(e){toast(e.message,true)}finally{preparingPlan=false;}
 }
 function formatValue(x,field){
+ if(typeof x==='string'&&field.startsWith('Ограничения IPv4 · ')){
+  return x.replace(/Все протоколы|Без ограничений|Пн|Вт|Ср|Чт|Пт|Сб|Вс/g,word=>panelMessage(word));
+ }
  if(typeof x==='string'&&(['Действие','Доступ из LAN','Через Tailscale из остальных сегментов','Exit node прежней сети','Общий профиль AWG'].includes(field)||field.startsWith('Режим доступа · ')))return panelMessage(x);
  if(field==='Подключение Keenetic'&&x==='Отсутствует')return uiText(x);
  return Array.isArray(x)?x.join(', ')||uiText("Нет"):typeof x==='boolean'?x?uiText("Включено"):uiText("Выключено"):x??uiText("Нет")}
@@ -1329,6 +1479,7 @@ async function pollJob(job){
   $('#job-state').className='status-badge '+(j.state==='done'&&!awaitingLogin?'good':j.state==='error'?'bad':'warn');
   $('#job-output').textContent=(j.log||[]).map(x=>new Date(x.at*1000).toLocaleTimeString(panelLocale)+'  '+x.text).join('\n')||uiText("Подготовка…");
   $('#job-result').textContent=panelMessage(j.error||j.result?.message)||'';
+  if(job.action==='wake'&&j.state==='done'&&j.result?.target)wakePanel.receipt(j.result.target);
   if(job.action==='update_awg'&&j.state==='done'&&j.result?.version)$('#job-result').textContent='Tailscale-AWG '+j.result.version;
   if(j.result?.auth_url&&/^https:\/\//.test(j.result.auth_url)){
    const a=document.createElement('a');
@@ -1409,6 +1560,7 @@ for(const [id,names] of Object.entries(forms)){
 }
 if($('#ping-form'))$('#ping-form').onsubmit=e=>{e.preventDefault();diagnose(e.target.elements.kind.value,e.target.elements.target.value)};
 if($('#connect-form'))$('#connect-form').onsubmit=e=>{e.preventDefault();const f=e.target,params=fields(f,['server','hostname','auth_key']);plan('connect',params);f.elements.auth_key.value=''};
+if($('#wake-open'))$('#wake-open').onclick=wakePanel.open;
 if($('#peer-search'))$('#peer-search').oninput=e=>{query=e.target.value;const cursor=e.target.selectionStart;$('#main').innerHTML=peersView();bindView();$('#peer-search').focus();$('#peer-search').setSelectionRange(cursor,cursor)};
 if($('#load-logs')){$('#load-logs').onclick=loadLogs;$('#log-kind').onchange=loadLogs}
 if($('#create-backup'))bindBackups();
@@ -1622,6 +1774,12 @@ $('#confirm-apply').onclick=async()=>{
   $('#confirm').close();
   await showJob(job.id,preview.savedDraft,preview.action);
  }catch(e){
+  if(preview.action==='wake'&&pendingPlan===preview){
+   pendingPlan=null;
+   button.hidden=true;
+   $('#confirm-error').textContent=(!e.status||e.status>=500?uiText("Результат пока неизвестен")+'. ':'')+e.message;
+   return;
+  }
   if(changesNetwork(preview.action)&&pendingPlan===preview&&session.authenticated&&(!e.status||e.status>=500)){
    // The server might already be switching. Read state instead of applying twice.
    pendingPlan=null;

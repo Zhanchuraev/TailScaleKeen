@@ -190,7 +190,7 @@ func TestVerifiedPortChange(t *testing.T) {
 
 func TestPanelPrivacyHeaders(t *testing.T) {
 	app := testPanel(t)
-	for _, path := range []string{"/", "/api/session", "/static/app.js", "/static/serve.js", "/static/client_extra.js", "/static/profiles.js", "/static/routing.css", "/static/routing.js", "/static/traffic.js", "/static/traffic.css"} {
+	for _, path := range []string{"/", "/api/session", "/static/app.js", "/static/serve.js", "/static/client_extra.js", "/static/profiles.js", "/static/routing.css", "/static/routing.js", "/static/wake.js", "/static/traffic.js", "/static/traffic.css"} {
 		res := panelRequest(app, http.MethodGet, path, nil, nil, "")
 		if res.Code != http.StatusOK {
 			t.Fatalf("%s returned %d", path, res.Code)

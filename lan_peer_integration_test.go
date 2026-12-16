@@ -54,11 +54,20 @@ func TestLANPeerPacketNamespace(t *testing.T) {
 	}
 	const host = "198.51.100.38/32"
 	if mode := os.Getenv("TSK_PACKET_MODE"); mode != "" {
+		limited := mode == "limited"
+		if limited {
+			mode = "all"
+		}
 		if mode != "all" && mode != "deny" {
 			t.Fatal("unexpected device mode")
 		}
 		set(host)
-		if _, err := n.changeLAN(deviceLANParams(mode)); err != nil {
+		settings := deviceLANParams(mode)
+		settings["limits"] = M{}
+		if limited {
+			settings["limits"] = M{testHostA: M{"protocol": "tcp", "ports": "18080"}}
+		}
+		if _, err := n.changeLAN(settings); err != nil {
 			t.Fatal(err)
 		}
 		if err := n.reconcileLAN(true); err != nil {

@@ -6,6 +6,23 @@ Manage Tailscale or your own Headscale network from a Keenetic or Netcraze route
 
 One ARM64 Go executable serves the panel and handles the CLI, accounts, routing, installation, updates and removal. Python is not required. Run `tailscalekeen licenses` to read third-party notices. By default the official `tailscaled` service runs separately. The release contains no personal control server, account or enrollment key. [Releases](https://github.com/Zhanchuraev/TailscaleKeen/releases) · [Changelog](CHANGELOG.md) · [Licenses](THIRD_PARTY.md)
 
+## Per-device limits
+
+1. Open **Device access → Per device**. Choose a LAN computer with a stable IPv4 address and MAC. Select its remote subnets or automatic route sources.
+2. Open **Protocol, ports and schedule**. For example, select TCP + UDP and port `3389` for Remote Desktop. Use a single destination address (`/32`) for one remote PC. The destination must already accept RDP connections.
+3. Optionally select days, start and end times and a fixed UTC offset. Friday from 22:00 to 02:00 ends on Saturday at 02:00, exclusive. Adjust the offset manually for daylight saving time.
+4. Click **Review and save**, review the changes and confirm. To undo, use **Remove limits** and save again.
+
+One set of limits covers every IPv4 subnet assigned to that device, including future automatic routes. Choose all protocols, TCP, UDP, TCP + UDP or ICMP. TCP and UDP accept up to eight destination ports or ranges such as `80,443,8000-8100`. Leave the field blank for all ports of the chosen protocol. TCP and UDP permissions exclude ping.
+
+Schedules require an accurate router clock and `xt_time`. The panel loads the running firmware's module if necessary and checks rules before saving. If the module becomes unavailable after restart, recovery withholds scheduled permits. Check the firmware components and panel log. Before reverting to a panel older than 1.14.0, block the affected devices. Older panels do not enforce these limits.
+
+## Wake a computer
+
+Open **Devices → Wake-on-LAN**, choose the computer and click **Review device**. Verify the MAC address, IPv4 address and LAN segment. **Send wake packet** sends a single packet to the local segment. Wait a few seconds and click **Check if online**. Successful transmission alone cannot confirm the computer has started.
+
+Enable Wake-on-LAN in the computer's firmware and network adapter settings first. Wired Ethernet is usually required. The panel uses registered Keenetic clients and saved LAN bindings. Conflicting addresses, ambiguous segments and devices already online cannot be targeted. No public port is required.
+
 ## Route map
 
 Go to **Network rules → Route map** and refresh the view. Search by subnet or device name. Each prefix links to local interfaces, local advertisements and known remote sources. Primary status comes from `PrimaryRoutes`. Another source might be a standby router. Table 52 tells you whether a prefix is installed through the tunnel. It cannot identify which peer carried a specific packet.
