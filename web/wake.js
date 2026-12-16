@@ -46,7 +46,7 @@ const wakePanel=(()=>{
   return [
    [uiText("Адрес"),d.ip||uiText("IPv4 неизвестен"),d.mac],
    [uiText("Сегмент"),d.segment||d.bridge||(!d.online&&!d.saved?uiText("Не в сети"):'—'),medium],
-   [uiText("Подключение"),link||'—',port],
+   [uiText("Соединение"),link||'—',port],
    [uiText("Трафик"),d.rx_bytes!=null?'↓ '+bytes(d.rx_bytes):'—',d.tx_bytes!=null?'↑ '+bytes(d.tx_bytes):''],
    [uiText("Политика"),d.policy||(d.registered?uiText("Политика по умолчанию"):'—')],
    [uiText("Приоритет трафика"),d.priority??'—']
@@ -138,12 +138,13 @@ const wakePanel=(()=>{
   dialog.setAttribute('aria-labelledby','wake-heading');
   dialog.innerHTML=`<div class="dialog-head"><h2 id="wake-heading" dir="auto">${E(d.name||d.mac)}</h2><button type="button" class="icon-button" aria-label="${uiText("Закрыть")}">×</button></div>
    <div id="wake-info"><div class="router-card-status"><span>${E(label(d))}</span><button type="button" id="wake-review" aria-describedby="wake-hint" disabled>${uiText("Разбудить по сети")}</button></div>
+   <dl class="router-details">${info(d).map(([k,v,sub])=>`<dt>${k}</dt><dd>${E([v,sub].filter(x=>x!=null&&x!=='').join(' · '))}</dd>`).join('')}</dl>
+   <div id="wake-target" role="status"></div></div>
    <div id="wake-segment" hidden>
     <p class="muted" id="wake-segment-hint">${uiText("Роутер не помнит сегмент устройства. Укажите, к какой сети подключён компьютер. Пакет уйдёт только в эту сеть.")}</p>
     <label class="outlined-field"><span class="field-caption">${uiText("Сегмент LAN")}</span><select id="wake-bridge" aria-describedby="wake-segment-hint"></select></label>
    </div>
-   <dl class="router-details">${info(d).map(([k,v,sub])=>`<dt>${k}</dt><dd>${E([v,sub].filter(x=>x!=null&&x!=='').join(' · '))}</dd>`).join('')}</dl>
-   <div id="wake-target" role="status"></div></div><p class="muted" id="wake-hint"></p>`;
+   <p class="muted" id="wake-hint"></p>`;
   $('#main').append(dialog);
   const review=$('#wake-review'),bridge=$('#wake-bridge');
   $('#wake-segment').hidden=bridge.disabled=!allow||!manual;
