@@ -1,5 +1,17 @@
 # Изменения
 
+## 1.19.1
+
+**Русский**
+
+- При перестройке сетевых правил Keenetic панель до четырёх раз перепроверяет доступность XKeen перед снятием маршрутов. Если DNS временно не отвечает, панель повторяет запрос перед сокращением списка.
+- Если во время проверки вы изменили выбор сервисов или исключения, приоритет остаётся за вашими настройками.
+
+**English**
+
+- Background refresh rechecks XKeen up to four times during a Keenetic netfilter reload and retries partial DNS results before withdrawing routes.
+- Manual settings saved while a background check is in progress take precedence.
+
 ## 1.19.0
 
 **Русский**

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func serviceFixture() (M, M) {
@@ -160,5 +161,34 @@ func TestServiceProtectionAndRefresh(t *testing.T) {
 	}
 	if _, e := outboundNames(dir, true); e == nil {
 		t.Fatal("malformed config")
+	}
+}
+
+func TestServiceReload(t *testing.T) {
+	ready, p := serviceFixture()
+	cfg, _ := selectedServices(p, ready)
+	empty := M{"service_ready": false}
+	incomplete := M{"service_ready": true, "catalog": []M{{"id": "discord", "entries": []string{"a.test"}}}}
+	for _, test := range []struct {
+		states    []M
+		calls     int
+		remaining int
+	}{
+		{[]M{ready}, 1, 3},
+		{[]M{empty, empty, incomplete, ready}, 4, 3},
+		{[]M{empty, empty, empty, empty}, 4, 0},
+		{[]M{incomplete, incomplete, incomplete, incomplete}, 4, 1},
+	} {
+		calls := 0
+		got, e := stableServiceImport(context.Background(), cfg, func() M { calls++; return test.states[calls-1] }, []time.Duration{0, 0, 0})
+		names, _ := selectionNames(cfg, got)
+		if e != nil || calls != test.calls || len(names) != test.remaining {
+			t.Fatal(e, calls, names)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, e := stableServiceImport(ctx, cfg, func() M { cancel(); return empty }, []time.Duration{time.Minute}); e != context.Canceled {
+		t.Fatal(e)
 	}
 }

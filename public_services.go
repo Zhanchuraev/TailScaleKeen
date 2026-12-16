@@ -368,3 +368,39 @@ func selectedTargets(ctx context.Context, snap M, manual, names []string, settin
 		return lookup(deadline, network, name)
 	}, refresh)
 }
+
+// A Keenetic netfilter rebuild removes the XKeen chains before re-creating
+// them. Never treat one empty read as a permanent loss of the service.
+// Only background sync waits. Nothing is written and no mutation lock is
+// held during these checks. A sustained outage still withdraws the group.
+func stableServiceImport(ctx context.Context, cfg M, read func() M, delays []time.Duration) (M, error) {
+	needsRetry := func(imp M) bool {
+		if gb(cfg, "xkeen") {
+			return !gb(imp, "ready") || gb(cfg, "xkeen_auto") && !gb(imp, "available")
+		}
+		if len(strList(cfg["services"])) == 0 {
+			return false
+		}
+		names, _ := selectionNames(cfg, imp)
+		return len(names) < len(strList(cfg["service_entries"]))
+	}
+	if e := ctx.Err(); e != nil {
+		return nil, e
+	}
+	imp := read()
+	for _, delay := range delays {
+		if !needsRetry(imp) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+		if e := ctx.Err(); e != nil {
+			return nil, e
+		}
+		imp = read()
+	}
+	return imp, ctx.Err()
+}

@@ -453,7 +453,10 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 	entries := strList(cfg["entries"])
 	var imp M
 	if gb(cfg, "xkeen") || len(strList(cfg["services"])) > 0 {
-		imp = s.xkeenImportView()
+		imp, err = stableServiceImport(ctx, cfg, s.xkeenImportView, []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 8 * time.Second})
+		if err != nil {
+			return err
+		}
 	}
 	inputs, settings, degraded := refreshPublication(cfg, imp)
 	deadline, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -469,7 +472,17 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 	if selective {
 		names, changed := selectionNames(cfg, imp)
 		degraded = degraded || changed
-		targets, dnsIssue, err = selectedTargets(ctx, snap, entries, names, cfg, lookup, true)
+		targets, dnsIssue, err = selectedTargets(ctx, snap, entries, names, cfg, net.DefaultResolver.LookupNetIP, true)
+		if err == nil && dnsIssue && len(targets) < len(strList(cfg["owned"])) {
+			// DNS can be briefly unavailable during the same reload. Revalidate
+			// every address and exclusion from scratch before withdrawing routes.
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(2 * time.Second):
+			}
+			targets, dnsIssue, err = selectedTargets(ctx, snap, entries, names, cfg, net.DefaultResolver.LookupNetIP, true)
+		}
 	} else {
 		targets, dnsIssue, err = resolvePublication(inputs, nil, lookup)
 	}
@@ -500,6 +513,11 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 	}
 	if err != nil {
 		return err
+	}
+	// A manual edit during DNS or netfilter recovery wins even when the
+	// selected prefixes (and therefore the client's preferences) did not change.
+	if !netEqual(cfg, gm(r, "route_before")) {
+		return E(publicStale, 409)
 	}
 	storeXkeenSettings(gm(r, "route_after"), settings)
 	if cfg["services"] != nil {
