@@ -55,7 +55,7 @@ func lanNormalize(p M) (M, error) {
 		bkey = "bridges"
 	}
 	for key := range p {
-		if key != bkey && key != "mode" && key != "devices" && key != "subnets" && key != "grants" && key != "peer_grants" && key != "device_modes" && key != "limits" {
+		if key != bkey && key != "mode" && key != "devices" && key != "subnets" && key != "grants" && key != "xkeen_sources" && key != "peer_grants" && key != "device_modes" && key != "limits" {
 			return nil, E("Укажите режим, сегменты LAN, устройства и подсети")
 		}
 	}
@@ -172,6 +172,11 @@ func lanNormalize(p M) (M, error) {
 	}
 	if raw, present := p["device_modes"]; present {
 		if err := lanModes(m, raw); err != nil {
+			return nil, err
+		}
+	}
+	if raw, present := p["xkeen_sources"]; present {
+		if err := lanXkeenSources(m, raw); err != nil {
 			return nil, err
 		}
 	}
@@ -366,6 +371,9 @@ func (n *networkRuntime) lanWanted(params, snap, prior M) (M, error) {
 	if gs(c, "mode") == "selected" && c["grants"] == nil && prior["grants"] != nil {
 		return nil, E("Обновите страницу и проверьте индивидуальные разрешения", 409)
 	}
+	if _, present := params["xkeen_sources"]; !present && gs(c, "mode") == "selected" && len(gm(prior, "xkeen_sources")) > 0 {
+		return nil, E(lanInvalidXkeen, 409)
+	}
 	if _, present := params["peer_grants"]; !present && gs(c, "mode") == "selected" && len(gm(prior, "peer_grants")) > 0 {
 		return nil, E("Обновите страницу и проверьте автоматические правила", 409)
 	}
@@ -518,6 +526,7 @@ func (n *networkRuntime) lanPreview(params M) (M, error) {
 		}
 		add(row, a, z)
 		add("Источники подсетей · "+row, lanPeerLabels(prior, row, snap), lanPeerLabels(wanted, row, snap))
+		add("Маршруты XKeen · "+row, lanXkeenLabel(prior, row, snap), lanXkeenLabel(wanted, row, snap))
 		add("Автоматические подсети · "+row, lanPeerDestinations(prior, row), lanPeerDestinations(wanted, row))
 	}
 	return M{"changes": diff, "commands": [][]string{}, "message": "Проверьте выбранные сегменты и разрешённые подсети.", "revision": lanRevision(prior)}, nil

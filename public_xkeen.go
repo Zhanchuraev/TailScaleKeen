@@ -1,0 +1,158 @@
+package main
+
+import (
+	"net/netip"
+	"path/filepath"
+	"slices"
+)
+
+const (
+	xkeenNeedsRules = "Для раздачи выберите и примените «XKeen — по правилам роутера»."
+	xkeenUnreadable = "Не удалось прочитать правила XKeen. Проверьте конфигурацию Xray."
+	xkeenEmpty      = "В XKeen нет подходящих внешних адресов для раздачи."
+	xkeenInUse      = "Сначала выключите раздачу маршрутов XKeen."
+)
+
+// Never accept a config path, target list or proxy configuration from a browser.
+func (s *Service) xkeenImportView() M {
+	current := readJSON(filepath.Join(s.state, "egress.json"))
+	active := readJSON(filepath.Join(s.state, "egress-runtime.json"))
+	n := networkRuntime{Service: s, exec: run}
+	ready := gs(current, "target") == exitXkeenRules && gs(active, "target") == exitXkeenRules && gb(active, "active") && n.xkeenRules(xkeenListening) != nil
+	x, err := readXkeenImport("/opt/etc/xray/configs")
+	return M{"available": err == nil, "ready": ready, "entries": append([]string{}, x.Entries...), "skipped": x.Skipped, "apex": x.Apex, "rules": x.Rules}
+}
+
+func (s *Service) usesXkeenPublication() bool {
+	files, _ := filepath.Glob(filepath.Join(s.state, "routes-*.json"))
+	for _, file := range files {
+		cfg := readJSON(file)
+		if gb(cfg, "xkeen") || gb(gm(cfg, "pending"), "xkeen") {
+			return true
+		}
+	}
+	return false
+}
+
+func publicationSettings(p, view M) (M, error) {
+	x, ok := p["xkeen"].(bool)
+	auto, valid := p["xkeen_auto"].(bool)
+	if len(p) == 3 && !ok && !valid && !gb(view, "xkeen") {
+		if _, exists := p["revision"].(string); exists {
+			return nil, nil
+		}
+	}
+	if len(p) != 5 || !ok || !valid || auto && !x {
+		return nil, E(publicInvalid)
+	}
+	saved := []string{}
+	if x {
+		var err error
+		saved, err = xkeenCandidates(gm(view, "xkeen_import"))
+		if err != nil {
+			return nil, err
+		}
+	}
+	return M{"xkeen": x, "xkeen_auto": auto, "xkeen_saved": saved}, nil
+}
+
+func xkeenCandidates(imp M) ([]string, error) {
+	if !gb(imp, "ready") {
+		return nil, E(xkeenNeedsRules, 409)
+	}
+	if !gb(imp, "available") {
+		return nil, E(xkeenUnreadable, 409)
+	}
+	entries, err := publicInputs(imp["entries"])
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return nil, E(xkeenEmpty, 409)
+	}
+	return entries, nil
+}
+
+func publicationInputs(entries []string, enabled bool, settings M) ([]string, error) {
+	active := []string{}
+	if enabled {
+		active = append(active, entries...)
+	}
+	if gb(settings, "xkeen") {
+		for _, item := range strList(settings["xkeen_saved"]) {
+			if !slices.Contains(active, item) {
+				active = append(active, item)
+			}
+		}
+	}
+	return publicInputs(active)
+}
+
+func storeXkeenSettings(after, settings M) {
+	if settings == nil {
+		return
+	}
+	after["xkeen"] = gb(settings, "xkeen")
+	after["xkeen_auto"] = gb(settings, "xkeen_auto")
+	after["xkeen_saved"] = append([]string{}, strList(settings["xkeen_saved"])...)
+}
+
+func previewXkeen(view, settings, record, preview M) {
+	if settings == nil {
+		return
+	}
+	storeXkeenSettings(gm(record, "route_after"), settings)
+	preview["changes"] = append(preview["changes"].([]M),
+		M{"name": "Раздавать маршруты XKeen", "before": gb(view, "xkeen"), "after": settings["xkeen"]},
+		M{"name": "Обновлять из XKeen автоматически", "before": gb(view, "xkeen_auto"), "after": settings["xkeen_auto"]},
+		M{"name": "Адреса из XKeen", "before": view["xkeen_saved"], "after": settings["xkeen_saved"]})
+}
+
+// Retain the last accepted snapshot through an outage. Only the live
+// advertisements are withdrawn, so the owner can still inspect the snapshot.
+func refreshPublication(cfg, imp M) (inputs []string, settings M, degraded bool) {
+	manual := strList(cfg["entries"])
+	enabled := gb(cfg, "enabled")
+	if _, ok := cfg["xkeen"]; ok {
+		settings = M{}
+		storeXkeenSettings(settings, cfg)
+	}
+	if gb(cfg, "xkeen") {
+		valid := gb(imp, "ready")
+		if gb(cfg, "xkeen_auto") {
+			fresh, err := xkeenCandidates(imp)
+			valid = err == nil
+			if valid {
+				settings["xkeen_saved"] = fresh
+			}
+		}
+		if valid {
+			if entries, err := publicationInputs(manual, enabled, settings); err == nil {
+				return entries, settings, false
+			}
+		}
+		storeXkeenSettings(settings, cfg)
+		degraded = true
+	}
+	if enabled {
+		inputs = manual
+	}
+	return
+}
+
+func (s *Service) refreshTargets(entries []string, lookup routeLookup) ([]netip.Prefix, bool, error) {
+	var healthy []string
+	degraded := false
+	for _, item := range entries {
+		items, e := publicResolve([]string{item}, lookup)
+		if e != nil {
+			degraded = true
+			continue
+		}
+		for _, p := range items {
+			healthy = append(healthy, p.String())
+		}
+	}
+	targets, err := publicResolve(healthy, lookup)
+	return targets, degraded, err
+}

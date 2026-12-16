@@ -177,7 +177,8 @@ func manageCLI(args []string) error {
 		if e != nil {
 			return e
 		}
-		return json.NewEncoder(os.Stdout).Encode(M{"enabled": v["enabled"], "accept": v["accept"], "pending": v["pending"], "entries": len(strList(v["entries"])), "owned": len(strList(v["owned"]))})
+		imp := gm(v, "xkeen_import")
+		return json.NewEncoder(os.Stdout).Encode(M{"xkeen": v["xkeen"], "xkeen_auto": v["xkeen_auto"], "imported": len(strList(v["xkeen_saved"])), "xkeen_available": imp["available"], "xkeen_ready": imp["ready"], "candidates": len(strList(imp["entries"])), "skipped": imp["skipped"], "apex": imp["apex"], "enabled": v["enabled"], "accept": v["accept"], "pending": v["pending"], "entries": len(strList(v["entries"])), "owned": len(strList(v["owned"]))})
 	}
 	if name == "site-routes-status" {
 		v, _, err := s.sites().inspect()

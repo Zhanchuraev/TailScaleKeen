@@ -136,6 +136,19 @@ Listing and adding profiles depend on the installed client’s capabilities. Pro
 
 ## Routes, DNS and LAN access
 
+### Advertising XKeen routes and choosing a source
+
+Starting with 1.18.0, you can import destinations from Xray. Both switches are off by default. Upgrading preserves the existing egress policy.
+
+1. Under **Subnets and DNS → Outbound connection for public addresses**, apply the XKeen router rules mode on the source router. This policy affects all incoming public Tailscale traffic, including existing exit node users.
+2. Under **Via this router**, review the candidates and skipped targets. Enable XKeen advertisements to take a snapshot. Optional automatic updates check for changes about once a minute and include new eligible destinations without another confirmation. The manual list has its own switch. Review the final prefixes and check their approval on the controller.
+3. On the receiving router, edit a LAN device and choose its XKeen route source. Select a peer to take dynamic public IPv4 routes from that peer alone. Declining public routes retains only automatic RFC 1918 networks. Inherit the access mode to use the previous behavior. Fixed grants remain independent. Keep route acceptance enabled on the router.
+4. Disable XKeen sharing in the relevant profiles before changing the egress policy. If the selected source disappears, the panel withdraws its dynamic entries at the next sync. Normal routing policy then applies.
+
+The importer reads `03_inbounds.json`, `04_outbounds.json` and `05_routing.json` in `/opt/etc/xray/configs`. It considers exact `full:` names, the apex of `domain:` rules and public /24 through /32 IPv4 destinations of eligible proxy rules. It skips GeoSite, GeoIP, regexes, external lists and client or port conditions. Xray makes the final egress decision. Exclusions and shared CDN IPs can affect other sites. Receivers see approved public prefixes owned by the primary peer, including its manual advertisements. There is no XKeen label on these routes.
+
+Review up to 512 candidates. The active lists support 32 unique entries combined and up to 64 prefixes including existing advertisements, excluding exit defaults. For larger sets, copy a subset into the manual list. If automatic import fails or overflows, the panel withdraws the imported batch while retaining manual entries. DNS failures withdraw the affected name. Snapshot mode still refreshes DNS.
+
 ### Public routes without an exit node
 
 Since 1.17.0, you can send traffic to selected public IPv4 destinations through a home router while keeping the usual path for other traffic. This uses standard subnet routes on [Headscale](https://headscale.net/stable/ref/routes/) or [Tailscale](https://tailscale.com/docs/features/subnet-routers). Neither an exit node nor App Connector is required. Upgrading the panel preserves existing settings and does not enable sharing.

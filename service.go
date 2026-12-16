@@ -199,13 +199,13 @@ func (s *Service) dashboard() (M, error) {
 		}
 	}
 	return M{
-		"client_channel":      channel,
-		"client_release":      release,
-		"panel_version":       Version,
-		"tailscale":           snap,
-		"exit_failover":       s.exitInfo(snap),
-		"devices":             devs,
-		"lan_access":          lan,
+		"client_channel": channel,
+		"client_release": release,
+		"panel_version":  Version,
+		"tailscale":      snap,
+		"exit_failover":  s.exitInfo(snap),
+		"devices":        devs,
+		"xkeen_lan":      true, "lan_access": lan,
 		"lan_access_revision": lanRevision(lan),
 		"awg_trial":           s.awgPublicTrial(),
 		"jobs":                jobs,

@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.18.0
+
+**Русский**
+
+- В разделе «Подсети и DNS» можно раздать точные адреса из правил XKeen и включить автоматическое обновление списка. Перед сохранением видны подходящие записи и количество пропущенных целей. Отдельные записи можно скопировать в ручной список.
+- Для каждого клиента LAN можно выбрать один источник внешних маршрутов или оставить автоматический приём только частных сетей. Учитываются одобренные внешние IPv4 основного узла от /24 до /32, включая объявленные вручную.
+- Функция выключена по умолчанию. Обновление сохраняет выход, LAN, настройки XKeen и клиент Tailscale. Для работы не требуется Exit Node. [Настройка и ограничения](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.18.0/README.ru.md#раздача-маршрутов-xkeen-и-выбор-источника).
+
+**English**
+
+- Preview eligible XKeen destinations and skipped targets, copy selected entries to the manual list or enable automatic sync.
+- Choose one source of dynamic public IPv4 routes per LAN client or accept only private automatic routes. This includes the primary peer’s approved /24 to /32 public routes regardless of whether they came from XKeen or a manual advertisement.
+- Sharing is opt-in. The update preserves egress, LAN, XKeen and Tailscale client settings. No exit node is required. [Setup and limitations](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.18.0/README.md#advertising-xkeen-routes-and-choosing-a-source).
+
 ## 1.17.0
 
 **Русский**

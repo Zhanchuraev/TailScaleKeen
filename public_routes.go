@@ -159,6 +159,14 @@ func (s *Service) publicConfig(snap M) (M, error) {
 	if _, err := publicInputs(cfg["entries"]); err != nil {
 		return nil, E(publicUnknown, 409)
 	}
+	if gb(cfg, "xkeen_auto") && !gb(cfg, "xkeen") {
+		return nil, E(publicUnknown, 409)
+	}
+	if gb(cfg, "xkeen") {
+		if saved, err := publicInputs(cfg["xkeen_saved"]); err != nil || len(saved) == 0 || !slices.Equal(saved, strList(cfg["xkeen_saved"])) {
+			return nil, E(publicUnknown, 409)
+		}
+	}
 	rows, ok := netStrings(cfg["owned"])
 	if !ok || len(rows) > 64 {
 		return nil, E(publicUnknown, 409)
@@ -182,7 +190,8 @@ func (s *Service) publicView(snap M) (M, error) {
 	live := publicLive(snap)
 	drift := slices.ContainsFunc(strList(cfg["owned"]), func(r string) bool { return !slices.Contains(live, r) })
 	current := readJSON(filepath.Join(s.state, "egress.json"))
-	return M{"revision": policyRevision(M{"realm": lanPeerRealm(snap), "settings": cfg, "prefs": gm(snap, "prefs"), "policy": current}),
+	imp := s.xkeenImportView()
+	return M{"xkeen_import": imp, "xkeen": gb(cfg, "xkeen"), "xkeen_auto": gb(cfg, "xkeen_auto"), "xkeen_saved": append([]string{}, strList(cfg["xkeen_saved"])...), "revision": policyRevision(M{"import": imp, "realm": lanPeerRealm(snap), "settings": cfg, "prefs": gm(snap, "prefs"), "policy": current}),
 		"entries": cfg["entries"], "owned": cfg["owned"], "enabled": gb(cfg, "enabled"), "drift": drift, "pending": cfg["pending"] != nil, "degraded": gb(cfg, "degraded"),
 		"accept": gb(gm(snap, "prefs"), "RouteAll"), "lan_required": s.checkLANSettings(M{"accept_routes": false}, snap) != nil}, nil
 }
@@ -190,7 +199,7 @@ func (s *Service) publicView(snap M) (M, error) {
 func (s *Service) planPublic(p, snap, record, preview M) error {
 	entries, err := publicInputs(p["entries"])
 	enabled, ok := p["enabled"].(bool)
-	if err != nil || !ok || len(p) != 3 || enabled && len(entries) == 0 {
+	if err != nil || !ok || enabled && len(entries) == 0 {
 		return E(publicInvalid)
 	}
 	view, err := s.publicView(snap)
@@ -200,9 +209,17 @@ func (s *Service) planPublic(p, snap, record, preview M) error {
 	if gs(p, "revision") != gs(view, "revision") {
 		return E(publicStale, 409)
 	}
+	settings, err := publicationSettings(p, view)
+	if err != nil {
+		return err
+	}
+	inputs, err := publicationInputs(entries, enabled, settings)
+	if err != nil {
+		return err
+	}
 	var prefixes []netip.Prefix
-	if enabled {
-		prefixes, err = publicResolve(entries, net.DefaultResolver.LookupNetIP)
+	if len(inputs) > 0 {
+		prefixes, err = publicResolve(inputs, net.DefaultResolver.LookupNetIP)
 		if err != nil {
 			return err
 		}
@@ -210,7 +227,11 @@ func (s *Service) planPublic(p, snap, record, preview M) error {
 			return err
 		}
 	}
-	return s.publicChange(snap, entries, prefixes, enabled, false, record, preview)
+	if err = s.publicChange(snap, entries, prefixes, enabled, false, record, preview); err != nil {
+		return err
+	}
+	previewXkeen(view, settings, record, preview)
+	return nil
 }
 func (s *Service) publicChange(snap M, entries []string, prefixes []netip.Prefix, enabled, degraded bool, record, preview M) error {
 	cfg, err := s.publicConfig(snap)
@@ -260,6 +281,9 @@ func (s *Service) applyPublic(record M) (M, error) {
 	if gs(after, "realm") != lanPeerRealm(snap) || policyRevision(gm(snap, "prefs")) != gs(record, "prefs_revision") || policyRevision(cfg) != policyRevision(gm(record, "route_before")) {
 		return nil, E(publicStale, 409)
 	}
+	if rev := gs(record, "xkeen_revision"); rev != "" && rev != policyRevision(s.xkeenImportView()) {
+		return nil, E(publicStale, 409)
+	}
 	if p := gm(record, "params"); p != nil {
 		v, e := s.publicView(snap)
 		if e != nil || gs(v, "revision") != gs(p, "revision") {
@@ -289,7 +313,7 @@ func (s *Service) applyPublic(record M) (M, error) {
 			cfg["owned"] = last["owned"]
 		}
 		cfg["realm"] = lanPeerRealm(snap)
-		cfg["pending"] = M{"before": publicLive(snap), "after": desired, "owned": after["owned"]}
+		cfg["pending"] = M{"before": publicLive(snap), "after": desired, "owned": after["owned"], "xkeen": gb(after, "xkeen") || gb(gm(cfg, "pending"), "xkeen")}
 		if err = writeJSON(file, cfg); err != nil {
 			return nil, E(publicUnknown, 502)
 		}
@@ -372,7 +396,7 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 		return err
 	}
 	cfg, err := s.publicConfig(snap)
-	if err != nil || !gb(cfg, "enabled") || cfg["pending"] != nil {
+	if err != nil || (!gb(cfg, "enabled") && !gb(cfg, "xkeen")) || cfg["pending"] != nil {
 		return err
 	}
 	live := publicLive(snap)
@@ -382,8 +406,11 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 		}
 	}
 	entries := strList(cfg["entries"])
-	var targets []netip.Prefix
-	degraded := false
+	var imp M
+	if gb(cfg, "xkeen") {
+		imp = s.xkeenImportView()
+	}
+	inputs, settings, degraded := refreshPublication(cfg, imp)
 	deadline, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	lookup := func(_ context.Context, network, name string) ([]netip.Addr, error) {
@@ -391,28 +418,36 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 	}
 	// DNS failures withdraw only the affected names. A manually withdrawn
 	// advertisement, a different account, or an unfinished save stops automation.
-	var healthy []string
-	for _, item := range entries {
-		items, e := publicResolve([]string{item}, lookup)
-		if e != nil {
-			degraded = true
-			continue
-		}
-		for _, p := range items {
-			healthy = append(healthy, p.String())
-		}
-	}
+	targets, dnsIssue, err := s.refreshTargets(inputs, lookup)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	targets, err = publicResolve(healthy, lookup)
+	degraded = degraded || dnsIssue
+	r := M{"prefs_revision": policyRevision(gm(snap, "prefs"))}
+	if imp != nil {
+		r["xkeen_revision"] = policyRevision(imp)
+	}
+	enabled := gb(cfg, "enabled")
+	if err == nil {
+		err = s.publicChange(snap, entries, targets, enabled, degraded, r, nil)
+	}
+	if imp != nil && (err != nil || s.validatePublicRoutes(snap, targets) != nil) {
+		// Reject the whole imported batch on a collision or overflow.
+		degraded = true
+		storeXkeenSettings(settings, cfg)
+		targets = nil
+		if enabled {
+			targets, _, err = s.refreshTargets(entries, lookup)
+			if err != nil {
+				return err
+			}
+		}
+		err = s.publicChange(snap, entries, targets, enabled, true, r, nil)
+	}
 	if err != nil {
 		return err
 	}
-	r := M{"prefs_revision": policyRevision(gm(snap, "prefs"))}
-	if err = s.publicChange(snap, entries, targets, true, degraded, r, nil); err != nil {
-		return err
-	}
+	storeXkeenSettings(gm(r, "route_after"), settings)
 	if netEqual(gm(r, "route_after"), cfg) {
 		return nil
 	}

@@ -187,6 +187,9 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 .lan-editor-head p { margin: 5px 0 0; }
 .lan-access-mode { display: grid; gap: 5px; margin: 0 0 16px; color: var(--muted); font-size: 12px; }
 .lan-access-mode select { min-width: 0; width: 100%; text-overflow: ellipsis; }
+.lan-xkeen { margin: 0 0 16px; overflow-wrap: anywhere; }
+.lan-xkeen .lan-access-mode { margin: 0; }
+.lan-xkeen p { margin: 6px 0 0; line-height: 18px; }
 .lan-limits {
   margin: 0 0 16px;
   padding: 0 0 12px;
@@ -795,7 +798,19 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 #public-owned summary{color:var(--link);cursor:pointer}
 #public-owned ul{padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px 16px}
 #public-owned li{font-size:13px;font-variant-numeric:tabular-nums}
-#accept-lan a{color:var(--link)}
+#accept-lan a,#xkeen-receive a{color:var(--link)}
+#public-xkeen{border-top:1px solid var(--line);margin-top:20px;min-width:0}
+#public-xkeen details{margin-top:12px}
+#public-xkeen summary{cursor:pointer;color:var(--link);line-height:22px}
+#public-xkeen p{line-height:18px;margin:6px 0}
+#public-xkeen .note[hidden]{display:none}
+#public-xkeen .xkeen-choices,#xkeen-saved ul{max-height:232px;overflow:auto;overscroll-behavior:contain;margin:8px 0 12px;padding:4px;list-style:none}
+#public-xkeen .lan-combine,#xkeen-saved li{margin:0;min-height:32px;line-height:20px;align-items:center;font-size:13px}
+#public-xkeen [data-copy-index]{appearance:auto;-webkit-appearance:checkbox;width:16px;height:16px;margin:2px;accent-color:var(--blue)}
+#public-xkeen [data-copy-index]::after{content:none}
+#public-xkeen [data-copy-index]:focus-visible{outline-offset:2px}
+#public-xkeen bdi{min-width:0;overflow-wrap:anywhere}
+#xkeen-copy{max-width:100%;height:auto;white-space:normal;line-height:20px;padding-block:6px}
 #exit-provider-note{margin-top:8px}
 .page-exit .page-intro>.actions{gap:12px;max-width:100%}
 /* Registered clients, site routes and connection policies */

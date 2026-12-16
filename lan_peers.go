@@ -78,6 +78,13 @@ func lanBindPeers(c, snap, prior M, local []netip.Prefix) error {
 			}
 		}
 	}
+	for row := range gm(c, "xkeen_sources") {
+		id := gs(gm(c, "xkeen_sources"), row)
+		self := idOf(gm(snap, "self"))
+		if self == "" || gs(gm(snap, "prefs"), "ControlURL") == "" || id == self || (id != "" && !known[id] && gs(gm(prior, "xkeen_sources"), row) != id) {
+			return E(lanInvalidXkeen, 409)
+		}
+	}
 	c["peer_realm"] = realm
 	c["peer_routes"] = lanResolvePeers(c, snap, local)
 	return nil
@@ -99,6 +106,13 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 		}
 	}
 	ids := netSorted(out)
+	sources := map[string]bool{}
+	for row := range gm(c, "xkeen_sources") {
+		if id := gs(gm(c, "xkeen_sources"), row); lanPeerID.MatchString(id) {
+			sources[id] = true
+			out["@"+id] = []string{}
+		}
+	}
 	all := lanHasAll(c)
 	if all {
 		out["*"] = []string{}
@@ -110,7 +124,7 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 	excluded := append(slices.Clone(local), lanReserved...)
 	owners := map[netip.Prefix]string{}
 	for _, peer := range nativeMaps(snap["peers"]) {
-		if !gb(peer, "Online") {
+		if !gb(peer, "Online") || gb(peer, "Expired") || idOf(peer) == idOf(gm(snap, "self")) {
 			continue
 		}
 		id := idOf(peer)
@@ -134,10 +148,28 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 	available := 64 - len(manual)
 	// An automatic subscription must not displace explicit subscriptions
 	// at the route limit. Never accept "*" as an editable node ID.
+	for _, id := range netSorted(sources) {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	unfiltered := map[string]bool{}
+	for row, raw := range gm(c, "peer_grants") {
+		if _, chosen := gm(c, "xkeen_sources")[row]; !chosen {
+			for _, id := range strList(raw) {
+				unfiltered[id] = true
+			}
+		}
+	}
 	if all {
+		for row, mode := range gm(c, "device_modes") {
+			if _, chosen := gm(c, "xkeen_sources")[row]; mode == "all" && !chosen {
+				unfiltered["*"] = true
+			}
+		}
 		more := map[string]bool{}
 		for _, owner := range owners {
-			if owner != "" && out[owner] == nil {
+			if owner != "" && out[owner] == nil && !sources[owner] {
 				more[owner] = true
 			}
 		}
@@ -147,7 +179,10 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 	for _, id := range ids {
 		routes := []string{}
 		for p, owner := range owners {
-			if owner != id || slices.ContainsFunc(excluded, p.Overlaps) {
+			if owner != id || (!all && out[id] == nil && !publicPrefix(p)) || slices.ContainsFunc(excluded, p.Overlaps) {
+				continue
+			}
+			if !unfiltered["*"] && !unfiltered[id] && !lanPrivateRoute(p.String()) && !(sources[id] && publicPrefix(p)) {
 				continue
 			}
 			blocked := false
@@ -159,7 +194,7 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 				}
 			}
 			for q, other := range owners {
-				if other != owner && q.Bits() > p.Bits() && p.Overlaps(q) {
+				if other != owner && (q.Bits() > p.Bits() || (sources[id] && publicPrefix(p))) && p.Overlaps(q) {
 					blocked = true
 					break
 				}
@@ -178,6 +213,9 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 			}
 			chosen = append(chosen, route)
 		}
+		if sources[id] {
+			out["@"+id] = slices.DeleteFunc(slices.Clone(chosen), func(r string) bool { return !lanPublicRoute(r) })
+		}
 		if _, explicit := out[id]; explicit {
 			out[id] = chosen
 		}
@@ -191,7 +229,7 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 	return out
 }
 
-func lanPeerDestinations(c M, row string) []string {
+func lanBaseDestinations(c M, row string) []string {
 	if lanDeviceMode(c, row) == "all" {
 		return strList(gm(c, "peer_routes")["*"])
 	}
@@ -205,13 +243,20 @@ func lanPeerDestinations(c M, row string) []string {
 func lanManagedSubnets(c M) []string {
 	nets := slices.Clone(strList(c["subnets"]))
 	for row := range gm(c, "peer_grants") {
-		nets = append(nets, lanPeerDestinations(c, row)...)
+		nets = append(nets, lanOrdinaryDestinations(c, row)...)
 	}
 	return netPrefixSort(nets)
 }
 
 func lanActiveSubnets(c M) []string {
-	return netPrefixSort(append(lanManagedSubnets(c), strList(gm(c, "peer_routes")["*"])...))
+	nets := lanManagedSubnets(c)
+	if len(gm(c, "xkeen_sources")) == 0 {
+		return netPrefixSort(append(nets, strList(gm(c, "peer_routes")["*"])...))
+	}
+	for _, row := range strList(c["devices"]) {
+		nets = append(nets, lanPeerDestinations(c, row)...)
+	}
+	return netPrefixSort(nets)
 }
 
 func lanPeerLabels(c M, row string, snap M) []string {

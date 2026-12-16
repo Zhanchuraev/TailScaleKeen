@@ -26,6 +26,8 @@ function initSettingsSearch(){
   ['routes','#routes-form','Маршруты подсетей','advertise routes subnet опубликовать раздача подсети маршрутов'],
   ['routes','[name=accept_routes]','Принимать маршруты','accept routes приём маршрутов других устройств'],
   ['routes','#public-routes','Раздавать маршруты','public routes advertise публикация внешние адреса домены публичные маршруты'],
+  ['routes','#public-xkeen','Раздавать маршруты XKeen','xray xkeen импорт автообновление import domains advertise'],
+  ['lan-access','[data-lan-xkeen]','Принимать маршруты XKeen','xray xkeen источник устройство lan peer source accept'],
   ['routes','#egress-section','Выход для внешних адресов','xkeen провайдер policy выход публичных маршрутов'],
   ['routes','[name=snat]','SNAT для маршрутов подсетей','masquerade nat подмена адреса'],
   ['routes','[name=stateful]','Фильтрация перенаправленных соединений','stateful filtering'],
