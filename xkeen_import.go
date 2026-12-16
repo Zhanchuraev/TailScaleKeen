@@ -19,6 +19,7 @@ const (
 // Only these results may be returned to the UI. Never return the raw config,
 // tags, destinations of outbound servers or errors containing configuration.
 type xkeenImport struct {
+	Catalog []M      `json:"catalog,omitempty"`
 	Entries []string `json:"entries"`
 	Skipped int      `json:"skipped"`
 	Apex    int      `json:"apex"`
@@ -156,7 +157,7 @@ func readXkeenImport(dir string) (xkeenImport, error) {
 	if len(needed) != 0 || routes.Routing.Rules == nil {
 		return xkeenImport{}, bad
 	}
-	return xkeenImportRules(routes.Routing.Rules, in.Inbounds, out.Outbounds, routes.Routing.Balancers)
+	return xkeenImportRules(filepath.Join(filepath.Dir(filepath.Clean(dir)), "dat"), routes.Routing.Rules, in.Inbounds, out.Outbounds, routes.Routing.Balancers)
 }
 
 func xkeenBothNetworks(s string) bool {
@@ -329,7 +330,7 @@ func (e xkeenExclusions) overlaps(p netip.Prefix) bool {
 	return false
 }
 
-func xkeenImportRules(rules []M, inbounds []xkeenInbound, outputs []xkeenOutbound, balancers []xkeenBalancer) (xkeenImport, error) {
+func xkeenImportRules(datDir string, rules []M, inbounds []xkeenInbound, outputs []xkeenOutbound, balancers []xkeenBalancer) (xkeenImport, error) {
 	if len(outputs) == 0 {
 		return xkeenImport{}, E(xkeenImportInvalid, 409)
 	}
@@ -371,6 +372,7 @@ func xkeenImportRules(rules []M, inbounds []xkeenInbound, outputs []xkeenOutboun
 	entries := map[string]bool{} // true for a domain: apex only
 	exact, suffix := map[string]bool{}, map[string]bool{}
 	excluded := xkeenExclusions{}
+	var catalog []xkeenCatalogRule
 	covered := false
 	for _, r := range rules {
 		_, hasDomain := r["domain"]
@@ -394,6 +396,9 @@ func xkeenImportRules(rules []M, inbounds []xkeenInbound, outputs []xkeenOutboun
 		_, hasBal := r["balancerTag"]
 		eligible := unconditional && hasDomain != hasIP && hasOut != hasBal &&
 			(proxy[gs(r, "outboundTag")] || balance[gs(r, "balancerTag")])
+		if len(domains) != 0 {
+			catalog = append(catalog, xkeenCatalogRule{domains, eligible})
+		}
 		for _, token := range domains {
 			kind, name, _ := strings.Cut(token, ":")
 			normalized := siteDomain(name)
@@ -451,5 +456,6 @@ func xkeenImportRules(rules []M, inbounds []xkeenInbound, outputs []xkeenOutboun
 		}
 	}
 	slices.Sort(result.Entries)
+	result.Catalog = xkeenCatalog(datDir, catalog)
 	return result, nil
 }

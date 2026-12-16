@@ -172,6 +172,9 @@ func (n *networkRuntime) exitPlan(p M) (M, error) {
 		return nil, e
 	}
 	cur := n.exitCurrent()
+	if gs(cur, "target") != gs(opt, "id") && n.usesSelectedServices() {
+		return nil, E(serviceLocked, 409)
+	}
 	if gs(cur, "target") == exitXkeenRules && gs(opt, "id") != exitXkeenRules && n.usesXkeenPublication() {
 		return nil, E(xkeenInUse, 409)
 	}

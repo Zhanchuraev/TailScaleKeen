@@ -9,7 +9,7 @@ const first='192.0.2.7 02:00:00:00:00:07',second='192.0.2.8 02:00:00:00:00:08';
 const peer={ID:'phone',HostName:'Phone <demo>',Online:true,TailscaleIPs:['100.64.5.32'],PrimaryRoutes:['1.1.1.1/32','0.0.0.0/0','::/0']};
 const backup={ID:'spare',HostName:'Spare',Online:false,TailscaleIPs:['100.64.5.45']};
 const enabled='#public-routes-form [name=enabled]',xkeen='[name=xkeen]',auto='[name=xkeen_auto]';
-const manual='#public-routes-form textarea',submit='#public-routes-form [type=submit]';
+const manual='#public-routes-form [name=entries]',submit='#public-routes-form [type=submit]';
 const receive='[data-lan-xkeen]',saveLAN='#lan-access-form [type=submit]';
 let browser;
 before(async()=>{browser=await chromium.launch({channel:process.env.TSK_CHROMIUM_CHANNEL})});
@@ -26,6 +26,10 @@ async function fixture(t,{width=1024,lang='en',route='routes',policy={},settings
  const input={available:true,ready:true,rules:5,skipped:3,apex:1,entries:['1.1.1.1/32','docs.example.org'],...source};
  const view={revision,enabled:false,entries:[],owned:[],accept:true,lan_required:false,drift:false,degraded:false,pending:false,
   ...support?{xkeen:false,xkeen_auto:false,xkeen_saved:[],xkeen_import:input}:{},...settings};
+ function serviceEntries(p){
+  if(!p.enabled&&JSON.stringify(p.services)===JSON.stringify(view.services))return view.service_entries;
+  return [...new Set(view.catalog.filter(s=>p.services.includes(s.id)).flatMap(s=>s.entries))].sort();
+ }
  const dashboard={panel_version:version,config:{auth_source:'Local',tun:'opkgtun8',port:8092},devices:{},jobs:[],system:{},
   lan_access:lan,lan_access_revision:'lan-1',xkeen_lan:support,tailscale:{online:true,backend_state:'Running',version:'1.106.6',
   health:[],self:{ID:'router'},prefs:{AdvertiseRoutes:['192.168.10.0/24'],RouteAll:true,ExitNodeID:''},peers:[peer,backup]}};
@@ -60,6 +64,16 @@ async function fixture(t,{width=1024,lang='en',route='routes',policy={},settings
       {name:'Раздавать маршруты XKeen',before:view.xkeen,after:p.xkeen},
       {name:'Обновлять из XKeen автоматически',before:view.xkeen_auto,after:state.wrongAuto?!p.xkeen_auto:p.xkeen_auto},
       {name:'Адреса из XKeen',before:view.xkeen_saved,after:state.wrongImport?['wrong.example.org']:p.xkeen?input.entries:[]});
+     if(view.catalog){
+      if(p.enabled)response.changes[2].after=['1.1.1.1/32','9.9.9.9/32'];
+      response.changes.push(
+       {name:'Сервисы XKeen',before:view.services,after:p.services},
+       {name:'Адреса выбранных сервисов',before:view.service_entries,after:serviceEntries(p)},
+       {name:'Исключения из раздачи',before:view.exclusions,after:p.exclusions},
+       {name:'Лимит внешних маршрутов',before:view.limit,after:p.limit});
+      if(state.badField)response.changes[state.badField].after=null;
+      if(state.short)response.changes.pop();
+     }
     }else if(body.action==='lan_access'){
      response.changes=[{name:'Маршруты XKeen · '+first,before:'Как в режиме доступа',after:'Не принимать'}];
     }else errors.push(body.action);
@@ -69,6 +83,7 @@ async function fixture(t,{width=1024,lang='en',route='routes',policy={},settings
    case '/api/actions/apply':{
     state.applies.push(req.postDataJSON());
     const p=state.plans.at(-1).params;
+    if(view.catalog)view.service_entries=serviceEntries(p);
     Object.assign(view,p,{revision:'2'.repeat(64),xkeen_saved:p.xkeen?input.entries:[]});
     return send({id:'job'});
    }
@@ -87,7 +102,7 @@ async function fixture(t,{width=1024,lang='en',route='routes',policy={},settings
 }
 async function fits(page){
  const overflow=await page.evaluate(()=>[document.documentElement.scrollWidth-innerWidth,
-  ...[...document.querySelectorAll('#public-xkeen,.xkeen-choices,.lan-xkeen,#route-directions,#public-content,dialog[open]')].map(e=>e.scrollWidth-e.clientWidth)]);
+  ...[...document.querySelectorAll('#public-xkeen,.xkeen-choices,.lan-xkeen,#route-directions,#public-content,#service-list,.service-items,.public-options,dialog[open]')].map(e=>e.scrollWidth-e.clientWidth)]);
  assert.ok(overflow.every(n=>n<2),JSON.stringify(overflow));
 }
 
@@ -289,4 +304,149 @@ test('Malformed partial import responses cannot downgrade saved options to a leg
  assert.match(await page.innerText('#public-error'),/incomplete/i);
  assert.ok(await page.isVisible('#routes-form'));
  assert.deepEqual(state.plans,[]);
+});
+
+const options='#service-options',except=options+' [name=exclusions]',limit=options+' [name=limit]';
+const service=i=>'#service-list [data-service="'+i+'"]';
+function selection(overrides={}){
+ const catalog=Array.from({length:7},(_,i)=>({id:'d-'+String(i).repeat(16),name:'Service '+i,entries:['s'+i+'.example.org','shared.example.org'],skipped:0,geo:false}));
+ Object.assign(catalog[0],{id:'preset-youtube',preset:true,name:'Video <demo>'});
+ Object.assign(catalog[1],{id:'g-1234567890abcdef',geo:true,skipped:3});
+ catalog[2].entries=Array.from({length:32},(_,i)=>'long'+i+'.example.org');
+ catalog[3].entries=['a'.repeat(63)+'.'+'b'.repeat(63)+'.example.org'];
+ return {catalog,services:[],service_entries:[],exclusions:[],limit:32,service_ready:true,...overrides};
+}
+for(const [width,lang] of [[320,'ru'],[390,'en'],[1024,'ru'],[1440,'en']]){
+ test('Selective XKeen services review raw names and resolved routes '+width,async t=>{
+  const {page,preview,state}=await fixture(t,{width,lang,source:{ready:false},settings:selection()});
+  assert.equal(await page.locator('#service-list :checked').count(),0);
+  assert.match(await page.innerText('#public-services'),lang==='en'?/Preset/:/Шаблон/);
+  assert.match(await page.innerText('#public-services'),/Video <demo>/);
+  await page.fill('#service-search','s1.EXAMPLE');
+  assert.equal(await page.locator('.service-row:visible').count(),1);
+  await page.check(service(1));
+  await page.press('#service-search','Enter');
+  await page.fill('#service-search','');
+  assert.ok(await page.isDisabled(xkeen));
+  assert.equal(state.plans.length,0);
+  await page.check(service(0));
+  assert.ok(!await page.isChecked(enabled));
+  await page.check(enabled);
+  await page.click('[data-expand="3"]');
+  await page.click(options+' summary');
+  await page.fill(except,'SKIP.Example.org.\n8.8.8.8\n8.8.8.8');
+  await page.fill(limit,'45');
+  assert.ok(await page.isDisabled(xkeen));
+  for(const theme of ['light','dark']){
+   await page.evaluate(theme=>applyTheme(theme),theme);
+   await fits(page);
+  }
+  assert.deepEqual(await preview(submit),{enabled:true,entries:[],revision,xkeen:false,xkeen_auto:false,
+   services:['g-1234567890abcdef','preset-youtube'],exclusions:['skip.example.org','8.8.8.8/32'],limit:45});
+  assert.equal(state.applies.length,0);
+  assert.match(await page.innerText('#confirm'),/s0\.example\.org, s1\.example\.org, shared\.example\.org/);
+  assert.match(await page.innerText('#confirm'),/Service 1, Video <demo>/);
+  assert.match(await page.innerText('#confirm'),/9\.9\.9\.9\/32/);
+  if(lang==='en')assert.doesNotMatch(await page.innerText('#main')+await page.innerText('#confirm'),/[а-яё]/i);
+  await fits(page);
+  const loaded=page.waitForResponse('**/api/public-routes');
+  await page.click('#confirm-apply');
+  await loaded;
+  await page.locator('#service-saved').waitFor();
+  assert.ok(await page.isChecked(service(0)));
+  assert.ok(await page.isChecked(service(1)));
+  assert.equal(await page.inputValue(limit),'45');
+  assert.equal(await page.inputValue(except),'skip.example.org\n8.8.8.8/32');
+  assert.equal(state.applies.length,1);
+  assert.equal(state.plans.length,1);
+ });
+}
+test('Selected address overflow never truncates. Individual addresses can be added to the manual list',async t=>{
+ const {page,state,preview}=await fixture(t,{width:320,settings:selection()});
+ await page.check(service(2));
+ await page.check(service(0));
+ await page.check(enabled);
+ await page.click(submit);
+ assert.match(await page.innerText('#service-issue'),/32/);
+ assert.equal(state.plans.length,0);
+ await page.uncheck(service(2));
+ await page.click('[data-expand="2"]');
+ await page.click('[data-add="2"][data-index="31"]');
+ assert.equal(await page.inputValue(manual),'long31.example.org');
+ assert.equal(await page.isChecked(service(2)),false);
+ await fits(page);
+ const params=await preview(submit);
+ assert.deepEqual(params.services,['preset-youtube']);
+ assert.deepEqual(params.entries,['long31.example.org']);
+});
+test('Full import and selective routing remain mutually exclusive. Undo restores the original mode',async t=>{
+ const {page,state,preview}=await fixture(t,{settings:selection({xkeen:true,xkeen_auto:true})});
+ assert.ok(await page.isDisabled(service(0)));
+ assert.ok(await page.isDisabled(except));
+ await page.uncheck(xkeen);
+ await page.click(options+' summary');
+ await page.fill(except,'1.2.3.4/24');
+ assert.ok(await page.isDisabled(xkeen));
+ await page.click(submit);
+ assert.match(await page.innerText('#service-issue'),/64/);
+ await page.fill(except,'1.2.3.0/24');
+ await page.check(service(0));
+ await page.fill(limit,'62');
+ await page.click('#public-routes-form .draft-actions button');
+ assert.equal(state.plans.length,0);
+ assert.ok(await page.isChecked(auto));
+ assert.ok(!await page.isChecked(service(0)));
+ assert.equal(await page.inputValue(except),'');
+ assert.equal(await page.inputValue(limit),'32');
+ assert.deepEqual(await preview(submit),{enabled:false,entries:[],revision,xkeen:true,xkeen_auto:true,services:[],exclusions:[],limit:32});
+});
+test('A missing source permits withdrawal with saved targets. Invalid previews are cancelled',async t=>{
+ const settings=selection({enabled:true,services:['happ'],service_entries:['saved.example.org'],service_ready:false});
+ const {page,state,preview}=await fixture(t,{settings,source:{ready:false,available:false}});
+ assert.ok(await page.isChecked(service(0)));
+ assert.ok(await page.isDisabled(service(1)));
+ await page.click(submit);
+ assert.equal(state.plans.length,0);
+ await page.uncheck(enabled);
+ for(const index of [6,7,8,9,0]){
+  state.badField=index;state.short=!index;
+  const cancelled=page.waitForResponse('**/api/actions/cancel');
+  await page.click(submit);
+  await cancelled;
+  assert.ok(!await page.isVisible('#confirm'));
+ }
+ state.short=false;
+ assert.equal(state.applies.length,0);
+ assert.equal(state.cancels.length,5);
+ assert.equal((await preview(submit)).enabled,false);
+ assert.match(await page.innerText('#confirm'),/saved.example.org/);
+});
+test('Partial selection data prevents a legacy overwrite',async t=>{
+ const {page,state}=await fixture(t,{settings:{services:['s1']}});
+ assert.equal(await page.locator('#public-routes-form').count(),0);
+ assert.match(await page.innerText('#public-error'),/incomplete/i);
+ assert.deepEqual(state.plans,[]);
+});
+test('Manual and service inputs have separate bounds. The limit applies after DNS resolution',async t=>{
+ const entries=Array.from({length:32},(_,i)=>'manual'+i+'.example.org');
+ const {page,preview,state}=await fixture(t,{settings:selection({entries})});
+ await page.check(service(2));
+ await page.check(enabled);
+ await page.click(options+' summary');
+ for(const input of ['0','63','1.2','']){
+  await page.fill(limit,input);
+  await page.click(submit);
+  assert.equal(state.plans.length,0);
+ }
+ await page.fill(limit,'62');
+ const exclusions=Array.from({length:64},(_,i)=>'omit'+i+'.example.org');
+ await page.fill(except,[...exclusions,'extra.example.org'].join('\n'));
+ await page.click(submit);
+ assert.equal(state.plans.length,0);
+ await page.fill(except,exclusions.join('\n'));
+ const p=await preview(submit);
+ assert.equal(p.limit,62);
+ assert.deepEqual(p.entries,entries);
+ assert.deepEqual(p.exclusions,exclusions);
+ assert.deepEqual(p.services,['d-2222222222222222']);
 });

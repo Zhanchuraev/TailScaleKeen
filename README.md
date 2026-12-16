@@ -136,6 +136,16 @@ Listing and adding profiles depend on the installed client’s capabilities. Pro
 
 ## Routes, DNS and LAN access
 
+### Choosing XKeen services
+
+1. Open **Subnets and DNS → Through this router → XKeen services**. Service selection requires an active XKeen egress using router rules or the TCP/UDP proxy. Changing egress affects incoming public Tailscale traffic. An exit node is optional.
+2. Leave full XKeen import off. Search the catalog, inspect the addresses and choose individual groups. Explicit rules, local GeoSite groups and built-in templates have distinct labels. Templates cover a few exact names. They do not edit Xray or guarantee coverage of an entire application.
+3. Enable route sharing. Under **Exclusions and limit**, enter up to 64 exceptions. A domain removes that exact entry. An IPv4 or /24–/32 prefix excludes overlapping routes from any source. The panel checks the control server, current direct peer addresses and Xray servers in `04_outbounds.json`. If an endpoint check fails, the panel stops the update.
+4. Review the advertised prefixes. Enter up to 32 manual destinations and select up to 32 catalog names. The combined limit after DNS and exclusions defaults to 32 public routes, adjustable from 1 to 62. The overall limit is 64 including unrelated subnets. Check capacity on receiving routers too. Other sites on a shared IP can use the same path.
+5. DNS refreshes approximately once a minute. Unresolved names lose their routes. Above the limit, only previously advertised addresses that are still valid remain. New group names require a new preview and confirmation. To withdraw these routes, turn off sharing and confirm.
+
+The catalog reads local GeoSite files in `/opt/etc/xray/dat` referenced by `geosite:` and `ext:` rules. Supported entries are exact names and domain apexes. Wildcards, keywords, regexes and GeoIP are skipped. Check skipped counts and explicitly exclude sensitive destinations such as banking services.
+
 ### Advertising XKeen routes and choosing a source
 
 Starting with 1.18.0, you can import destinations from Xray. Both switches are off by default. Upgrading preserves the existing egress policy.
@@ -145,7 +155,7 @@ Starting with 1.18.0, you can import destinations from Xray. Both switches are o
 3. On the receiving router, edit a LAN device and choose its XKeen route source. Select a peer to take dynamic public IPv4 routes from that peer alone. Declining public routes retains only automatic RFC 1918 networks. Inherit the access mode to use the previous behavior. Fixed grants remain independent. Keep route acceptance enabled on the router.
 4. Disable XKeen sharing in the relevant profiles before changing the egress policy. If the selected source disappears, the panel withdraws its dynamic entries at the next sync. Normal routing policy then applies.
 
-The importer reads `03_inbounds.json`, `04_outbounds.json` and `05_routing.json` in `/opt/etc/xray/configs`. It considers exact `full:` names, the apex of `domain:` rules and public /24 through /32 IPv4 destinations of eligible proxy rules. It skips GeoSite, GeoIP, regexes, external lists and client or port conditions. The importer checks proxy selectors and up to eight loopback fallback hops, skipping cycles and direct fallbacks. Xray makes the final egress decision. Exclusions and shared CDN IPs can affect other sites. Receivers see approved public prefixes owned by the primary peer, including its manual advertisements. There is no XKeen label on these routes.
+Full-list import reads `03_inbounds.json`, `04_outbounds.json` and `05_routing.json` in `/opt/etc/xray/configs`. It considers exact `full:` names, the apex of `domain:` rules and public /24 through /32 IPv4 destinations of eligible proxy rules. It skips GeoSite, GeoIP, regexes, external lists and client or port conditions. The importer checks proxy selectors and up to eight loopback fallback hops, skipping cycles and direct fallbacks. Xray makes the final egress decision. Exclusions and shared CDN IPs can affect other sites. Receivers see approved public prefixes owned by the primary peer, including its manual advertisements. There is no XKeen label on these routes.
 
 Review up to 512 candidates. The active lists support 32 unique entries combined and up to 64 prefixes including existing advertisements, excluding exit defaults. For larger sets, copy a subset into the manual list. If automatic import fails or overflows, the panel withdraws the imported batch while retaining manual entries. DNS failures withdraw the affected name. If some imported names have no usable addresses, a warning appears before confirmation. The panel adds addresses automatically when DNS recovers. Snapshot mode still refreshes DNS.
 

@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.19.0
+
+**Русский**
+
+- В разделе «Подсети и DNS» можно найти сервисы XKeen по названию, проверить адреса из правил и локальных категорий GeoSite и выбрать нужные группы. Добавлены шаблоны популярных сервисов.
+- Выборочная раздача учитывает исключения и лимит внешних маршрутов. Панель обновляет IP по DNS и перепроверяет адреса управления и прокси. Новые имена в группах требуют подтверждения.
+- Обновление сохраняет текущие объявления, настройки XKeen, выход и клиент Tailscale. [Настройка и ограничения](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.19.0/README.ru.md#выбор-сервисов-xkeen).
+
+**English**
+
+- Find and choose XKeen services by name. Review exact destinations from explicit rules, local GeoSite categories and built-in templates.
+- Selective sharing supports exclusions, a route budget, DNS refresh and management and proxy address checks. Approve newly discovered names before sharing.
+- Upgrading preserves existing advertisements, egress, XKeen settings and the Tailscale client. [Setup and limitations](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.19.0/README.md#choosing-xkeen-services).
+
 ## 1.18.0
 
 **Русский**

@@ -21,8 +21,9 @@ func (s *Service) xkeenImportView() M {
 	active := readJSON(filepath.Join(s.state, "egress-runtime.json"))
 	n := networkRuntime{Service: s, exec: run}
 	ready := gs(current, "target") == exitXkeenRules && gs(active, "target") == exitXkeenRules && gb(active, "active") && n.xkeenRules(xkeenListening) != nil
-	x, err := readXkeenImport("/opt/etc/xray/configs")
-	return M{"available": err == nil, "ready": ready, "entries": append([]string{}, x.Entries...), "skipped": x.Skipped, "apex": x.Apex, "rules": x.Rules}
+	forced := gs(current, "target") == "xkeen" && gs(active, "target") == "xkeen" && gb(active, "active") && n.proxyReady("iptables")
+	x, err := readXkeenImport(xrayConfigs)
+	return M{"catalog": withServicePresets(x.Catalog), "service_ready": err == nil && (ready || forced), "available": err == nil, "ready": ready, "entries": append([]string{}, x.Entries...), "skipped": x.Skipped, "apex": x.Apex, "rules": x.Rules}
 }
 
 func (s *Service) usesXkeenPublication() bool {

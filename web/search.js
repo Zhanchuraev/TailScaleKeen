@@ -26,6 +26,7 @@ function initSettingsSearch(){
   ['routes','#routes-form','Маршруты подсетей','advertise routes subnet опубликовать раздача подсети маршрутов'],
   ['routes','[name=accept_routes]','Принимать маршруты','accept routes приём маршрутов других устройств'],
   ['routes','#public-routes','Раздавать маршруты','public routes advertise публикация внешние адреса домены публичные маршруты'],
+  ['routes','#public-services','Сервисы XKeen','xray xkeen адреса шаблоны домены исключения лимит services geosite preset domain exclusions limit'],
   ['routes','#public-xkeen','Раздавать маршруты XKeen','xray xkeen импорт автообновление import domains advertise'],
   ['lan-access','[data-lan-xkeen]','Принимать маршруты XKeen','xray xkeen источник устройство lan peer source accept'],
   ['routes','#egress-section','Выход для внешних адресов','xkeen провайдер policy выход публичных маршрутов'],
@@ -96,6 +97,7 @@ function initSettingsSearch(){
   if(item.page==='peers'&&item.selector==='#router-clients-tab')$('#router-clients-tab')?.click();
   if(item.page==='peers'&&item.selector==='#peer-search')$('#tailscale-clients-tab')?.click();
   const main=$('#main'),target=$(item.selector,main)||$('h1',main)||main;
+  if(item.selector==='#public-xkeen'&&target.closest('details'))target.closest('details').open=true;
   const block=target.closest('label,.node-choice')||target;
   if(!block.matches('button,input,select,textarea,a[href],[tabindex]'))block.tabIndex=-1;
   block.focus({preventScroll:true});

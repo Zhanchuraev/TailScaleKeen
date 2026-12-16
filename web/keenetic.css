@@ -810,6 +810,31 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 #public-xkeen [data-copy-index]::after{content:none}
 #public-xkeen [data-copy-index]:focus-visible{outline-offset:2px}
 #public-xkeen bdi{min-width:0;overflow-wrap:anywhere}
+#public-services{border-top:1px solid var(--line);margin-top:16px;padding-top:16px;min-width:0}
+#public-services h3{margin:0 0 8px}
+#public-services p,.public-options>p{line-height:18px;margin:6px 0}
+#public-services [hidden],#service-copy-status:empty{display:none}
+#public-services .search{max-width:none;margin:12px 0 4px}
+#service-list{max-height:332px;margin-bottom:12px;overflow:auto;overscroll-behavior:contain}
+#service-list .service-row{border-bottom:1px solid var(--line);padding:4px 2px}
+#service-list .service-choice,#service-list .service-items>div{display:flex;align-items:center;justify-content:space-between;gap:4px 10px}
+#service-list .lan-combine{flex:1;min-width:0;min-height:44px;gap:10px;margin:0;padding:4px 0;line-height:20px}
+#service-list .lan-combine span,#service-list bdi{min-width:0;overflow-wrap:anywhere}
+#service-list small{display:block;color:var(--muted);font-size:12px;line-height:16px}
+#service-list [data-service]{appearance:auto;-webkit-appearance:checkbox;width:16px;height:16px;margin:2px;accent-color:var(--blue)}
+#service-list [data-service]::after{content:none}
+#service-list button{flex:none;padding:0 4px;min-height:36px;font-size:13px}
+#service-list [data-expand]::after{content:'';display:inline-block;width:6px;height:6px;margin:0 3px 3px 9px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+#service-list [aria-expanded=true]::after{transform:rotate(225deg);margin-bottom:0}
+#service-list .service-items>div{flex-wrap:wrap;font-size:13px;padding:4px 0 4px 30px}
+#service-list .service-items button{margin-left:auto}
+#service-saved ul{list-style:none;padding:0;max-height:180px;overflow:auto;font-size:13px;line-height:22px}
+#public-routes-form .public-options{margin:14px 0;padding-top:14px;border-top:1px solid var(--line)}
+#service-saved summary,.public-options>summary{cursor:pointer;color:var(--link);line-height:24px}
+#service-options .outlined-field{margin:20px 0 8px}
+#service-options textarea{min-height:78px}
+#service-options input{max-width:252px}
+#full-import #public-xkeen{border:none;margin-top:8px}
 #xkeen-copy{max-width:100%;height:auto;white-space:normal;line-height:20px;padding-block:6px}
 #exit-provider-note{margin-top:8px}
 .page-exit .page-intro>.actions{gap:12px;max-width:100%}
