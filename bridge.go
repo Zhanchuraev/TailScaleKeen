@@ -7,6 +7,7 @@ import (
 )
 
 var actionLabels = map[string]string{
+	"device_egress": "Выход для устройств",
 	"exit_failover": "Резервный выход",
 	"router_reboot": "Перезагрузка роутера",
 	"wake":          "Пробуждение по сети",
@@ -32,6 +33,9 @@ func (s *Service) readOperation(op string, p M) (any, error) {
 		return nil, E("Роутер занят. Повторите запрос.", 503)
 	}
 	switch op {
+	case "device-egress":
+		view, _, err := s.devicesExit().inspect()
+		return view, err
 	case "wake":
 		return s.wake().list()
 	case "routing":
@@ -102,6 +106,12 @@ func (s *Service) plan(fields M) (M, error) {
 		if err := s.planExit(params, nil, record, preview); err != nil {
 			return nil, err
 		}
+	} else if action == "device_egress" {
+		change, err := s.devicesExit().prepare(params, preview)
+		if err != nil {
+			return nil, err
+		}
+		record["device_config"] = change.original
 	} else if action == "router_reboot" {
 		if len(params) != 0 {
 			return nil, E("Это действие не принимает параметров")
@@ -346,7 +356,9 @@ func (s *Service) validatePlan(r M) error {
 	if action == "exit_failover" && gm(r, "params")["enabled"] == false {
 		return nil
 	}
-	if action != "update_panel" && action != "router_reboot" {
+	// Device policies recheck their own revision under the job lock. Restoring
+	// a client to its segment must work even when tailscaled is down.
+	if action != "update_panel" && action != "router_reboot" && action != "device_egress" {
 		snap, err := s.ts.snapshot(true)
 		if err != nil {
 			return err
@@ -393,6 +405,8 @@ func (s *Service) executePlan(r M, log func(string)) (any, error) {
 	action := gs(r, "action")
 	log(actionLabels[action])
 	switch action {
+	case "device_egress":
+		return s.devicesExit().apply(r)
 	case "exit_failover":
 		return s.applyExit(r)
 	case "router_reboot":

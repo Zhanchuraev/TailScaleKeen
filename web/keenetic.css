@@ -779,3 +779,28 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 #exit-result:empty { display:none; }
 .exit-ok { color:var(--good); }
 .exit-warning { color:var(--warn); }
+
+/* Registered clients and Keenetic connection policies */
+#device-egress-toggle[aria-expanded=true]{background:var(--raised);color:var(--link)}
+#device-egress{border-bottom:1px solid var(--line);overflow-wrap:anywhere;padding-bottom:16px}
+#device-egress h2{margin:0 auto 0 0}
+#device-egress-search{min-width:0;flex:1 1 200px}
+#device-egress-info:empty,#device-egress-error:empty{display:none}
+#device-egress-list{padding:0;margin:16px 0 0;list-style:none}
+#device-egress-list li{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 170px;align-items:center;gap:12px 24px;padding:14px 0;border-top:1px solid var(--line);line-height:22px}
+#device-egress-list li>button{justify-self:end}
+#device-egress-list li>div:first-child bdi{font-weight:500}
+#device-egress-list small{display:block;color:var(--muted);font-size:12px;line-height:20px}
+#device-egress-list .exit-warning{color:var(--warn)}
+#device-egress-form{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
+#device-egress-form p{width:100%;margin:0 0 4px}
+#device-egress-form label{margin:0;min-width:0;flex:1 1 200px}
+#device-egress-form select{min-width:0;text-overflow:ellipsis}
+#confirm-changes .change-row strong{overflow-wrap:anywhere}
+@media(max-width:940px){
+ #device-egress h2{width:100%}
+ #device-egress-search{max-width:none;flex-basis:calc(100% - 60px)}
+ #device-egress-list li{grid-template-columns:minmax(0,1fr);gap:8px}
+ #device-egress-list li>button{justify-self:start}
+ #device-egress-form label{max-width:100%;flex-basis:100%}
+}

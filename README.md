@@ -164,7 +164,7 @@ Open a client card in **Device access**. The **Access for this device** menu app
 | **All Tailscale subnets** | Automatically follows eligible current and future IPv4 networks from all online primary subnet routers in this tailnet. The card shows active prefixes after you apply the rule. New destinations unique to this mode leave other clients' existing paths alone. |
 | **Selected Tailscale devices** | Follows the chosen sources, including a phone that changes Wi-Fi. Select **Also allow manual subnets** to keep fixed exceptions. |
 | **Manual subnets** | Tick specific networks. **Allow all** selects today's list. Add destinations under **Advanced settings → Remote subnets**. |
-| **Block access** | Blocks IPv4 forwarding from this device's MAC and LAN segment to the router's Tailscale tunnel, including exit nodes. Ordinary WAN traffic stays unchanged. This does not block an independent VPN running on the device. |
+| **Block access** | Blocks IPv4 forwarding from this device's MAC and LAN segment to the router's Tailscale tunnel, including exit nodes. It does not switch the device to a WAN policy or block an independent VPN running on the device. |
 
 The upgrade preserves existing permissions. A card with both fixed and automatic grants opens with **Also allow manual subnets** selected. Clear that box to follow the source alone. A fixed grant survives a source going offline. Removing a card removes its rule, including any explicit block. The shared managed list remains editable under **Advanced settings**.
 
@@ -224,6 +224,17 @@ XKeen, its web UI and ZeroTier were checked on routers. For HydraRoute Neo and N
 **Use a remote exit node.** Open **Internet access → Internet through another device** and select an available peer. Enable local network access there if the router client should retain access to its nearby LAN while using that exit.
 
 With a LAN access policy enabled, keep local network access enabled for the selected exit node. Device and segment permissions control access to the configured IPv4 subnets. If a subnet route disappears, access to that subnet pauses until the route returns.
+
+**Exit node for LAN devices** (since 1.16.0)
+
+1. Select an online exit node under **Internet through another device** and enable **Allow local network access**. All LAN devices on the Tailscale policy share the active profile’s exit node and switch to the backup together.
+2. In Keenetic’s **Connection priorities**, find or create a policy that allows only the Tailscale `OpkgTun`. Its routing table must have an IPv4 default route through that tunnel.
+3. Open **Internet access → Exit node for LAN devices**. Search registered clients by name, IP or MAC. Check whether the client inherits its segment’s policy or has an explicit assignment. **Block access** in **Device access** prevents a new Tailscale assignment.
+4. Resolve any unsaved Keenetic changes first. Choose the policy for one device. Review its MAC and the policy change, then confirm. If the preview is stale, refresh and review again.
+
+Confirmation saves the assignment in Keenetic without adding firewall rules. Upgrading leaves assignments unchanged. Check the public IPv4 address, DNS and IPv6 on that device before switching another.
+
+**If the exit stops, the assignment stays in place and the device may lose internet access.** Even after deselecting the exit, you can choose **Use segment policy** or another available policy without Tailscale and confirm.
 
 **Exit node failover** (since 1.15.0)
 

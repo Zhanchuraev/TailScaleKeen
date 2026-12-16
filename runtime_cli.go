@@ -168,6 +168,13 @@ func manageCLI(args []string) error {
 		return runNetworkHook(panelState, name, 2*time.Second, os.Stdout)
 	}
 	s := NewService(panelState)
+	if name == "device-egress-status" {
+		view, _, err := s.devicesExit().inspect()
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(view.summary())
+	}
 	if name == "router-clients-status" {
 		rows, err := s.routerClients()
 		if err != nil {

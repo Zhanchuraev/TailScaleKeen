@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.16.0
+
+**Русский**
+
+- В разделе «Выход в интернет» откройте «Выход для устройств». Найдите зарегистрированного клиента по имени, IP или MAC и назначьте ему существующую политику Keenetic с единственным подключением Tailscale. Для возврата выберите политику сегмента или доступную обычную политику.
+- Перед назначением панель проверяет выбранный Exit Node, доступ к своей LAN и маршрут IPv4 в таблице политики. Перед сохранением она сверяет, что меняется только выбранное устройство. Несохранённые изменения в Keenetic блокируют запись.
+- Все назначенные устройства используют один активный выход роутера. При отключении выхода политика остаётся на устройстве. После обновления распределение клиентов и настройки Tailscale сохраняются.
+
+**English**
+
+- Open Exit node for LAN devices under Internet access to find a registered client by name, IP or MAC. Assign an existing Keenetic policy dedicated to Tailscale, restore segment inheritance or return to an available regular policy.
+- Before assigning an exit, the panel checks the selected Exit Node, LAN access and the policy's IPv4 route. Only the selected client's binding may change. Unsaved Keenetic changes block writes.
+- Assigned clients share the router's active exit. Their policy stays in place if the exit is turned off. Updating the panel preserves existing assignments and Tailscale settings.
+
 ## 1.15.0
 
 **Русский**

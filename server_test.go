@@ -77,7 +77,7 @@ func TestAccountMigrationAndProtectedEndpoints(t *testing.T) {
 			t.Fatalf("%s without CSRF returned %d", endpoint, result.Code)
 		}
 	}
-	for _, path := range []string{"/api/routing", "/api/serve", "/api/native", "/api/egress", "/api/updates", "/api/update-notices", "/api/uninstall-plan", "/api/lan-devices", "/api/lan-segments", "/api/jobs", "/api/backups", "/api/panel-settings"} {
+	for _, path := range []string{"/api/routing", "/api/serve", "/api/native", "/api/device-egress", "/api/egress", "/api/updates", "/api/update-notices", "/api/uninstall-plan", "/api/lan-devices", "/api/lan-segments", "/api/jobs", "/api/backups", "/api/panel-settings"} {
 		if panelRequest(app, "GET", path, nil, guest, "").Code != 401 {
 			t.Fatalf("%s accepted old session", path)
 		}
