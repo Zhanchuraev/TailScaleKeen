@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -120,6 +121,9 @@ func publicLive(snap M) []string {
 	return out
 }
 func publicMerge(live, owned []string, want []netip.Prefix) ([]string, error) {
+	return mergeBound(live, owned, want, 64)
+}
+func mergeBound(live, owned []string, want []netip.Prefix, limit int) ([]string, error) {
 	out := []string{}
 	for _, r := range live {
 		if slices.Contains(owned, r) {
@@ -134,7 +138,7 @@ func publicMerge(live, owned []string, want []netip.Prefix) ([]string, error) {
 	for _, p := range want {
 		out = append(out, p.String())
 	}
-	if len(out) > 64 {
+	if len(out) > limit {
 		return nil, E(publicInvalid)
 	}
 	slices.Sort(out)
@@ -163,12 +167,12 @@ func (s *Service) publicConfig(snap M) (M, error) {
 		return nil, E(publicUnknown, 409)
 	}
 	rows, ok := netStrings(cfg["owned"])
-	if !ok || len(rows) > 64 {
+	if !ok || len(rows) > publicationLimit {
 		return nil, E(publicUnknown, 409)
 	}
 	for _, r := range rows {
 		p, e := netip.ParsePrefix(r)
-		if e != nil || !publicPrefix(p) {
+		if e != nil || !listPrefix(p) {
 			return nil, E(publicUnknown, 409)
 		}
 	}
@@ -191,6 +195,7 @@ func (s *Service) publicView(snap M) (M, error) {
 	view["input_revision"] = policyRevision(M{"realm": lanPeerRealm(snap), "settings": cfg, "prefs": gm(snap, "prefs")})
 	view["catalog"] = cfg["catalog"]
 	view["live"] = live
+	view["dns_missing"] = cfg["missing"]
 	s.publicDNS.include(cfg, view)
 	return view, nil
 }
@@ -213,8 +218,17 @@ func (s *Service) planPublic(p, snap, record, preview M) error {
 		return E(publicStale, 409)
 	}
 	var prefixes []netip.Prefix
+	mixed := hasLists(p["catalog"])
+	var resolution listResolution
 	if enabled {
-		prefixes, err = publicResolve(entries, net.DefaultResolver.LookupNetIP)
+		if mixed {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			resolution, err = resolveLists(ctx, p["catalog"], net.DefaultResolver.LookupNetIP, false)
+			prefixes = resolution.routes
+		} else {
+			prefixes, err = publicResolve(entries, net.DefaultResolver.LookupNetIP)
+		}
 		if catalog && err != nil && err.Error() == publicInvalid {
 			return E(catalogRoutes)
 		}
@@ -225,7 +239,10 @@ func (s *Service) planPublic(p, snap, record, preview M) error {
 			return err
 		}
 	}
-	if err = s.publicChange(snap, entries, prefixes, enabled, false, record, preview); err != nil {
+	if err = s.publicChangeFor(snap, entries, prefixes, enabled, len(resolution.missing) > 0, record, preview, mixed); err != nil {
+		if mixed && err.Error() == publicInvalid {
+			return E(listRoutes)
+		}
 		if catalog && err.Error() == publicInvalid {
 			return E(catalogRoutes)
 		}
@@ -238,9 +255,15 @@ func (s *Service) planPublic(p, snap, record, preview M) error {
 			preview["changes"] = append(preview["changes"].([]M), M{"name": "Записи и списки", "before": catalogLabels(view["catalog"]), "after": catalogLabels(p["catalog"])})
 		}
 	}
-	return nil
+	if mixed {
+		resolution.bind(record, preview)
+	}
+	return s.previewListPolicies(record, preview)
 }
 func (s *Service) publicChange(snap M, entries []string, prefixes []netip.Prefix, enabled, degraded bool, record, preview M) error {
+	return s.publicChangeFor(snap, entries, prefixes, enabled, degraded, record, preview, false)
+}
+func (s *Service) publicChangeFor(snap M, entries []string, prefixes []netip.Prefix, enabled, degraded bool, record, preview M, mixed bool) error {
 	cfg, err := s.publicConfig(snap)
 	if err != nil {
 		return err
@@ -254,7 +277,11 @@ func (s *Service) publicChange(snap M, entries []string, prefixes []netip.Prefix
 			return E(publicUnknown, 409)
 		}
 	}
-	desired, err := publicMerge(live, old, prefixes)
+	limit := 64
+	if mixed || hasLists(cfg["catalog"]) {
+		limit = publicationLimit
+	}
+	desired, err := mergeBound(live, old, prefixes, limit)
 	if err != nil {
 		return err
 	}
@@ -303,7 +330,7 @@ func (s *Service) applyPublic(record M) (M, error) {
 	var prefixes []netip.Prefix
 	for _, r := range strList(after["owned"]) {
 		p, e := netip.ParsePrefix(r)
-		if e != nil || !publicPrefix(p) {
+		if e != nil || !listPrefix(p) {
 			return nil, E(publicInvalid)
 		}
 		prefixes = append(prefixes, p)
@@ -317,7 +344,12 @@ func (s *Service) applyPublic(record M) (M, error) {
 		return nil, err
 	}
 	file := s.publicPath(snap)
+	policyChange, err := s.prepareListPolicies(record)
+	if err != nil {
+		return nil, err
+	}
 	if len(args) != 0 {
+		cfg = maps.Clone(cfg)
 		// Resolve a previous interrupted transaction before writing a fresh receipt.
 		if last := gm(cfg, "pending"); last != nil && slices.Equal(strList(last["after"]), publicLive(snap)) {
 			cfg["owned"] = last["owned"]
@@ -327,17 +359,44 @@ func (s *Service) applyPublic(record M) (M, error) {
 		if err = writeJSON(file, cfg); err != nil {
 			return nil, E(publicUnknown, 502)
 		}
+	}
+	if err = policyChange.apply(); err != nil {
+		if len(args) != 0 {
+			if e := writeJSON(file, recoveryConfig(record)); e != nil {
+				return nil, E(publicUnknown, 502)
+			}
+		}
+		return nil, err
+	}
+	if len(args) != 0 {
 		_, _ = s.ts.run(25*time.Second, true, append([]string{"set"}, args...)...)
 		s.ts.invalidate()
 		check, e := s.ts.snapshot(true)
+		if e == nil && lanPeerRealm(check) == lanPeerRealm(snap) && slices.Equal(publicLive(check), publicLive(snap)) && !slices.Equal(publicLive(snap), desired) {
+			if policyChange.rollback() != nil || writeJSON(file, recoveryConfig(record)) != nil {
+				return nil, E(publicUnknown, 502)
+			}
+			return nil, E(publicUnknown, 502)
+		}
 		if e != nil || lanPeerRealm(check) != lanPeerRealm(snap) || !slices.Equal(publicLive(check), desired) || gb(check, "exit_advertised") != gb(snap, "exit_advertised") || exitSelected(snap) != exitSelected(check) {
 			return nil, E(publicUnknown, 502)
 		}
 	}
 	if err = writeJSON(file, after); err != nil || !netEqual(readJSON(file), after) {
+		if len(args) == 0 && err != nil {
+			_ = policyChange.rollback()
+		}
 		return nil, E(publicUnknown, 502)
 	}
 	return M{"saved": true, "count": len(prefixes)}, nil
+}
+
+func recoveryConfig(record M) M {
+	before := maps.Clone(gm(record, "route_before"))
+	if gs(before, "realm") == "" {
+		before["realm"] = gs(gm(record, "route_after"), "realm")
+	}
+	return before
 }
 
 func publicList(ss []string) []any {
@@ -426,37 +485,53 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 	// DNS failures withdraw only the affected names. A manually withdrawn
 	// advertisement, a different account, or an unfinished save stops automation.
 	answers := publicAnswers{}
-	lookup = answers.watch(entries, lookup)
-	var healthy []string
-	for _, item := range entries {
-		items, e := publicResolve([]string{item}, lookup)
-		if e != nil {
-			degraded = true
-			continue
+	mixed := hasLists(cfg["catalog"])
+	var resolution listResolution
+	if mixed {
+		resolution, err = resolveLists(deadline, cfg["catalog"], lookup, true)
+		if err != nil {
+			return err
 		}
-		for _, p := range items {
-			healthy = append(healthy, p.String())
+		answers = resolution.answers
+		targets = resolution.routes
+		degraded = len(resolution.missing) > 0
+	} else {
+		lookup = answers.watch(entries, lookup)
+		var healthy []string
+		for _, item := range entries {
+			items, e := publicResolve([]string{item}, lookup)
+			if e != nil {
+				degraded = true
+				continue
+			}
+			for _, p := range items {
+				healthy = append(healthy, p.String())
+			}
 		}
-	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	// A shared timeout must not withdraw every name left in the queue.
-	if deadline.Err() != nil {
-		return deadline.Err()
-	}
-	targets, err = publicResolve(healthy, lookup)
-	if err != nil {
-		return err
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		// A shared timeout must not withdraw every name left in the queue.
+		if deadline.Err() != nil {
+			return deadline.Err()
+		}
+		targets, err = publicResolve(healthy, lookup)
+		if err != nil {
+			return err
+		}
 	}
 	r := M{"prefs_revision": policyRevision(gm(snap, "prefs"))}
-	if err = s.publicChange(snap, entries, targets, true, degraded, r, nil); err != nil {
+	if err = s.publicChangeFor(snap, entries, targets, true, degraded, r, nil, mixed); err != nil {
 		return err
+	}
+	if mixed {
+		resolution.bind(r, nil)
 	}
 	if !netEqual(gm(r, "route_before"), cfg) {
 		return E(publicStale, 409)
 	}
-	if netEqual(gm(r, "route_after"), cfg) {
+	unchanged := netEqual(gm(r, "route_after"), cfg)
+	if unchanged && len(gm(cfg, "policies")) == 0 {
 		s.publicDNS.update(cfg, answers)
 		return nil
 	}
@@ -471,6 +546,25 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 	return withOpLock(s.state, func() error {
 		if ctx.Err() != nil || s.updateActive() || s.awgPending() || s.checkReboot("public_routes", false) != nil || fileExists(filepath.Join(s.state, "lan-access-pending.json")) {
 			return nil
+		}
+		if unchanged {
+			// Check the rules after a router firewall reload, without rewriting
+			// the configuration or running tailscale set every minute.
+			check, e := s.ts.snapshot(true)
+			if e != nil || lanPeerRealm(check) != lanPeerRealm(snap) || policyRevision(gm(check, "prefs")) != gs(r, "prefs_revision") || !netEqual(readJSON(s.publicPath(check)), cfg) {
+				return E(publicStale, 409)
+			}
+			if e = s.validatePublicRoutes(check, targets); e != nil {
+				return e
+			}
+			change, e := s.prepareListPolicies(r)
+			if e != nil {
+				return e
+			}
+			if e = change.apply(); e == nil {
+				s.publicDNS.update(cfg, answers)
+			}
+			return e
 		}
 		_, e := s.applyPublic(r)
 		if e == nil {

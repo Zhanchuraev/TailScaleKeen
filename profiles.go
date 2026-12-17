@@ -86,6 +86,9 @@ func (p loginProfile) fingerprint() string {
 }
 
 func (s *Service) profileBlocked() string {
+	if fileExists(filepath.Join(s.state, listOwnerFile)) {
+		return "Перед сменой сети отключите правила публикации с отдельными политиками."
+	}
 	if _, e := os.Lstat(filepath.Join(s.state, "lan-access-pending.json")); !os.IsNotExist(e) {
 		return "Завершите изменение правил LAN перед сменой сети."
 	}

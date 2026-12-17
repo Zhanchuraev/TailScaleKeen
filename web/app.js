@@ -953,12 +953,15 @@ const publicRoutes=(()=>{
  }
  function matches(params,preview){
   const changes=preview?.changes;
-  if(!preview?.id||!Array.isArray(changes)||changes.length!==(params.catalog?4:3))return false;
+  if(!preview?.id||!Array.isArray(changes))return false;
+  if(params.catalog&&changes.length===5){
+   if(changes[4]?.name!=='Без ответа DNS'||!items(changes[4].after,1024)||!changes[4].after.every(s=>params.entries.includes(s)))return false;
+  }else if(changes.length!==(params.catalog?4:3))return false;
   if(params.catalog&&(changes[3]?.name!=='Записи и списки'||!publicationPanel.matches(preview.catalog,params.catalog)))return false;
   const [toggle,entries,announced]=changes;
   return toggle?.name==='Раздавать маршруты'&&toggle.after===params.enabled&&
    entries?.name==='Список адресов и доменов'&&JSON.stringify(entries.after)===JSON.stringify(params.entries)&&
-   announced?.name==='Объявляемые подсети'&&items(announced.after,64)&&
+   announced?.name==='Объявляемые подсети'&&items(announced.after,256)&&
    announced.after.every(x=>!x.endsWith('/0')&&/^[\da-fA-F:.]+\/\d+$/.test(x));
  }
  function draw(root,state){
@@ -973,7 +976,7 @@ const publicRoutes=(()=>{
   if(state.pending)warnings.push(uiText("Результат предыдущей записи неизвестен. Сверьте маршруты перед повторным применением."));
   if(state.drift)warnings.push(uiText("Объявленные маршруты изменены вне панели. Проверьте список и примените нужные настройки."));
   if(state.degraded)warnings.push(uiText("Не удалось обновить адреса по DNS. Проверьте домены и соединение."));
-  if(items(state.dns_missing,64)&&state.dns_missing.length)warnings.push('DNS · '+state.dns_missing.map(E).join(', '));
+  if(items(state.dns_missing,1024)&&state.dns_missing.length)warnings.push('DNS · '+state.dns_missing.map(E).join(', '));
   if(page==='publish'&&data.route_catalog){
    publicationPanel.draw(root,state,warnings,entriesOf);
    return;
@@ -1033,8 +1036,12 @@ const publicRoutes=(()=>{
   try{
    const state=await api('/api/public-routes');
    if(!current())return;
-   if(typeof state?.revision!=='string'||!/^[a-f0-9]{64}$/.test(state.revision)||!items(state.entries,data.route_catalog?64:32)||!items(state.owned,64)||
+   if(typeof state?.revision!=='string'||!/^[a-f0-9]{64}$/.test(state.revision)||!items(state.entries,data.route_catalog?1024:32)||!items(state.owned,256)||
     !['enabled','accept','lan_required','pending','drift','degraded'].every(k=>typeof state[k]==='boolean'))throw malformed();
+   if(page==='publish'&&data.route_catalog){
+    try{state.policy_choices=(await api('/api/egress')).choices}catch{state.policy_choices=[]}
+    if(!current())return;
+   }
    draw(root,state);
   }catch(e){
    if(!current())return;
@@ -2974,6 +2981,7 @@ function egressLabel(id,label){
  return label;
 }
 async function loadEgress(){
+ if(page==='publish'&&data.route_catalog)return;
  const root=$('#egress-section');
  if(!root)return;
  try{

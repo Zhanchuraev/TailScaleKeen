@@ -904,11 +904,6 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 .publication .pub-live-heading {display:flex;gap:14px;justify-content:space-between;align-items:center;margin-top:30px}
 #route-directions .pub-live-heading h2{margin-bottom:0}
 #pub-live {margin-top:12px}
-.pub-policy {padding:18px 0 0;margin-top:24px;border-top:1px solid var(--line)}
-.pub-policy summary {cursor:pointer;color:var(--link);font-size:15px}
-.pub-policy #egress-section {margin-top:16px}
-.pub-policy #egress-section h3 {display:none}
-.pub-policy #egress-section .outlined-field {width:min(352px,100%);margin-top:24px}
 .page-publish .publication #route-receive {padding:0;margin:0;border-top:0}
 .publication .pub-dialog {width:min(600px,calc(100vw - 32px));max-height:calc(100dvh - 40px);padding:32px;
  color:var(--text);background:var(--bg);overflow:auto;overscroll-behavior:contain}
@@ -941,4 +936,34 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
  .pub-table .check-row {min-height:38px}
  .pub-dialog .dialog-actions {flex-wrap:wrap}
  .publication .pub-dialog {padding:20px}
+}
+
+/* DNS lists and policy menu */
+.publication #egress-section {margin-top:38px}
+.publication .pub-dialog {padding:30px 40px 32px}
+.publication .pub-dialog .dialog-head h2 {font-size:26px;line-height:34px;margin:0}
+.publication .pub-dialog .dialog-head {margin:0 0 8px;align-items:flex-start}
+.publication .pub-hint {margin:0 0 24px;line-height:22px}
+.publication .pub-box-title {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0 8px}
+.publication .pub-clear {min-height:32px;background:var(--raised);border-color:transparent}
+.publication [name=domains] {display:block;width:100%;height:clamp(170px,39vh,600px);padding:8px 12px;border:1px solid var(--input-line);border-radius:4px;line-height:18px;font:inherit;color:var(--text);background:var(--bg);resize:vertical;overflow:auto}
+.publication [name=domains]:focus {outline:1px solid var(--blue);border-color:var(--blue)}
+.publication .pub-line-count {margin-top:6px}
+.publication .pub-select {position:relative;margin:22px 0}
+.publication .pub-select>span {position:absolute;top:-9px;left:11px;padding:0 3px;font-size:12px;line-height:18px;color:var(--muted);background:var(--bg);pointer-events:none}
+.publication .pub-select [role=combobox] {display:block;width:100%;padding:0 32px 0 12px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;height:40px;font-size:14px;font-weight:400;line-height:22px;color:var(--text);background:var(--bg);border:1px solid var(--input-line);border-radius:4px}
+.publication .pub-select [role=combobox]::after {content:"";position:absolute;right:11px;top:18px;border:4px solid transparent;border-top-color:var(--muted)}
+.publication .pub-select [role=combobox]:is(:focus,[aria-expanded=true]) {border-color:var(--blue);outline:none}
+.publication .pub-select [aria-expanded=true]::after {border-top-color:transparent;border-bottom-color:var(--blue);top:13px}
+.publication [role=listbox] {position:fixed;z-index:10;overflow:auto;overscroll-behavior:contain;box-shadow:0 0 18px rgba(6,8,11,.5);border-radius:0 0 4px 4px;background:var(--bg);color:var(--text);scrollbar-width:thin}
+.publication [role=option] {display:flex;align-items:center;min-height:40px;line-height:22px;padding:8px 12px;cursor:pointer;overflow-wrap:anywhere}
+.publication [role=option]:is(:hover,.current,[aria-selected=true]) {background:var(--raised)}
+.publication [role=option][aria-disabled=true] {opacity:.55;cursor:not-allowed}
+.publication .pub-select+label.check-row {max-width:none}
+@container publication (max-width:720px) {
+ .publication .pub-dialog {padding:20px}
+ .publication .pub-dialog .dialog-head h2 {font-size:21px;line-height:27px}
+ .publication #panel-dns .pub-table td:first-child:not(:has(.check-row)) {flex:1 0 100%}
+ .publication #panel-dns .pub-table td[data-label] {flex:none}
+ .publication #panel-dns .pub-table td .pub-tools {gap:12px}
 }

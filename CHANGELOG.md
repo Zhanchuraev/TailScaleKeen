@@ -1,5 +1,21 @@
 # Изменения
 
+## 1.24.0
+
+**Русский**
+
+- В «Маршрутах DNS» теперь один редактор для доменов, IP-адресов и подсетей. Каталог хранит до 2048 записей. Списки можно загружать и скачивать в TXT.
+- В «Правилах маршрутизации» выберите список и политику Keenetic. Правило можно отключить или удалить отдельно. При создании списка маршруты не включаются.
+- Проверка выявляет пересечения политик и показывает имена без ответа DNS. Внешние IPv4 публикуются без Exit Node. IPv6 сохраняется в списке для редактирования и экспорта. Указывайте поддомены отдельно.
+- Обновление сохраняет прежние объявления и настройки приёма. Пользовательские списки в дистрибутив не входят.
+
+**English**
+
+- DNS routes now has one editor for domains, IP addresses and subnets, with TXT import and export and up to 2048 saved entries.
+- Choose a list and a Keenetic policy under Routing rules. Disable or delete a rule independently. Saving a new list does not publish it.
+- Review detects overlapping policies and reports unresolved names. Publish IPv4 without an exit node. IPv6 is stored for editing and export. Enter subdomains separately.
+- Existing advertisements and reception settings are preserved. Private lists are excluded from the release.
+
 ## 1.23.0
 
 **Русский**

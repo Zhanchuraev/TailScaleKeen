@@ -70,25 +70,26 @@ test('after saving the policy keep the list and review it against the current re
  assert.equal(state.applies.length,1);
 });
 
-const catalog={version:'1.23.0',publish:true,catalog:true};
+const catalog={version:'1.24.0',publish:true,catalog:true};
 const dlg='.pub-dialog[open]',save=dlg+' [type=submit]';
 for(const [width,lang] of [[320,'ru'],[390,'en'],[1280,'ru'],[1440,'en']]){
  test('catalogue tabs, drafts and router-style network editor '+width,async t=>{
   const {page,state}=await fixture(t,{...catalog,width,lang});
-  await page.click('[data-add=ipv4]');
-  await page.selectOption(dlg+' [name=type]','network');
-  await page.fill(dlg+' [name=ip]','8.8.8.1');
+  await page.click('[data-add=dns]');
+  await page.fill(dlg+' [name=labelText]','<video>');
+  await page.fill(dlg+' textarea','8.8.8.1/24');
   await page.click(save);
   assert.ok(await page.innerText(dlg+' .error'));
-  await page.fill(dlg+' [name=ip]','8.8.8.0');
-  await page.fill(dlg+' [name=labelText]','<video>');
+  await page.fill(dlg+' textarea','8.8.8.0/24\n64.15.112.0/20\n2001:4860:4805::/48\nMusic.Example.org.\nwww.example.org');
   await fits(page);
   await page.click(save);
-  assert.equal(await page.locator('#panel-ip video').count(),0);
-  await page.click('#pub-dns');
-  await page.click('[data-add=dns]');
-  await page.fill(dlg+' [name=labelText]','Music');
-  await page.fill(dlg+' textarea','Music.Example.org.\nwww.example.org');
+  assert.equal(await page.locator('#panel-dns video').count(),0);
+  assert.equal(await page.locator('[data-enable]').count(),0);
+  await page.click('[data-add=rule]');
+  await page.click('#pub-policy [role=combobox]');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.innerText('#pub-policy [role=combobox]'),'Home WAN');
   await page.click(save);
   assert.equal(state.plans.length,0);
   for(const theme of ['light','dark']){
@@ -100,9 +101,10 @@ for(const [width,lang] of [[320,'ru'],[390,'en'],[1280,'ru'],[1440,'en']]){
   await page.click(submit);
   await review(page);
   const p=state.plans[0].params;
-  assert.deepEqual(p.entries,['8.8.8.0/24','music.example.org','www.example.org']);
+  assert.deepEqual(p.entries,['8.8.8.0/24','64.15.112.0/20','music.example.org','www.example.org']);
   assert.equal(p.catalog[0].name,'<video>');
-  assert.equal(p.catalog[1].name,'Music');
+  assert.equal(p.catalog[0].policy,'policy:wan');
+  assert.equal(p.catalog[0].entries[2],'2001:4860:4805::/48');
   await page.keyboard.press('Escape');
   await page.click('#pub-receive');
   await page.click('#pub-assign');
@@ -130,12 +132,12 @@ for(const [width,lang] of [[320,'ru'],[390,'en'],[1280,'ru'],[1440,'en']]){
   await review(page);
   assert.deepEqual(state.plans.at(-1).params.public_sources,{[a]:[],[b]:[]});
   await page.keyboard.press('Escape');
-  await page.click('#pub-ip');
-  assert.equal(await page.innerText('#panel-ip [data-edit]'),'8.8.8.0/24');
+  await page.click('#pub-dns');
+  assert.equal(await page.innerText('#panel-dns [data-edit]'),'<video>');
   assert.equal(state.applies.length,0);
  });
 }
-test('inactive TXT import retains all names and cannot activate oversized lists',async t=>{
+test('inactive TXT import retains all names and does not create rules',async t=>{
  const {page,state}=await fixture(t,catalog);
  await page.click('#pub-dns');
  await page.click('#panel-dns [data-import]');
@@ -143,9 +145,7 @@ test('inactive TXT import retains all names and cannot activate oversized lists'
  await page.setInputFiles(dlg+' input[type=file]',{name:'Video.txt',mimeType:'text/plain',buffer:Buffer.from(text)});
  await page.click(save);
  assert.equal(await page.innerText('[data-edit]'),'Video');
- await page.click('#panel-dns [data-enable]');
- assert.equal(await page.isChecked('#panel-dns [data-enable]'),false);
- assert.match(await page.innerText('#public-error'),/64/);
+ assert.equal(await page.locator('#panel-dns [data-enable]').count(),0);
  await page.click(submit);
  await review(page);
  assert.equal(state.plans[0].params.catalog[0].entries.length,187);
@@ -176,20 +176,25 @@ test('existing entries stay in place, preview rejects changed metadata and refre
  assert.equal(state.applies.length,1);
 });
 
-test('63 imported addresses are off by default, bulk editing stays scoped and stale data cannot publish',async t=>{
+test('an IP list, rule removal, and a stale plan do not change router settings',async t=>{
  const {page,state}=await fixture(t,{...catalog,overrides:{live:['192.168.10.0/24']}});
- await page.click('#panel-ip [data-import]');
+ await page.click('#panel-dns [data-import]');
+ await page.fill(dlg+' [name=labelText]','Addresses');
  await page.fill(dlg+' textarea',Array.from({length:63},(_,i)=>'8.8.8.'+(i+1)).join('\n'));
  await page.click(save);
  assert.equal(await page.locator('[data-enable]:checked').count(),0);
- await page.click('#panel-ip [data-toggle-all]');
- assert.equal(await page.locator('[data-enable]:checked').count(),63);
+ await page.click('[data-add=rule]');
+ await page.click(save);
+ assert.equal(await page.locator('[data-enable]:checked').count(),1);
  state.stale=true;
  await page.click(submit);
  await page.waitForFunction(()=>document.querySelector('#public-error').textContent.length);
  assert.equal(state.plans[0].params.entries.length,63);
  assert.equal(state.applies.length,0);
- assert.equal(await page.locator('[data-enable]:checked').count(),63);
- await page.click('#pub-reset');
+ await page.click('[data-unlink]');
+ await page.click(save);
  assert.equal(await page.locator('[data-enable]').count(),0);
+ assert.equal(await page.innerText('[data-edit]'),'Addresses');
+ await page.click('#pub-reset');
+ assert.equal(await page.locator('[data-edit]').count(),0);
 });

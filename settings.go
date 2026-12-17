@@ -202,8 +202,8 @@ func setArgs(in M, s M) ([]string, []M, error) {
 			}
 		case "routes":
 			list, ok := value.([]any)
-			if !ok || len(list) > 64 {
-				return nil, nil, E("Ожидается список из не более 64 подсетей")
+			if !ok || len(list) > publicationLimit {
+				return nil, nil, E("Ожидается список из не более 256 подсетей")
 			}
 			bad := E("Подсети должны быть в виде 192.168.10.0/24 или fd00::/64")
 			set := map[string]bool{}

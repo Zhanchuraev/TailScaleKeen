@@ -118,7 +118,7 @@ func (n *networkRuntime) exitChoices() []M {
 			label = id
 		}
 		v4, v6 := n.exitDefaults("4", t4), n.exitDefaults("6", t6)
-		options = append(options, M{"id": "policy:" + id, "label": label, "kind": "policy", "available": len(v4) > 0, "table4": t4, "table6": t6, "devices4": v4, "devices6": v6, "ipv6": len(v6) > 0})
+		options = append(options, M{"id": "policy:" + id, "label": label, "mark": gs(p, "mark"), "kind": "policy", "available": len(v4) > 0, "table4": t4, "table6": t6, "devices4": v4, "devices6": v6, "ipv6": len(v6) > 0})
 	}
 	return options
 }
@@ -138,6 +138,9 @@ func (n *networkRuntime) resolveExit(id string, strict bool) (M, error) {
 func (n *networkRuntime) exitPlan(p M) (M, error) {
 	if len(p) != 1 || gs(p, "target") == "" {
 		return nil, E("Неверный параметр выхода")
+	}
+	if gs(p, "target") != "system" && fileExists(n.path(listOwnerFile)) {
+		return nil, E(listConflict, 409)
 	}
 	opt, e := n.resolveExit(gs(p, "target"), true)
 	if e != nil {

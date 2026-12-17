@@ -61,6 +61,19 @@ func networkOp(s *Service, op string, p M) (any, error) {
 	case "egress-sync":
 		return n.syncExit(false)
 	case "egress-clean":
+		if fileExists(n.path(listOwnerFile)) {
+			marker := readJSON(n.path(listOwnerFile))
+			if gs(marker, "realm") == "" {
+				return nil, E(listFirewall, 409)
+			}
+			plan, err := s.prepareListPolicies(M{"route_after": M{"realm": marker["realm"]}})
+			if err != nil {
+				return nil, err
+			}
+			if err = plan.apply(); err != nil {
+				return nil, err
+			}
+		}
 		return M{"ok": true}, n.removeExit(true)
 	}
 	return nil, E("Неизвестная сетевая операция")

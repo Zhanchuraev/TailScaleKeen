@@ -3,11 +3,11 @@
 // Publication is a draft until the normal server-side plan is confirmed.
 // No calls to the native router configuration API are made on this page.
 const publicationPanel=(()=>{
- const tabs=[['ip','IPv4-маршруты'],['dns','Маршруты DNS'],['receive','Приём маршрутов']];
+ const tabs=[['dns','Маршруты DNS'],['receive','Приём маршрутов']];
  const tr=uiText;
- const limit=1024, activeLimit=64;
- const invalid='Проверьте названия списков, адреса и повторы. В каталоге допускается до 1024 записей.';
- const tooMany='Включите не более 64 разных адресов и доменов одновременно.';
+ const limit=2048, activeLimit=1024;
+ const invalid='Проверьте названия списков, адреса и повторы. В каталоге допускается до 2048 записей.';
+ const tooMany='В правилах можно включить до 1024 разных доменов и IPv4.';
  const incomplete='Роутер вернул неполный ответ. Проверьте соединение.';
  const headers=keys=>'<thead><tr>'+keys.map(k=>'<th scope="col">'+tr(k)+'</th>').join('')+'</tr></thead>';
  const table=(labels,rows,empty)=>rows?`<table class="pub-table">${headers(labels)}<tbody>${rows}</tbody></table>`:
@@ -25,9 +25,6 @@ const publicationPanel=(()=>{
     <div class="section-heading pub-live-heading"><h2>${tr('Действующие маршруты IPv4')}</h2>
     <button type="button" class="icon-button" id="public-refresh" title="${tr('Обновить')}" aria-label="${tr('Обновить')}">${icon('refresh')}</button></div>
     <div id="pub-live"></div>
-    <details class="pub-policy"><summary>${tr('Выход для внешних адресов')}</summary>
-     <section id="egress-section"><p class="muted">${tr("Получение политик подключений…")}</p></section>
-    </details>
    </div>
    <div role="tabpanel" aria-labelledby="pub-receive" id="panel-receive" hidden>
     <section id="route-receive"><h2>${tr('Через другие устройства')}</h2>
@@ -53,7 +50,7 @@ const publicationPanel=(()=>{
   controls.forEach((b,i)=>{
    b.onclick=()=>select(tabs[i][0]);
    b.onkeydown=e=>{
-    const j={ArrowLeft:(i+2)%3,ArrowRight:(i+1)%3,Home:0,End:2}[e.key];
+    const j={ArrowLeft:1-i,ArrowRight:1-i,Home:0,End:1}[e.key];
     if(typeof j!=='number')return;
     e.preventDefault();controls[j].click();controls[j].focus();
    };
@@ -62,9 +59,9 @@ const publicationPanel=(()=>{
  function focus(selector){
   if(!$('.publication'))return;
   if(selector==='#route-receive')select('receive');
-  if(selector==='#public-routes'||selector==='#egress-section')select('ip');
+  if(selector==='#public-routes'||selector==='#egress-section')select('dns');
   if(selector==='#pub-dns')select('dns');
-  if(selector==='#egress-section')$('.pub-policy').open=true;
+
  }
  function modal(title,content,submit,accept='Сохранить'){
   const dialog=document.createElement('dialog');
@@ -95,25 +92,71 @@ const publicationPanel=(()=>{
  function matches(actual,expected){
   return Array.isArray(actual)&&actual.length===expected.length&&actual.every((r,i)=>{
    const a=expected[i];
-   return r&&Object.keys(r).length===4&&r.name===a.name&&r.kind===a.kind&&r.enabled===a.enabled&&
-    JSON.stringify(r.entries)===JSON.stringify(a.entries);
+   return r&&Object.keys(r).length===Object.keys(a).length&&r.name===a.name&&r.kind===a.kind&&r.enabled===a.enabled&&
+    r.policy===a.policy&&JSON.stringify(r.entries)===JSON.stringify(a.entries);
   });
  }
- const active=list=>[...new Set(list.filter(r=>r.enabled).flatMap(r=>r.entries))];
+ const active=list=>[...new Set(list.filter(r=>r.enabled).flatMap(r=>r.entries.filter(s=>!s.includes(':'))))];
  const size=list=>list.reduce((n,r)=>n+r.entries.length,0);
+ const v6only='IPv6 хранится в списке. Для публикации добавьте домен или публичный IPv4.';
+ const policyOf=r=>r.kind==='list'?r.policy:'system';
+ const titleOf=r=>r.kind==='ipv4'?r.entries[0]:r.name;
+ function entry(text,parse){
+  let s=text.trim().toLowerCase().replaceAll('\\.','.');
+  if(!s)return null;
+  if(s.includes(':')){
+   if(!/^[a-f0-9:]+(?:\/\d{1,3})?$/.test(s))return null;
+   const [ip,bits='128']=s.split('/'),n=Number(bits);
+   if(n<24||n>128||!ip.includes(':'))return null;
+   try{
+    const host=new URL('http://['+ip+']/').hostname.slice(1,-1);
+    const [left,right]=host.split('::').map(v=>v?v.split(':'):[]);
+    const nums=right?[...left,...Array(8-left.length-right.length).fill('0'),...right]:left;
+    if(!/^[23]/.test(host)||nums.some((x,i)=>parseInt(x,16)%2**Math.max(0,Math.min(16,(i+1)*16-n))))return null;
+    return host+'/'+n;
+   }catch{return null}
+  }
+  const ip=/^(\d+(?:\.\d+){3})(?:\/(\d{1,2}))?$/.exec(s);
+  if(ip){
+   const parts=ip[1].split('.').map(Number),bits=Number(ip[2]||32);
+   if(bits<14||bits>32||parts.some(v=>v>255)||parts.join('.')!==ip[1]||parts.reduce((n,v)=>n*256+v,0)%2**(32-bits))return null;
+   const [a,b]=parts;
+   if(a===0||a===10||a===127||a>=224||a===100&&b>=64&&b<128||a===169&&b===254||
+    a===172&&b>=16&&b<=31||a===192&&b===168||a===198&&(b===18||b===19))return null;
+   return ip[1]+'/'+bits;
+  }
+  if(!/^[\p{L}\p{M}\p{N}.-]+$/u.test(s))return null;
+  if(/[^\x00-\x7f]/.test(s))try{s=new URL('https://'+s).hostname}catch{return null}
+  const parsed=parse(s,1);
+  return parsed?.length===1&&!parsed[0].includes('/')?parsed[0]:null;
+ }
+ function parseMixed(text,parse){
+  const values=new Set();
+  for(const [i,raw] of text.split(/[\n,]/).entries()){
+   if(!raw.trim())continue;
+   const v=entry(raw,parse);
+   if(!v)return {error:tr('Проверьте строку')+' '+(i+1)+' · '+raw.slice(0,60)};
+   values.add(v);
+  }
+  return {values:[...values]};
+ }
  function validate(list,parse){
   if(!Array.isArray(list)||list.length>limit)return invalid;
   const keys=new Set();
   for(const r of list){
-   if(!r||Object.keys(r).length!==4||typeof r.enabled!=='boolean'||typeof r.name!=='string'||
+   if(!r||Object.keys(r).length!==(r.kind==='list'?5:4)||typeof r.enabled!=='boolean'||typeof r.name!=='string'||
     r.name!==r.name.trim()||[...r.name].length>64||/[\p{Cc}\p{Cf}]/u.test(r.name)||
     !Array.isArray(r.entries)||!r.entries.length||!r.entries.every(s=>typeof s==='string'))return invalid;
    if(r.kind==='ipv4'){
     if(r.entries.length!==1||!r.entries[0].includes('/'))return invalid;
+   }else if(r.kind==='list'){
+    if(!r.name||typeof r.policy!=='string'||(!r.policy&&r.enabled)||r.policy&&!/^(system|policy:[a-zA-Z0-9_-]{1,32})$/.test(r.policy))return invalid;
+    if(r.enabled&&r.entries.every(v=>v.includes(':')))return v6only;
    }else if(r.kind!=='dns'||!r.name||r.entries.some(s=>s.includes('/')))return invalid;
-   if(JSON.stringify(parse(r.entries.join('\n'),limit))!==JSON.stringify(r.entries))return invalid;
-   const key=r.kind+':'+(r.kind==='dns'?r.name.toLowerCase():r.entries[0]);
-   if(keys.has(key))return invalid;
+   const values=r.kind==='list'?parseMixed(r.entries.join('\n'),parse).values:parse(r.entries.join('\n'),limit);
+   if(JSON.stringify(values)!==JSON.stringify(r.entries))return invalid;
+   const key=r.kind==='ipv4'?'ip:'+r.entries[0]:'list:'+r.name.toLowerCase();
+   if(keys.has(key))return tr('Список с таким именем уже есть.');
    keys.add(key);
   }
   if(size(list)>limit)return invalid;
@@ -127,22 +170,89 @@ const publicationPanel=(()=>{
   if(names.length)rows.push({kind:'dns',name:tr('Сохранённые домены'),enabled:state.enabled,entries:names});
   return rows;
  }
- function mask(bits){return '255.255.255.'+(256-2**(32-bits))}
  function download(filename,text){
   const a=document.createElement('a');
   a.download=filename;
   a.href=URL.createObjectURL(new Blob([text+'\n'],{type:'text/plain;charset=utf-8'}));
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
  }
+ // Keyboard focus stays on the combobox while the listbox is open.
+ function combo(form,id,title,items,initial){
+  const wrap=$('#'+id,form);
+  wrap.className='pub-select';
+  wrap.innerHTML=`<span id="${id}-label">${tr(title)}</span>
+   <button type="button" role="combobox" aria-labelledby="${id}-label" aria-controls="${id}-options" aria-expanded="false" aria-haspopup="listbox"></button>
+   <div id="${id}-options" role="listbox" aria-labelledby="${id}-label" hidden></div>`;
+  const btn=$('button',wrap),box=$('[role=listbox]',wrap);
+  let index=items.findIndex(v=>v.id===initial),cursor=-1;
+  const options=items.map((item,k)=>{
+   const el=document.createElement('div');
+   el.setAttribute('role','option');el.id=id+'-opt-'+k;
+   el.textContent=item.label;
+   if(item.disabled)el.setAttribute('aria-disabled','true');
+   el.onmousedown=e=>e.preventDefault();
+   el.onclick=()=>choose(k);
+   box.append(el);
+   return el;
+  });
+  function close(){
+   box.hidden=true;btn.setAttribute('aria-expanded','false');
+   btn.removeAttribute('aria-activedescendant');
+  }
+  function show(){
+   btn.textContent=items[index]?.label||tr('Выберите из списка');
+   options.forEach((v,k)=>v.setAttribute('aria-selected',String(k===index)));
+  }
+  function choose(k){
+   if(k<0||items[k].disabled)return;
+   index=k;close();show();btn.focus();
+  }
+  function move(k){
+   cursor=k;
+   options.forEach((v,i)=>v.classList.toggle('current',i===k));
+   if(k>=0){
+    btn.setAttribute('aria-activedescendant',options[k].id);
+    const el=options[k];
+    if(el.offsetTop<box.scrollTop)box.scrollTop=el.offsetTop;
+    if(el.offsetTop+el.offsetHeight>box.scrollTop+box.clientHeight)box.scrollTop=el.offsetTop+el.offsetHeight-box.clientHeight;
+   }
+  }
+  function open(){
+   const rect=btn.getBoundingClientRect(),below=innerHeight-rect.bottom-12,up=below<190&&rect.top>below;
+   const height=Math.max(50,Math.min(270,up?rect.top-12:below));
+   Object.assign(box.style,{left:rect.left+'px',width:rect.width+'px',maxHeight:height+'px',
+    top:up?'auto':rect.bottom+'px',bottom:up?(innerHeight-rect.top)+'px':'auto'});
+   box.hidden=false;btn.setAttribute('aria-expanded','true');
+   move(index<0?items.findIndex(v=>!v.disabled):index);
+  }
+  btn.onclick=()=>box.hidden?open():close();
+  btn.onblur=close;
+  btn.onkeydown=e=>{
+   if(e.key==='Escape'&&!box.hidden){e.preventDefault();e.stopPropagation();close();return}
+   if(['Enter',' '].includes(e.key)&&!box.hidden){e.preventDefault();choose(cursor);return}
+   if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
+   e.preventDefault();
+   if(box.hidden){open();return}
+   const step=['ArrowDown','Home'].includes(e.key)?1:-1;
+   let k=e.key==='Home'?-1:e.key==='End'?items.length:cursor;
+   do{k+=step}while(items[k]?.disabled);
+   if(items[k])move(k);
+  };
+  const dialog=form.closest('dialog');
+  dialog.addEventListener('scroll',close);
+  window.addEventListener('resize',close);
+  dialog.addEventListener('close',()=>window.removeEventListener('resize',close),{once:true});
+  show();
+  return ()=>items[index]?.disabled?undefined:items[index]?.id;
+ }
+
  function draw(root,state,warnings,parse){
   let list=migrate(state);
   if(validate(list,parse)||state.catalog!==null&&(JSON.stringify(active(list))!==JSON.stringify(state.entries)||state.enabled!==!!state.entries.length)||
     !Array.isArray(state.live)||!state.live.every(x=>typeof x==='string'))throw Error(tr(incomplete));
   root.innerHTML=`<form id="public-routes-form">
-   <section role="tabpanel" id="panel-ip" aria-labelledby="pub-ip"></section>
-   <section role="tabpanel" id="panel-dns" aria-labelledby="pub-dns" hidden></section>
+   <section role="tabpanel" id="panel-dns" aria-labelledby="pub-dns"></section>
    <p class="pub-count muted small" role="status"></p>
-   <p class="muted small">${tr('Лимит объявлений с учётом локальных сетей и DNS')} · 64. ${tr('Для внешних маршрутов доступно')} · ${Math.max(0,64-state.live.filter(v=>!state.owned.includes(v)).length)}.</p>
    ${warnings.length?`<div class="note warn">${warnings.join(' ')}</div>`:''}
    <div class="form-actions"><button type="submit" class="primary">${tr('Проверить и применить')}</button>
    <button type="button" class="text-link" id="pub-reset">${tr('Отменить изменения')}</button></div>
@@ -171,113 +281,111 @@ const publicationPanel=(()=>{
    if(problem)return problem;
    list=next;error.textContent='';paint();return '';
   };
-  function edit(i,kind){
-   const row=list[i],dns=kind==='dns',v=row?.entries[0]||'', [ip,bits]=dns?['','32']:v.split('/');
-   const fields=dns?
-    `<label>${tr('Название списка')}<input name="labelText" maxlength="64" required value="${E(row?.name)}" autofocus></label>
-    <label>${tr('Доменные имена')}<textarea name="domains" rows="8" autocapitalize="off" spellcheck="false" required placeholder="example.org&#10;video.example.org">${E(row?.entries.join('\n'))}</textarea></label>
-    <p class="muted small">${tr('Точные имена, по одному в строке. Поддомены укажите отдельно. Для кириллицы используйте Punycode.')}</p>`:
-    `<label>${tr('Тип маршрута')}<select name="type">
-     <option value="host">${tr('Маршрут до узла')}</option>
-     <option value="network" ${bits&&bits!=='32'?'selected':''}>${tr('Маршрут до сети')}</option>
-    </select></label>
-    <label>${tr('Описание')}<input name="labelText" maxlength="64" value="${E(row?.name)}"></label>
-    <label><span id="pub-destination"></span><input name="ip" required autofocus inputmode="decimal" value="${E(ip)}" placeholder="8.8.8.8"></label>
-    <label>${tr('Маска подсети')}<select name="bits">${Array.from({length:8},(_,n)=>`<option value="${24+n}" ${Number(bits)===24+n?'selected':''}>${mask(24+n)} (/${24+n})</option>`).join('')}</select></label>`;
-   const f=modal(dns?'Список доменных имён':'Параметры маршрута',check('enable',tr('Включено'),'',row?.enabled??true)+fields,form=>{
-    const e=form.elements,on=e.enable.checked;
-    const value=dns?e.domains.value:e.ip.value.trim()+'/'+(e.type.value==='host'?'32':e.bits.value);
-    const entries=parse(value,limit);
-    if(!entries?.length||entries.some(x=>x.includes('/')===dns)||!dns&&entries.length!==1)
-     return dns?'Укажите точные доменные имена без ссылок и масок.':'Проверьте IPv4 и начало сети для выбранной маски.';
-    const next=list.slice();
-    next[i<0?list.length:i]={kind,name:e.labelText.value.trim(),enabled:on,entries};
-    return replace(next);
+  const targets=(state.policy_choices||[]).filter(v=>v&&v.id&&v.label);
+  const targetName=id=>egressLabel(id,targets.find(v=>v.id===id)?.label||id);
+  function edit(i,upload=false){
+   const row=list[i];
+   const f=modal('Список доменных имен',`
+    <p class="pub-hint">${tr('Введите доменные имена, адреса или подсети, по одному в строке. Поддомены указывайте отдельно.')}</p>
+    <label>${tr('Имя списка')}<input name="labelText" maxlength="64" required value="${E(row?.name||'')}" autocomplete="off" placeholder="YouTube" autofocus></label>
+    ${upload?`<input type="file" name="file" accept=".txt,text/plain" aria-label="${tr('Загрузить')}">`:''}
+    <div class="pub-box-title"><strong id="list-contents">${tr('Доменные имена, IPv4/IPv6-адреса')}</strong>
+    <button type="button" class="pub-clear">${tr('Очистить')}</button></div>
+    <textarea aria-labelledby="list-contents" name="domains" rows="12" autocapitalize="off" spellcheck="false" required placeholder="example.org&#10;video.example.org&#10;1.1.1.1&#10;8.8.8.0/24&#10;2001:4860::/32">${E(row?.entries.join('\n')||'')}</textarea>
+    <div class="pub-line-count muted small"></div>`,form=>{
+     const {values,error}=parseMixed(form.elements.domains.value,parse);
+     if(error)return error;
+     const item={kind:'list',name:form.elements.labelText.value.trim(),entries:values,enabled:row?.enabled||false,policy:row?policyOf(row):''};
+     const next=list.slice();
+     next[i<0?list.length:i]=item;
+     return replace(next);
    });
-   if(!dns){
-    const type=f.elements.type;
-    const update=()=>{
-     const host=type.value==='host';
-     $('#pub-destination',f).textContent=tr(host?'Адрес узла назначения':'Адрес сети назначения');
-     f.elements.bits.closest('label').hidden=host;
-     f.elements.bits.disabled=host;
-    };
-    type.onchange=update;update();
-   }
-  }
-  function upload(kind){
-   const dns=kind==='dns';
-   const f=modal('Загрузить из файла',`<input type="file" accept=".txt,text/plain" aria-label="${tr('Загрузить')}" name="file">
-    ${dns?`<label>${tr('Название списка')}<input name="labelText" maxlength="64" required></label>`:''}
-    <label>${tr(dns?'Доменные имена':'Адреса IPv4 и сети')}<textarea name="valuesText" rows="8" placeholder="${dns?'example.org':'1.1.1.1&#10;8.8.8.0/24'}" required spellcheck="false"></textarea></label>
-    <p class="muted small">${tr('Вставьте список или откройте TXT. По одной записи в строке. Новые записи будут выключены.')}</p>`,form=>{
-    const entries=parse(form.elements.valuesText.value,limit);
-    if(!entries?.length||entries.some(v=>v.includes('/')===dns))return invalid;
-    const rows=dns?[{kind,name:form.elements.labelText.value.trim(),enabled:false,entries}]:
-     entries.map(v=>({kind,name:'',enabled:false,entries:[v]}));
-    return replace(list.concat(rows));
-   },'Добавить');
-   const file=f.elements.file,text=f.elements.valuesText;
+   const text=f.elements.domains;
+   const update=()=>$('.pub-line-count',f).textContent=tr('Записей')+' · '+text.value.split(/[\n,]/).filter(s=>s.trim()).length;
+   text.oninput=update;update();
+   $('.pub-clear',f).onclick=()=>{text.value='';update();text.focus()};
+   if(!upload)return;
+   const file=f.elements.file;
    file.onchange=async()=>{
     if(!file.files[0])return;
     const btn=$('[type=submit]',f);
-    file.disabled=btn.disabled=true;text.readOnly=true;text.value='';
+    file.disabled=btn.disabled=true;text.readOnly=true;
     try{
      if(file.files[0].size>300*1024)throw Error();
      text.value=new TextDecoder('utf-8',{fatal:true}).decode(await file.files[0].arrayBuffer());
-     if(dns&&!f.elements.labelText.value)f.elements.labelText.value=file.files[0].name.replace(/\.txt$/i,'').slice(0,64);
-     $('.error',f).textContent='';
+     if(!f.elements.labelText.value)f.elements.labelText.value=file.files[0].name.replace(/\.txt$/i,'').slice(0,64);
+     $('.error',f).textContent='';update();
     }catch{$('.error',f).textContent=tr('Нужен текстовый файл UTF-8 до 300 КБ.')}
     finally{file.disabled=btn.disabled=false;text.readOnly=false}
    };
   }
+  function rule(i){
+   const row=list[i];
+   const eligible=list.map((r,j)=>({id:String(j),label:titleOf(r)})).filter(({id})=>Number(id)===i||!policyOf(list[id]));
+   const policies=targets.map(v=>({id:v.id,label:targetName(v.id)+(v.available?'':' '+tr('— нет подключения')),disabled:!v.available}));
+   const f=modal('Параметры DNS-маршрута',`<div id="pub-list"></div><div id="pub-policy"></div>
+    ${check('enable',tr('Включено'),'',row?.enabled??true)}
+    <p class="muted small">${tr('Политика применяется только к адресам списка для трафика из Tailscale.')}</p>`,form=>{
+     const key=selected(),id=target();
+     if(!key||!id)return tr('Выберите список и доступную политику.');
+     const next=list.slice();
+     if(i!==-1&&String(i)!==key)next[i]=withoutRule(row);
+     const r=next[key];
+     next[key]={...r,kind:'list',name:r.name||titleOf(r),enabled:form.elements.enable.checked,policy:id};
+     return replace(next);
+   });
+   const selected=combo(f,'pub-list','Имя списка',eligible,row?String(i):eligible.length===1?eligible[0].id:'');
+   const target=combo(f,'pub-policy','Политика',policies,row?policyOf(row):'system');
+  }
+  const withoutRule=r=>({...r,kind:'list',name:r.name||titleOf(r),enabled:false,policy:''});
   function paint(){
-   const count=active(list).length;
-   $('.pub-count',form).textContent=tr('Записей')+' '+size(list)+' / '+limit+' · '+tr('Включено')+' '+count+' / '+activeLimit+(changed()?' · '+tr('Изменения не сохранены'):'');
+   $('.pub-count',form).textContent=tr('Записей')+' · '+size(list)+' / '+limit+(changed()?' · '+tr('Изменения не сохранены'):'');
    $('#pub-reset').hidden=!changed();
    $('[type=submit]',form).disabled=!changed()&&!state.drift&&!state.degraded&&!state.pending;
-   for(const kind of ['ipv4','dns']){
-    const dns=kind==='dns',section=$(dns?'#panel-dns':'#panel-ip');
-    const records=list.map((r,i)=>({r,i})).filter(({r})=>r.kind===kind);
-    const allOn=records.length&&records.every(({r})=>r.enabled);
-    const rows=records.map(({r,i})=>{
-     const title=dns?r.name:r.entries[0];
-     const final=state.dns_addresses||{};
-     const ips=dns&&r.enabled&&r.entries.every(v=>Object.hasOwn(final,v)&&Array.isArray(final[v]))?
-      new Set(r.entries.flatMap(v=>final[v])).size:'—';
-     const edit=`<button type="button" class="text-link" data-edit="${i}">${E(title)}</button>`;
-     return `<tr><td><label class="check-row"><input type="checkbox" aria-label="${tr('Включено')} · ${E(title)}" data-enable="${i}" ${r.enabled?'checked':''}></label></td>
-     <td>${edit}</td>
-     ${dns?`<td data-label="${tr('Доменные имена')}">${r.entries.length}</td><td data-label="IPv4">${ips}</td>`:`<td>${E(r.name||'—')}</td><td>${tr(title.endsWith('/32')?'Узел':'Сеть')}</td>`}
-     <td><div class="pub-tools">
-     ${dns?`<button type="button" class="text-link" data-export="${i}" aria-label="${tr('Сохранить в файл')} · ${E(title)}">${tr('Скачать')}</button>`:''}
-     <button type="button" class="text-link" data-remove="${i}" aria-label="${tr('Удалить')} · ${E(title)}">${tr('Удалить')}</button></div></td></tr>`;
-    }).join('');
-    section.innerHTML=`<h2>${tr(dns?'Списки доменных имён':'Пользовательские маршруты')}</h2>
-     <div class="pub-tools">
-      <button type="button" class="primary" data-add="${kind}">${tr('Добавить')}</button>
-      <button type="button" data-import>${tr('Загрузить')}</button>
-      ${dns?'':`<button type="button" data-save ${rows?'':'disabled'}>${tr('Сохранить в файл')}</button>`}
-      ${rows?`<button type="button" class="text-link" data-toggle-all>${tr(allOn?'Выключить все':'Включить все')}</button>`:''}
-     </div>
-     ${table(dns?['Включено','Название списка','Доменные имена','IPv4-адреса','Управление']:
-     ['Включено','Сеть назначения','Описание','Тип','Управление'],rows,dns?'Нет списков доменных имён':'Нет пользовательских маршрутов')}
-     <p class="muted small">${tr(dns?'Только точные имена. Число IPv4 видно после проверки DNS. Сайты с общим IP тоже могут сменить маршрут.':
-     'Внешний IPv4 или сеть /24–/32. Локальные сети и Exit Node настраиваются отдельно.')}</p>`;
-    $('[data-add]',section).onclick=()=>edit(-1,kind);
-    $('[data-import]',section).onclick=()=>upload(kind);
-    if(rows)$('[data-toggle-all]',section).onclick=()=>{
-     const problem=replace(list.map(r=>r.kind===kind?{...r,enabled:!allOn}:r));
-     if(problem){error.textContent=tr(problem);toast(tr(problem),true)}
-    };
-    if(!dns)$('[data-save]',section).onclick=()=>download('routes.txt',records.map(({r})=>r.entries[0]).join('\n'));
-   }
-   $$('[data-edit]',form).forEach(b=>b.onclick=()=>edit(Number(b.dataset.edit),list[b.dataset.edit].kind));
-   $$('[data-export]',form).forEach(b=>b.onclick=()=>download('domains-'+(Number(b.dataset.export)+1)+'.txt',list[b.dataset.export].entries.join('\n')));
+   const section=$('#panel-dns',form);
+   let rules='';
+   const rows=list.map((r,i)=>{
+    const title=E(titleOf(r)),policy=policyOf(r);
+    const v6=r.entries.filter(v=>v.includes(':')).length,v4=r.entries.filter(v=>v.includes('/')&&!v.includes(':')).length;
+    if(policy){
+     const choice=targets.find(v=>v.id===policy);
+     rules+=`<tr><td><label class="check-row"><input type="checkbox" aria-label="${tr('Включено')} · ${title}" data-enable="${i}" ${r.enabled?'checked':''}></label></td>
+      <td><button type="button" class="text-link" data-rule="${i}">${title}</button></td>
+      <td data-label="${tr('Политика')}">${E(targetName(policy))} ${choice?.available?'':tr('— нет подключения')}</td>
+      <td><button type="button" class="text-link" data-unlink="${i}" aria-label="${tr('Удалить правило')} · ${title}">${tr('Удалить')}</button></td></tr>`;
+    }
+    return `<tr>
+     <td><button type="button" class="text-link" data-edit="${i}">${title}</button></td>
+     <td data-label="${tr('Доменные имена')}">${r.entries.length-v4-v6}</td>
+     <td data-label="IPv4">${v4}</td><td data-label="IPv6">${v6}</td>
+     <td><div class="pub-tools"><button type="button" class="text-link" data-export="${i}" aria-label="${tr('Сохранить в файл')} · ${title}">${tr('Скачать')}</button>
+      <button type="button" class="text-link" data-remove="${i}" aria-label="${tr('Удалить')} · ${title}">${tr('Удалить')}</button></div></td></tr>`;
+   }).join('');
+   const free=list.some(r=>!policyOf(r));
+   section.innerHTML=`<h2>${tr('Списки доменных имен')}</h2>
+    <div class="pub-tools"><button type="button" class="primary" data-add="dns"><span aria-hidden="true">＋</span> ${tr('Добавить')}</button>
+    <button type="button" data-import>${tr('Загрузить')}</button></div>
+    ${table(['Имя','Доменные имена','IPv4-адреса','IPv6-адреса','Управление'],rows,'Нет списков доменных имён')}
+    <div id="egress-section"><h2>${tr('Правила маршрутизации')}</h2>
+    <div class="pub-tools"><button type="button" class="primary" data-add="rule" ${free&&targets.length?'':'disabled'}><span aria-hidden="true">＋</span> ${tr('Добавить')}</button></div>
+    ${table(['Включено','Имя списка','Политика','Управление'],rules,rows?'Нет правил. Выберите список и политику для публикации.':'Сначала добавьте список доменных имён.')}
+    ${targets.length?'':`<p class="error">${tr('Не удалось получить политики роутера. Обновите страницу.')}</p>`}
+    <p class="muted small">${tr('Публикуются только IPv4. IPv6 сохраняется в списке. Сайты с общим IP тоже могут сменить маршрут.')}</p></div>`;
+   $('[data-add=dns]',section).onclick=()=>edit(-1);
+   $('[data-import]',section).onclick=()=>edit(-1,true);
+   $('[data-add=rule]',section).onclick=()=>rule(-1);
+   for(const b of $$('[data-rule]',section))b.onclick=()=>rule(Number(b.dataset.rule));
+   for(const b of $$('[data-unlink]',section))b.onclick=()=>{
+    const i=Number(b.dataset.unlink);
+    modal('Удалить правило?',`<p>${E(titleOf(list[i]))} · ${tr('Список сохранится.')}</p>`,()=>replace(list.map((r,j)=>i===j?withoutRule(r):r)),'Удалить');
+   };
+   $$('[data-edit]',form).forEach(b=>b.onclick=()=>edit(Number(b.dataset.edit)));
+   $$('[data-export]',form).forEach(b=>b.onclick=()=>download(titleOf(list[b.dataset.export]).replace(/[^\p{L}\p{N}.-]+/gu,'-')+'.txt',list[b.dataset.export].entries.join('\n')));
    $$('[data-remove]',form).forEach(b=>b.onclick=()=>{
     const i=Number(b.dataset.remove),row=list[i];
-    modal('Удалить запись?',`<p>${E(row.kind==='dns'?row.name:row.entries[0])}</p>`,()=>replace(list.filter((_,idx)=>idx!==i)),'Удалить');
+    modal('Удалить список?',`<p>${E(titleOf(row))}</p>${policyOf(row)?`<p>${tr('Связанное правило также будет удалено.')}</p>`:''}`,()=>replace(list.filter((_,idx)=>idx!==i)),'Удалить');
    });
+
    $$('[data-enable]',form).forEach(box=>box.onchange=()=>{
     const i=Number(box.dataset.enable),next=list.slice();
     next[i]={...next[i],enabled:box.checked};
@@ -291,9 +399,6 @@ const publicationPanel=(()=>{
    e.preventDefault();
    const problem=validate(list,parse);
    if(problem){error.textContent=tr(problem);return}
-   if(settingsEditors.get('egress-form')?.changed()){
-    error.textContent=tr("Сначала примените или отмените выбор политики доступа.");$('.pub-policy').open=true;return;
-   }
    const entries=active(list);
    plan('public_routes',{enabled:!!entries.length,entries,catalog:list,revision:state.revision},undefined,editor);
   };

@@ -24,7 +24,7 @@ func (n *networkRuntime) checkPublicDestinations(snap M, prefixes []netip.Prefix
 		return E(publicRouteUnknown, 409)
 	}
 	for _, p := range prefixes {
-		if !p.Addr().Is4() || p != p.Masked() || p.Bits() < 24 || !p.Addr().IsGlobalUnicast() || p.Addr().IsPrivate() {
+		if !p.Addr().Is4() || p != p.Masked() || p.Bits() < 14 || !p.Addr().IsGlobalUnicast() || p.Addr().IsPrivate() {
 			return E(publicRouteConflict, 409)
 		}
 	}
