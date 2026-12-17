@@ -1,5 +1,21 @@
 # Изменения
 
+## 1.22.0
+
+**Русский**
+
+- В разделе «Сетевые правила → Публикация маршрутов» можно вручную добавить домены, IPv4 и подсети /24–/32. Перед публикацией панель показывает изменения и проверяет пересечения.
+- Политику доступа Keenetic или подключение выбирают на источнике. Выход общий для опубликованных адресов и клиентов Exit Node, если он включён. Включать Exit Node для публикации не требуется.
+- Для каждого клиента LAN можно принять внешние маршруты сразу от нескольких устройств. Переключатель не меняет публикацию локальных подсетей. На iPhone используйте [ZHeadscale 0.19.0](https://github.com/Zhanchuraev/ZHeadscale/releases/tag/v0.19.0).
+- Убрана интеграция с XKeen. Если она была активна, сначала отключите раздачу сервисов, импорт и старый приём в предыдущей панели. Выберите обычный выход или политику Keenetic. [Инструкция и ограничения DNS](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.22.0/README.ru.md#публичные-маршруты-без-exit-node).
+
+**English**
+
+- Under Network rules → Route publishing, enter hostnames, IPv4 addresses and /24–/32 networks. Review the prefix changes and conflicts before applying.
+- Choose one uplink or Keenetic policy on the publisher. Existing exit clients share that choice. No exit node is required.
+- Each LAN client can accept public routes from several devices without changing local advertisements. iPhone support is available in ZHeadscale 0.19.0.
+- Removed the XKeen integration. Disable active service sharing, import and old source selections in the previous version before upgrading. Choose system routing or a Keenetic policy. [Setup and DNS limitations](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.22.0/README.md#public-routes-without-an-exit-node).
+
 ## 1.21.0
 
 **Русский**

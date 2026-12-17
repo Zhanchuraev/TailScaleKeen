@@ -21,8 +21,7 @@ async function fixture(t,width=1280,lang='en',rulesAvailable=true){
   domains:[{name:'*.example.org',routes:2},{name:'<img src=x>'+'y'.repeat(150),routes:1}]};
  const egress={current:{target:'system',label:'Как настроено в роутере'},choices:[
   {id:'system',label:'Как настроено в роутере',available:true},
-  {id:'xkeen',label:'XKeen — весь TCP/UDP через прокси',available:true},
-  {id:'xkeen-rules',kind:'xkeen-rules',label:'XKeen — по правилам роутера',available:rulesAvailable,ipv6:false},
+  {id:'policy:wan',kind:'policy',label:'Home WAN',available:rulesAvailable,ipv6:false},
   {id:'policy:Policy2',kind:'policy',label:'WAN <img src=x> '+'t'.repeat(80),available:true}
  ]};
  page.on('pageerror',e=>errors.push(e.message));
@@ -60,8 +59,8 @@ async function fixture(t,width=1280,lang='en',rulesAvailable=true){
     if(body.action==='egress'){
      const option=egress.choices.find(x=>x.id===body.params.target);
      return send({id:'review'+state.plans.length,commands:[],
-      message:option.id==='xkeen-rules'?'XKeen выбирает маршрут для внешних адресов, доступных через этот роутер по Tailscale. Явные исключения XKeen идут через основной выход роутера. IPv6 блокируется. Настройки LAN и самого XKeen не меняются.':'WAN',
-      changes:[{name:option.id==='xkeen-rules'?'Интернет клиентов Tailscale':'Интернет клиентов этого Exit node',before:egress.current.label,after:option.label}]});
+      message:'WAN',
+      changes:[{name:'Интернет клиентов этого Exit node',before:egress.current.label,after:option.label}]});
     }
     if(body.action==='settings')return send({id:'review'+state.plans.length,commands:[],message:'Tailscale',changes:[]});
     const {enabled,operation,domain}=body.params,adding=['add','resume'].includes(operation),cloud=body.action==='app_connector';
@@ -402,27 +401,26 @@ test('a paused domain can be removed without an exit, but cannot resume until re
  assert.equal(await page.locator('#confirm[open]').count(),0);
 });
 
-test('XKeen rules are separate from full proxy and advertising. No implicit settings writes',async t=>{
+test('outbound policies are independent of exit advertising. No implicit settings writes',async t=>{
  const {page,state}=await fixture(t,390);
  const select=page.locator('#egress-form select');
  const announce=page.locator('#advertise-form input');
- await select.selectOption('xkeen-rules');
+ await select.selectOption('policy:wan');
  assert.equal(await page.locator('#egress-form img').count(),0);
  assert.ok(!(await announce.isChecked()));
- assert.match(await page.innerText('#exit-provider-note'),/Explicit XKeen exceptions/);
  assert.match(await page.innerText('#exit-provider-note'),/IPv6 is blocked/);
  assert.doesNotMatch(await page.innerText('#egress-section'),/[а-яё]/i);
  await fits(page);
  await page.click('#egress-form [type=submit]');
  await page.locator('#confirm[open]').waitFor();
- assert.deepEqual(state.plans,[{action:'egress',params:{target:'xkeen-rules'}}]);
- assert.match(await page.innerText('#confirm'),/follow router rules/);
+ assert.deepEqual(state.plans,[{action:'egress',params:{target:'policy:wan'}}]);
+ assert.match(await page.innerText('#confirm'),/Home WAN/);
  assert.doesNotMatch(await page.innerText('#confirm'),/[а-яё]/i);
  const loaded=page.waitForResponse('**/api/egress');
  await apply(page);
  await loaded;
  await page.keyboard.press('Escape');
- assert.equal(await select.inputValue(),'xkeen-rules');
+ assert.equal(await select.inputValue(),'policy:wan');
  assert.ok(!(await announce.isChecked()));
  assert.equal(state.applies.length,1);
  await announce.check();
@@ -432,10 +430,10 @@ test('XKeen rules are separate from full proxy and advertising. No implicit sett
  assert.equal(state.applies.length,1);
 });
 
-test('unsupported XKeen rules are disabled and existing policies remain usable',async t=>{
+test('unavailable providers are disabled and existing policies remain usable',async t=>{
  const {page,state}=await fixture(t,1024,'ru',false);
  await page.locator('#egress-form').waitFor();
- assert.ok(await page.locator('#egress-form option[value=xkeen-rules]').isDisabled());
+ assert.ok(await page.locator('#egress-form option[value="policy:wan"]').isDisabled());
  await page.selectOption('#egress-form select','policy:Policy2');
  await page.click('#egress-form [type=submit]');
  await page.locator('#confirm[open]').waitFor();

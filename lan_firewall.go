@@ -199,7 +199,7 @@ func (t lanTable) body(c M, tun string) []string {
 	}
 	for _, s := range sources {
 		row := s.address + " " + s.mac
-		if s.mac != "" && (lanDeviceMode(c, row) == "all" || gs(gm(c, "xkeen_sources"), row) != "") {
+		if s.mac != "" && (lanDeviceMode(c, row) == "all" || len(strList(gm(c, "public_sources")[row])) > 0) {
 			for _, d := range s.routes {
 				if !slices.Contains(managed, d) {
 					v = append(v, "-A "+t.head+" -i "+s.bridge+via+" -s "+s.address+" -d "+d+" -j "+t.guard)

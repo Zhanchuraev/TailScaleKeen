@@ -14,14 +14,13 @@ import (
 // Publish individual public IPv4 prefixes independently of the two exit
 // defaults. Never take ownership of pre-existing manual advertisements.
 const (
-	publicInvalid      = "Укажите до 32 точных доменов, внешних IPv4 или сетей от /24 до /32."
-	publicXkeenPartial = "Для части имён XKeen нет подходящих IPv4. Проверьте итоговые сети и доступ на сервере. Когда DNS снова ответит, панель автоматически добавит новые адреса. Один IP могут использовать несколько сайтов."
-	publicDNS          = "Не удалось безопасно определить внешние IPv4 для всех доменов."
-	publicConflict     = "Маршрут пересекается с уже объявленной подсетью."
-	publicStale        = "Настройки или профиль изменились. Обновите список маршрутов."
-	publicUnknown      = "Результат не подтверждён. Сверьте объявленные сети в Tailscale."
-	publicManaged      = "Сначала выключите раздачу выбранных маршрутов, чтобы удалить их из общего списка."
-	publicWarning      = "Изменятся объявления IPv4. Адреса доменов обновляются автоматически. Один адрес могут использовать несколько сайтов. Проверьте одобрение и доступ на сервере."
+	publicInvalid  = "Укажите до 32 точных доменов, внешних IPv4 или сетей от /24 до /32."
+	publicDNS      = "Не удалось безопасно определить внешние IPv4 для всех доменов."
+	publicConflict = "Маршрут пересекается с уже объявленной подсетью."
+	publicStale    = "Настройки или профиль изменились. Обновите список маршрутов."
+	publicUnknown  = "Результат не подтверждён. Сверьте объявленные сети в Tailscale."
+	publicManaged  = "Сначала выключите раздачу выбранных маршрутов, чтобы удалить их из общего списка."
+	publicWarning  = "Изменятся объявления IPv4. Адреса доменов обновляются автоматически. Один адрес могут использовать несколько сайтов. Проверьте одобрение и доступ на сервере."
 )
 
 var publicReserved = []netip.Prefix{
@@ -35,11 +34,8 @@ func publicPrefix(p netip.Prefix) bool {
 		!slices.ContainsFunc(lanReserved, p.Overlaps) && !slices.ContainsFunc(publicReserved, p.Overlaps)
 }
 func publicInputs(raw any) ([]string, error) {
-	return publicInputsMax(raw, 32)
-}
-func publicInputsMax(raw any, maxEntries int) ([]string, error) {
 	values, ok := netStrings(raw)
-	if !ok || len(values) > maxEntries {
+	if !ok || len(values) > 32 {
 		return nil, E(publicInvalid)
 	}
 	out := []string{}
@@ -69,10 +65,6 @@ func publicInputsMax(raw any, maxEntries int) ([]string, error) {
 type routeLookup func(context.Context, string, string) ([]netip.Addr, error)
 
 func publicResolve(entries []string, lookup routeLookup) ([]netip.Prefix, error) {
-	return boundedPublicResolve(entries, lookup, 64)
-}
-
-func boundedPublicResolve(entries []string, lookup routeLookup, bound int) ([]netip.Prefix, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
 	defer cancel()
 	var found []netip.Prefix
@@ -111,7 +103,7 @@ func boundedPublicResolve(entries []string, lookup routeLookup, bound int) ([]ne
 		if !slices.ContainsFunc(out, p.Overlaps) {
 			out = append(out, p)
 		}
-		if len(out) > bound {
+		if len(out) > 64 {
 			return nil, E(publicInvalid)
 		}
 	}
@@ -164,21 +156,11 @@ func (s *Service) publicConfig(snap M) (M, error) {
 	if gs(cfg, "realm") != lanPeerRealm(snap) {
 		return nil, E(publicStale, 409)
 	}
-	if _, err := publicInputs(cfg["entries"]); err != nil || !validServiceConfig(cfg) {
+	if legacyAuto(cfg) {
+		return nil, E(legacyReason, 409)
+	}
+	if _, err := publicInputs(cfg["entries"]); err != nil {
 		return nil, E(publicUnknown, 409)
-	}
-	if gb(cfg, "xkeen_auto") && !gb(cfg, "xkeen") {
-		return nil, E(publicUnknown, 409)
-	}
-	if v, exists := cfg["compact"]; exists {
-		if _, ok := v.(bool); !ok || cfg["services"] == nil {
-			return nil, E(publicUnknown, 409)
-		}
-	}
-	if gb(cfg, "xkeen") {
-		if saved, err := publicInputsMax(cfg["xkeen_saved"], xkeenInputLimit(cfg)); err != nil || len(saved) == 0 || !slices.Equal(saved, strList(cfg["xkeen_saved"])) {
-			return nil, E(publicUnknown, 409)
-		}
 	}
 	rows, ok := netStrings(cfg["owned"])
 	if !ok || len(rows) > 64 {
@@ -203,35 +185,18 @@ func (s *Service) publicView(snap M) (M, error) {
 	live := publicLive(snap)
 	drift := slices.ContainsFunc(strList(cfg["owned"]), func(r string) bool { return !slices.Contains(live, r) })
 	current := readJSON(filepath.Join(s.state, "egress.json"))
-	imp := s.xkeenImportView()
-	rev := policyRevision(M{"import": imp, "realm": lanPeerRealm(snap), "settings": cfg, "prefs": gm(snap, "prefs"), "policy": current})
-	catalog := imp["catalog"]
-	delete(imp, "catalog")
-	v := M{"catalog": catalog, "service_ready": gb(imp, "service_ready"), "xkeen_import": imp, "xkeen": gb(cfg, "xkeen"), "xkeen_auto": gb(cfg, "xkeen_auto"), "xkeen_saved": append([]string{}, strList(cfg["xkeen_saved"])...), "revision": rev,
+	view := M{"revision": policyRevision(M{"realm": lanPeerRealm(snap), "settings": cfg, "prefs": gm(snap, "prefs"), "policy": current}),
 		"entries": cfg["entries"], "owned": cfg["owned"], "enabled": gb(cfg, "enabled"), "drift": drift, "pending": cfg["pending"] != nil, "degraded": gb(cfg, "degraded"),
 		"accept": gb(gm(snap, "prefs"), "RouteAll"), "lan_required": s.checkLANSettings(M{"accept_routes": false}, snap) != nil}
-	for k, x := range serviceFields(cfg) {
-		v[k] = x
-	}
-	managed := strList(cfg["owned"])
-	combined, err := compactPublic(managed)
-	if err != nil {
-		return nil, E(publicUnknown, 409)
-	}
-	v["compact"] = gb(cfg, "compact")
-	v["available_slots"] = publicSlots(live, managed)
-	v["candidate_count"] = len(managed) - len(combined)
-	if !gb(cfg, "xkeen") {
-		pausedXkeen(v, cfg)
-	}
-	s.publicDNS.include(cfg, v)
-	return v, nil
+	view["input_revision"] = policyRevision(M{"realm": lanPeerRealm(snap), "settings": cfg, "prefs": gm(snap, "prefs")})
+	s.publicDNS.include(cfg, view)
+	return view, nil
 }
 
 func (s *Service) planPublic(p, snap, record, preview M) error {
 	entries, err := publicInputs(p["entries"])
 	enabled, ok := p["enabled"].(bool)
-	if err != nil || !ok {
+	if err != nil || !ok || len(p) != 3 || enabled && len(entries) == 0 {
 		return E(publicInvalid)
 	}
 	view, err := s.publicView(snap)
@@ -241,61 +206,17 @@ func (s *Service) planPublic(p, snap, record, preview M) error {
 	if gs(p, "revision") != gs(view, "revision") {
 		return E(publicStale, 409)
 	}
-	base, err := compactParams(p, view)
-	if err != nil {
-		return err
-	}
-	selected, err := selectedServices(base, view)
-	if err != nil {
-		return err
-	}
-	legacy := base
-	if selected != nil {
-		legacy = pick(p, []string{"revision", "entries", "enabled", "xkeen", "xkeen_auto"})
-		selected["compact"] = gb(p, "compact")
-	}
-	if enabled && len(entries) == 0 && len(strList(selected["services"])) == 0 {
-		return E(publicInvalid)
-	}
-	requested := pick(view, []string{"xkeen", "xkeen_import"})
-	requested["compact"] = gb(p, "compact")
-	settings, err := publicationSettings(legacy, requested)
-	if err != nil {
-		return err
-	}
-	inputs, err := publicationInputs(entries, enabled, settings)
-	if err != nil {
-		return err
-	}
 	var prefixes []netip.Prefix
-	partial := false
-	if gb(p, "compact") && gb(settings, "xkeen") {
-		prefixes, partial, err = compactImport(context.Background(), snap, entries, enabled, inputs, strList(view["owned"]), net.DefaultResolver.LookupNetIP, false)
-	} else if enabled && selected != nil && !gb(settings, "xkeen") {
-		selected["owned"] = view["owned"]
-		prefixes, partial, err = selectedTargets(context.Background(), snap, entries, strList(selected["service_entries"]), selected, net.DefaultResolver.LookupNetIP, false)
-	} else if len(inputs) > 0 {
-		prefixes, partial, err = previewPublication(inputs, entries, enabled, net.DefaultResolver.LookupNetIP)
+	if enabled {
+		prefixes, err = publicResolve(entries, net.DefaultResolver.LookupNetIP)
+		if err != nil {
+			return err
+		}
+		if err = s.validatePublicRoutes(snap, prefixes); err != nil {
+			return err
+		}
 	}
-	if err != nil {
-		return err
-	}
-	if err = s.validatePublicRoutes(snap, prefixes); err != nil {
-		return err
-	}
-	if err = s.publicChange(snap, entries, prefixes, enabled, partial, record, preview); err != nil {
-		return err
-	}
-	previewXkeen(view, settings, record, preview)
-	previewServices(view, selected, record, preview)
-	previewCompact(p, view, record, preview)
-	pausedXkeen(gm(record, "route_after"), view)
-	if partial && selected != nil && (!gb(settings, "xkeen") || gb(p, "compact")) {
-		preview["message"] = servicePartial
-	} else if partial {
-		preview["message"] = publicXkeenPartial
-	}
-	return nil
+	return s.publicChange(snap, entries, prefixes, enabled, false, record, preview)
 }
 func (s *Service) publicChange(snap M, entries []string, prefixes []netip.Prefix, enabled, degraded bool, record, preview M) error {
 	cfg, err := s.publicConfig(snap)
@@ -345,9 +266,6 @@ func (s *Service) applyPublic(record M) (M, error) {
 	if gs(after, "realm") != lanPeerRealm(snap) || policyRevision(gm(snap, "prefs")) != gs(record, "prefs_revision") || policyRevision(cfg) != policyRevision(gm(record, "route_before")) {
 		return nil, E(publicStale, 409)
 	}
-	if rev := gs(record, "xkeen_revision"); rev != "" && rev != policyRevision(s.xkeenImportView()) {
-		return nil, E(publicStale, 409)
-	}
 	if p := gm(record, "params"); p != nil {
 		v, e := s.publicView(snap)
 		if e != nil || gs(v, "revision") != gs(p, "revision") {
@@ -361,21 +279,6 @@ func (s *Service) applyPublic(record M) (M, error) {
 			return nil, E(publicInvalid)
 		}
 		prefixes = append(prefixes, p)
-	}
-	if after["services"] != nil && (!gb(after, "xkeen") || gb(after, "compact")) && len(prefixes) > 0 {
-		ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
-		defer cancel()
-		requiresImport := gb(after, "xkeen") && !gb(record, "manual_refresh")
-		guard, e := serviceGuards(ctx, snap, requiresImport || len(strList(after["services"])) > 0, net.DefaultResolver.LookupNetIP)
-		if e != nil {
-			return nil, e
-		}
-		guard = append(guard, exclusionNetworks(after)...)
-		for _, p := range prefixes {
-			if slices.ContainsFunc(guard, p.Overlaps) {
-				return nil, E(serviceConflict, 409)
-			}
-		}
 	}
 	if err = s.validatePublicRoutes(snap, prefixes); err != nil {
 		return nil, err
@@ -392,7 +295,7 @@ func (s *Service) applyPublic(record M) (M, error) {
 			cfg["owned"] = last["owned"]
 		}
 		cfg["realm"] = lanPeerRealm(snap)
-		cfg["pending"] = M{"selected": gb(after, "enabled") && len(strList(after["services"])) > 0 || gb(gm(cfg, "pending"), "selected"), "before": publicLive(snap), "after": desired, "owned": after["owned"], "xkeen": gb(after, "xkeen") || gb(gm(cfg, "pending"), "xkeen")}
+		cfg["pending"] = M{"before": publicLive(snap), "after": desired, "owned": after["owned"]}
 		if err = writeJSON(file, cfg); err != nil {
 			return nil, E(publicUnknown, 502)
 		}
@@ -433,11 +336,6 @@ func (s *Service) protectPublic(p, snap M) error {
 		return E(publicUnknown, 409)
 	}
 	live := publicLive(snap)
-	if spec, enabled, err := siteLoad(s.sitePath()); err != nil {
-		return err
-	} else if enabled && spec.Mode == "share" && spec.Realm == lanPeerRealm(snap) && slices.Contains(live, sitePool) && !slices.Contains(values, sitePool) {
-		return E("Сначала отключите сервисы по доменам в разделе XKeen.", 409)
-	}
 	for _, owned := range strList(cfg["owned"]) {
 		if slices.Contains(live, owned) && !slices.Contains(values, owned) {
 			return E(publicManaged, 409)
@@ -480,7 +378,7 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 		return err
 	}
 	cfg, err := s.publicConfig(snap)
-	if err != nil || (!gb(cfg, "enabled") && !gb(cfg, "xkeen")) || cfg["pending"] != nil {
+	if err != nil || !gb(cfg, "enabled") || cfg["pending"] != nil {
 		return err
 	}
 	live := publicLive(snap)
@@ -490,98 +388,38 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 		}
 	}
 	entries := strList(cfg["entries"])
-	var imp M
-	if gb(cfg, "xkeen") || len(strList(cfg["services"])) > 0 {
-		imp, err = stableServiceImport(ctx, cfg, s.xkeenImportView, []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 8 * time.Second})
-		if err != nil {
-			return err
-		}
-	}
-	inputs, settings, degraded := refreshPublication(cfg, imp)
-	answers := publicAnswers{}
-	observed := answers.watch(inputs, net.DefaultResolver.LookupNetIP)
+	var targets []netip.Prefix
+	degraded := false
 	deadline, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	lookup := func(_ context.Context, network, name string) ([]netip.Addr, error) {
-		return observed(deadline, network, name)
+		return net.DefaultResolver.LookupNetIP(deadline, network, name)
 	}
 	// DNS failures withdraw only the affected names. A manually withdrawn
 	// advertisement, a different account, or an unfinished save stops automation.
-	var targets []netip.Prefix
-	var dnsIssue bool
-	selective := cfg["services"] != nil && !gb(cfg, "xkeen")
-	if selective || gb(cfg, "compact") {
-		names, changed := selectionNames(cfg, imp)
-		degraded = degraded || changed
-		if selective {
-			exclusions := strList(cfg["exclusions"])
-			active := slices.DeleteFunc(append(slices.Clone(entries), names...), func(item string) bool { return slices.Contains(exclusions, item) })
-			observed = answers.watch(active, net.DefaultResolver.LookupNetIP)
+	answers := publicAnswers{}
+	lookup = answers.watch(entries, lookup)
+	var healthy []string
+	for _, item := range entries {
+		items, e := publicResolve([]string{item}, lookup)
+		if e != nil {
+			degraded = true
+			continue
 		}
-		resolve := func() ([]netip.Prefix, bool, error) {
-			if selective {
-				return selectedTargets(ctx, snap, entries, names, cfg, observed, true)
-			}
-			return compactImport(ctx, snap, entries, gb(cfg, "enabled"), inputs, strList(cfg["owned"]), observed, true)
+		for _, p := range items {
+			healthy = append(healthy, p.String())
 		}
-		targets, dnsIssue, err = resolve()
-		if err == nil && dnsIssue && len(targets) < len(strList(cfg["owned"])) {
-			// DNS can be briefly unavailable during the same reload. Revalidate
-			// every address and exclusion from scratch before withdrawing routes.
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(2 * time.Second):
-			}
-			targets, dnsIssue, err = resolve()
-		}
-	} else {
-		targets, dnsIssue, err = resolvePublication(inputs, nil, lookup)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	degraded = degraded || dnsIssue
-	r := M{"prefs_revision": policyRevision(gm(snap, "prefs"))}
-	if gb(cfg, "compact") && gb(cfg, "xkeen") && gb(cfg, "enabled") && slices.Equal(inputs, entries) {
-		r["manual_refresh"] = true
-	}
-	if imp != nil {
-		r["xkeen_revision"] = policyRevision(imp)
-	}
-	enabled := gb(cfg, "enabled")
-	if err == nil {
-		err = s.publicChange(snap, entries, targets, enabled, degraded, r, nil)
-	}
-	if !selective && !gb(cfg, "compact") && imp != nil && (err != nil || s.validatePublicRoutes(snap, targets) != nil) {
-		// Reject the whole imported batch on a collision or overflow.
-		degraded = true
-		storeXkeenSettings(settings, cfg)
-		targets = nil
-		if enabled {
-			targets, _, err = resolvePublication(entries, nil, lookup)
-			if err != nil {
-				return err
-			}
-		}
-		err = s.publicChange(snap, entries, targets, enabled, true, r, nil)
-	}
+	targets, err = publicResolve(healthy, lookup)
 	if err != nil {
 		return err
 	}
-	// A manual edit during DNS or netfilter recovery wins even when the
-	// selected prefixes (and therefore the client's preferences) did not change.
-	if !netEqual(cfg, gm(r, "route_before")) {
-		return E(publicStale, 409)
-	}
-	storeXkeenSettings(gm(r, "route_after"), settings)
-	if compact, ok := cfg["compact"].(bool); ok {
-		gm(r, "route_after")["compact"] = compact
-	}
-	if cfg["services"] != nil {
-		for k, v := range serviceFields(cfg) {
-			gm(r, "route_after")[k] = v
-		}
+	r := M{"prefs_revision": policyRevision(gm(snap, "prefs"))}
+	if err = s.publicChange(snap, entries, targets, true, degraded, r, nil); err != nil {
+		return err
 	}
 	if netEqual(gm(r, "route_after"), cfg) {
 		s.publicDNS.update(cfg, answers)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -86,7 +87,7 @@ func runNetworkHook(state, name string, wait time.Duration, output io.Writer) er
 		return err
 	})
 	if err != nil {
-		if stage == "sync" && exitChainMissing(err) {
+		if stage == "sync" && strings.Contains(err.Error(), "No chain/target/match") {
 			stage = "missing_chain"
 		}
 		if s == nil {
@@ -180,8 +181,7 @@ func manageCLI(args []string) error {
 		if e != nil {
 			return e
 		}
-		imp := gm(v, "xkeen_import")
-		return json.NewEncoder(os.Stdout).Encode(M{"services": len(strList(v["services"])), "exclusions": len(strList(v["exclusions"])), "limit": v["limit"], "service_ready": v["service_ready"], "catalog": len(nativeMaps(v["catalog"])), "xkeen": v["xkeen"], "xkeen_auto": v["xkeen_auto"], "imported": len(strList(v["xkeen_saved"])), "xkeen_available": imp["available"], "xkeen_ready": imp["ready"], "candidates": len(strList(imp["entries"])), "skipped": imp["skipped"], "apex": imp["apex"], "enabled": v["enabled"], "accept": v["accept"], "pending": v["pending"], "entries": len(strList(v["entries"])), "owned": len(strList(v["owned"]))})
+		return json.NewEncoder(os.Stdout).Encode(M{"enabled": v["enabled"], "accept": v["accept"], "pending": v["pending"], "entries": len(strList(v["entries"])), "owned": len(strList(v["owned"]))})
 	}
 	if name == "site-routes-status" {
 		v, _, err := s.sites().inspect()

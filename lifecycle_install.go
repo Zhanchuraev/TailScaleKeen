@@ -98,6 +98,11 @@ func activatePanelAt(root, binary string, cfg M, rec M,
 	finish func(*Service, M) (any, error)) (failure error) {
 	under := func(path string) string { return filepath.Join(root, strings.TrimPrefix(path, "/")) }
 	appDir, state, init := under(appPath), under(liveState), under(panelInit)
+	// Older releases own routes and firewall rules this release cannot safely
+	// reconstruct. The old panel must withdraw those before it is stopped.
+	if err := checkManualUpgrade(state); err != nil {
+		return err
+	}
 
 	if err := os.MkdirAll(filepath.Dir(appDir), 0755); err != nil {
 		return err

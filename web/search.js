@@ -25,14 +25,10 @@ function initSettingsSearch(){
   ['profiles','h1','Профили подключения','headscale переключение сети profile switch account'],
   ['routes','#routes-form','Маршруты подсетей','advertise routes subnet опубликовать раздача подсети маршрутов'],
   ['routes','[name=accept_routes]','Принимать маршруты','accept routes приём маршрутов других устройств'],
-  ['xkeen','h1','XKeen','xray икскин хкин'],
-  ['xkeen','#public-routes','Раздавать маршруты','public routes advertise публикация внешние адреса домены публичные маршруты'],
-  ['xkeen','#public-services','Сервисы XKeen','xray xkeen адреса шаблоны домены services geosite preset domain'],
-  ['xkeen','#manual-list','Свои адреса и домены','xray xkeen ipv4 manual domains'],
-  ['xkeen','#service-options','Дополнительные настройки','xkeen исключения лимит объединять соседние адреса exclusions limit compact merge'],
-  ['xkeen','#public-xkeen','Раздавать маршруты XKeen','xray xkeen импорт автообновление import domains advertise'],
-  ['xkeen','#xkeen-receive','Принимать маршруты XKeen','xray xkeen источник устройство lan peer source accept'],
-  ['routes','#egress-section','Выход для внешних адресов','xkeen провайдер policy выход публичных маршрутов'],
+  ['publish','h1','Публикация маршрутов','advertise routes публикация публичные домены список ipv4 опубликовать'],
+  ['publish','#public-routes','Раздавать маршруты','точные домены ip sites domains manually внешние адреса подсети'],
+  ['publish','#route-receive','Принимать внешние маршруты','источник приём source receive external routes'],
+  ['publish','#egress-section','Выход для внешних адресов','провайдер policy выход публичных маршрутов'],
   ['routes','[name=snat]','SNAT для маршрутов подсетей','masquerade nat подмена адреса'],
   ['routes','[name=stateful]','Фильтрация перенаправленных соединений','stateful filtering'],
   ['routes','[name=shields_up]','Блокировать входящие подключения','shields up блокировка'],
@@ -42,7 +38,7 @@ function initSettingsSearch(){
   ['exit','#site-routes-toggle','Маршруты сайтов','app connector dns fqdn domains sites exit node домены сайты маршрутизация по именам'],
   ['exit','#advertise-form','Этот роутер — Exit node','раздача раздавать интернет выходной узел advertise'],
   ['exit','[name=allow_lan]','Доступ к своей LAN при использовании внешнего Exit node','allow lan локальная сеть'],
-  ['exit','#egress-section','Через что раздавать интернет','egress политика провайдер xkeen rules прокси правила'],
+  ['exit','#egress-section','Через что раздавать интернет','egress политика провайдер rules правила'],
   ['peers','#router-clients-tab','Клиенты роутера','пробуждение по сети wake on lan wake-on-lan wol разбудить компьютер включить пк lan mac локальные устройства router clients'],
   ['peers','#peer-search','Клиенты','устройства peers devices ip адреса'],
   ['files','#drop-title','Входящие','taildrop папка файлы получить download inbox'],
@@ -100,21 +96,7 @@ function initSettingsSearch(){
  function focusTarget(item){
   if(item.page==='peers'&&item.selector==='#router-clients-tab')$('#router-clients-tab')?.click();
   if(item.page==='peers'&&item.selector==='#peer-search')$('#tailscale-clients-tab')?.click();
-  if(item.page==='xkeen')$(item.selector==='#xkeen-receive'?'#xkeen-to-receive':'#xkeen-to-share')?.click();
-  const main=$('#main'),content=$('#public-content',main);
-  if(['#public-services','#public-xkeen','#manual-list','#service-options'].includes(item.selector)&&content?.getAttribute('aria-busy')==='true'){
-   const active=document.activeElement;
-   content.ready?.then(()=>{
-    if(content.isConnected&&active===document.activeElement&&content.getAttribute('aria-busy')==='false')focusTarget(item);
-   });
-   return;
-  }
-  let target=$(item.selector,main)||$('h1',main)||main;
-  if(item.page==='xkeen'){
-   if(target.closest('[hidden]'))target=$('#public-routes-form [name=source]',main)||$('h1',main);
-   const fold=target.closest('details');
-   if(fold)fold.open=true;
-  }
+  const main=$('#main'),target=$(item.selector,main)||$('h1',main)||main;
   const block=target.closest('label,.node-choice')||target;
   if(!block.matches('button,input,select,textarea,a[href],[tabindex]'))block.tabIndex=-1;
   block.focus({preventScroll:true});

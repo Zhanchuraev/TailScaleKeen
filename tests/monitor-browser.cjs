@@ -26,7 +26,7 @@ async function fixture(t,width,lang){
    {prefix:'192.168.10.0/24',via:'device1',source:'peer',online:true,primary:true,installed:false,issues:['local-overlap']},
    {prefix:'10.0.0.0/16',via:'device2',source:'peer',online:true,primary:true,installed:true,issues:[]},
    {prefix:'10.77.88.0/24',source:'advertised',issues:[]}
-  ],integrations:['xkeen','xkeenwebui','zerotier','hydraroute','neofit'].map((id,i)=>({id,state:i<3?'detected':'unknown',evidence:i===2?['interface','route']:i<2?['service']:[]}))}
+  ],integrations:['zerotier','hydraroute','neofit'].map((id,i)=>({id,state:i<1?'detected':'unknown',evidence:i===0?['interface','route']:[]}))}
  }};
  fixture.snap=snap;
  await page.route('**/*',async route=>{
@@ -87,7 +87,7 @@ for(const [width,lang] of [[320,'ru'],[390,'en'],[1024,'en'],[1440,'ru'],[1490,'
   assert.equal(await page.evaluate(()=>panelMonitor.pathLabel({Active:false,Online:true,Relay:'ams',CurAddr:'old'})),lang==='ru'?'Без обмена':'Idle');
   await visual(page,width,'map');
   await page.click('[data-mon="routes"]');
-  assert.equal(await page.locator('.mon-check').count(),5);
+  assert.equal(await page.locator('.mon-check').count(),3);
   assert.match(await page.locator('#mon-body').innerText(),/Есть в таблице 52|In table 52/);
   assert.match(await page.locator('#mon-body').innerText(),/Нет в таблице 52|Absent in table 52/);
   await visual(page,width,'routes');

@@ -109,26 +109,12 @@ func TestMonitorRoutesIntegrationEvidence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	touch("/opt/etc/init.d/S99xkeen-ui-umarcheh001.bak")
-	if gs(r.monitorIntegrations(false, false)[1], "state") != "unknown" {
-		t.Fatal("backup reported as live installation")
-	}
-	touch("/opt/etc/init.d/S99xkeen-ui-umarcheh001")
-	if gs(r.monitorIntegrations(false, false)[1], "state") != "detected" {
-		t.Fatal("missed umarcheh001 init file")
-	}
-	touch("/opt/sbin/xkeen-ui")
-	touch("/opt/etc/init.d/S99xkeen-ui")
-	touch("/opt/etc/init.d/xkeen-ui")
-	touch("/opt/sbin/xkeen.old")
 	touch("/opt/etc/ndm/netfilter.d/015-hrneo.sh")
 	touch("/opt/etc/ndm/ifstatechanged.d/015-hrneo.sh")
 	touch("/opt/etc/init.d/S69neofit")
 	snap := M{"online": true, "prefs": M{"AdvertiseRoutes": []string{"192.168.16.0/24"}}, "peers": []M{}}
 	got := r.collectMonitorRoutes(snap, monitorRouteFixture("192.168.16.0/24 dev br0\n10.120.0.0/16 dev ztabc\n", ""))
 	want := []M{
-		{"id": "xkeen", "state": "unknown", "evidence": []string{}},
-		{"id": "xkeenwebui", "state": "detected", "evidence": []string{"binary", "service"}},
 		{"id": "zerotier", "state": "detected", "evidence": []string{"interface", "route"}},
 		{"id": "hydraroute", "state": "detected", "evidence": []string{"hook"}},
 		{"id": "neofit", "state": "detected", "evidence": []string{"service"}},
@@ -141,14 +127,10 @@ func TestMonitorRoutesIntegrationEvidence(t *testing.T) {
 			t.Errorf("normal advertisement flagged: %#v", row)
 		}
 	}
-	touch("/opt/sbin/xkeen")
-	if gs(r.monitorIntegrations(false, false)[0], "state") != "detected" {
-		t.Fatal("missing XKeen")
-	}
 	if err := os.MkdirAll(r.path("/sys/class/net/zt123456"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.monitorIntegrations(false, false)[2]; !reflect.DeepEqual(got, M{"id": "zerotier", "state": "detected", "evidence": []string{"interface"}}) {
+	if got := r.monitorIntegrations(false, false)[0]; !reflect.DeepEqual(got, M{"id": "zerotier", "state": "detected", "evidence": []string{"interface"}}) {
 		t.Fatalf("unaddressed interface: %#v", got)
 	}
 }

@@ -17,7 +17,7 @@ func TestPurgeTrackedRoutingLeavesUnmanagedRouterAlone(t *testing.T) {
 	// attests that the panel installed any of them.
 	script := "TS_TABLE=52\nip rule add pref 5200 lookup main\n" +
 		"for net in 192.0.2.0/24; do ip rule add pref 7 to $net lookup main; done\n" +
-		"iptables -C FORWARD -i opkgtun0 -s 100.64.0.0/10 -j xkeen_force 2>/dev/null\n"
+		"iptables -C FORWARD -i opkgtun0 -s 100.64.0.0/10 -j thirdparty_redirect 2>/dev/null\n"
 	if err := os.MkdirAll(filepath.Dir(r.path(legacyInit)), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestPurgeTrackedRoutingOnlyRemovesExactRecordedRules(t *testing.T) {
 			return &RunResult{Stdout: "default dev opkgtun0 table 52\n198.51.100.0/24 dev opkgtun0 table 77\n"}, nil
 		case slices.Contains(a, "-S"):
 			if a[len(a)-1] == "-S" {
-				return &RunResult{Stdout: "-N ts-NeoFit\n-A FORWARD -o opkgtun0 -j xkeen_force\n-A INPUT -i opkgtun0 -j HydraRoute\n-A FORWARD -j ts-NeoFit\n"}, nil
+				return &RunResult{Stdout: "-N ts-NeoFit\n-A FORWARD -o opkgtun0 -j thirdparty_redirect\n-A INPUT -i opkgtun0 -j HydraRoute\n-A FORWARD -j ts-NeoFit\n"}, nil
 			}
 			// No panel chains exist in this fixture.
 			return &RunResult{Code: 1}, nil

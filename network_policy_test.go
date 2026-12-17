@@ -190,7 +190,7 @@ func TestNativeLANLegacyGrantAndConflicts(t *testing.T) {
 	}
 }
 func TestNativeExitRulesRemainScopedAndFailClosed(t *testing.T) {
-	f := exitSpec{Family: "4", Tool: "iptables", Source: "100.64.0.0/10", Proxy: true, Enabled: false, NAT: true, Excluded: []string{"192.168.0.0/16"}}
+	f := exitSpec{Family: "4", Tool: "iptables", Source: "100.64.0.0/10", NAT: true, Excluded: []string{"192.168.0.0/16"}}
 	out := []string{}
 	for _, r := range exitInstallRules(f, "opkgtun0") {
 		out = append(out, r.table+" "+r.chain+" "+strings.Join(r.args, " "))
@@ -201,10 +201,10 @@ func TestNativeExitRulesRemainScopedAndFailClosed(t *testing.T) {
 			t.Fatal(text)
 		}
 	}
-	if strings.Contains(got, "xkeen_force") || strings.Contains(got, "MASQUERADE") {
-		t.Fatal("unavailable proxy unexpectedly enabled")
+	if strings.Contains(got, "MASQUERADE") {
+		t.Fatal("unavailable policy unexpectedly enabled")
 	}
-	f.Enabled = true
+	f.Devices = []string{"eth1"}
 	for _, r := range exitInstallRules(f, "opkgtun0") {
 		if r.anchor && r.chain == "PREROUTING" && netArg(r.args, "-i") != "opkgtun0" {
 			t.Fatal(r)

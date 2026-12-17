@@ -75,7 +75,7 @@ Open **Status → Network health** to troubleshoot a peer that appears online bu
 4. **History** shows a minute of throughput. Select an online peer and **Measure latency** to send five ICMP requests. The tab keeps up to 30 samples. Changing peers clears the series. Leaving the view stops it. A working VPN can still filter ICMP.
 5. **Download report** on this page saves a local JSON summary without addresses, device names, domains, raw messages, keys or subnet lists.
 
-Tabs share the route and counter snapshot for 20 seconds while settings are unchanged. The view shows up to 256 route entries and flags partial data. Files from XKeen, XKeen WebUI, HydraRoute Neo, NeoFit or a ZeroTier interface alone cannot establish a conflict. AdGuard filtering, path MTU and end-to-end forwarding via individual DERPs require separate tests. Diagnostics never change settings or run netfilter hooks.
+Tabs share the route and counter snapshot for 20 seconds while settings are unchanged. The view shows up to 256 route entries and flags partial data. Files from HydraRoute Neo, NeoFit or a ZeroTier interface alone cannot establish a conflict. AdGuard filtering, path MTU and end-to-end forwarding via individual DERPs require separate tests. Diagnostics never change settings or run netfilter hooks.
 
 ## Ports and services
 
@@ -131,71 +131,34 @@ Listing and adding profiles depend on the installed client’s capabilities. Pro
 - In **System monitor**, **Disconnect** pauses the client and retains its registration. **Connect** resumes it with its saved settings. **Restart** briefly interrupts the tunnel. To leave a network, open **Client and panel → Sign out of Tailscale**. A new sign-in is required to reconnect afterward.
 - In **Client and panel → Advanced settings**, **Tailscale SSH** enables the SSH server built into the Tailscale client. Access depends on your tailnet’s SSH rules. Configure Entware SSH separately in KeeneticOS.
 - **Built-in Tailscale web client** enables the device’s interface on port `5252` over Tailscale. Opening that interface requires a route to the device and permission in the tailnet policy. Available management actions depend on control-server authorization support.
-- **Firewall integration** selects how Tailscale uses netfilter. With `on`, Tailscale creates its chains and hooks them into the packet path. With `nodivert`, it creates chains and leaves the hooks to the administrator. With `off`, existing router rules handle the traffic. Account for Keenetic, XKeen and other VPN rules before applying a change.
+- **Firewall integration** selects how Tailscale uses netfilter. With `on`, Tailscale creates its chains and hooks them into the packet path. With `nodivert`, it creates chains and leaves the hooks to the administrator. With `off`, existing router rules handle the traffic. Account for Keenetic and other VPN rules before applying a change.
 - Choose **Review settings** to see the proposed changes and commands. Apply the preview after checking it. If someone changes the settings in the meantime, refresh the page and prepare a new preview. Open **System monitor → Recent operations** to see a job’s result and its original command output.
 
 ## Routes, DNS and LAN access
 
 ### Delays during network rule refresh
 
-In TailscaleKeen 1.19.3 open **Diagnostics → Network rule updates**. On some legacy Entware installations, a DHCP renewal triggers `95-tailscale-policy.sh`, which restarts `S07tailscale-policy`. Waiting for a missing exit route can delay subsequent callbacks such as XKeen by 20 seconds. The warning identifies a possible delay. It does not measure throughput.
+In TailscaleKeen 1.19.3 open **Diagnostics → Network rule updates**. On some legacy Entware installations, a DHCP renewal triggers `95-tailscale-policy.sh`, which restarts `S07tailscale-policy`. Waiting for a missing exit route can delay subsequent callbacks by 20 seconds. The warning identifies a possible delay. It does not measure throughput.
 
 1. Run the check again in the panel or run `tailscalekeen policy-hook-status` over SSH. The check reads the scripts without running them. Installing the update leaves them unchanged.
-2. If a repair is available, review and confirm the change. The panel saves the original and checksums to `/opt/etc/tailscale-panel/policy-hook-v1.bak`. Only `/opt/etc/ndm/netfilter.d/95-tailscale-policy.sh` is replaced. S07 startup, XKeen settings and exit node selection are preserved. The next network event uses the fast path.
+2. If a repair is available, review and confirm the change. The panel saves the original and checksums to `/opt/etc/tailscale-panel/policy-hook-v1.bak`. Only `/opt/etc/ndm/netfilter.d/95-tailscale-policy.sh` is replaced. S07 startup and exit node selection are preserved. The next network event uses the fast path.
 3. Restore from the saved copy to recover the original callback and permissions. This can bring back the delay. The backup is retained. Both scripts are checked before any replacement.
 
 Repairs require a known template and trusted directory permissions. Review custom or subsequently edited scripts manually. If S07 changes, the generated stand-alone callback skips synchronization to avoid applying stale rules.
 
-### Choosing XKeen services
-
-Open **Network rules → XKeen**. Both directions show the saved status. Switching between them does not apply changes. **Subnets and DNS** keeps a summary and a link to this editor.
-
-On the receiving router, choose **Use on this router**. The **Accept routes** switch applies to all approved Tailscale subnets. Select a local IP to open its rule in **Device access** and choose a source under **Accept XKeen routes**. If the device is missing, add it under **Device access**. Review the subnets before confirming.
-
-1. On the advertising router open **Share through this router → Outbound connection for public addresses**. Service selection requires an active XKeen egress using router rules or the TCP/UDP proxy. Changing egress affects incoming public Tailscale traffic. No exit node is required.
-2. Under **What to share**, select **Services and custom addresses**. Open **XKeen services**, inspect the addresses and choose individual groups. Explicit rules, local GeoSite groups and built-in templates have distinct labels. Templates cover a few exact names. They do not edit Xray or guarantee coverage of an entire application. Manual addresses work without installing XKeen.
-3. Enable route sharing. Under **Advanced settings**, enter up to 64 exceptions. A domain removes that exact entry. An IPv4 or /24–/32 prefix excludes overlapping routes from any source. The panel checks the control server, current direct peer addresses and Xray servers in `04_outbounds.json`. If an endpoint check fails, the panel stops the update.
-4. Review the advertised prefixes. Enter up to 32 manual destinations and select up to 32 catalog names. The combined limit after DNS and exclusions defaults to 32 public routes, adjustable from 1 to 62. The overall limit is 64 including unrelated subnets. Check capacity on receiving routers too. Other sites on a shared IP can use the same path.
-5. DNS refreshes approximately once a minute. Unresolved names lose their routes. Above the limit, only previously advertised addresses that are still valid remain. New group names require a new preview and confirmation. To withdraw these routes, turn off sharing and confirm.
-
-The catalog reads local GeoSite files in `/opt/etc/xray/dat` referenced by `geosite:` and `ext:` rules. Supported entries are exact names and domain apexes. Wildcards, keywords, regexes and GeoIP are skipped. Check skipped counts and explicitly exclude sensitive destinations such as banking services.
-
-### Advertising XKeen routes and choosing a source
-
-You can import destinations directly from Xray. Upgrading preserves the existing egress policy.
-
-1. Under **XKeen → Share through this router → Outbound connection for public addresses**, apply the XKeen router rules mode on the source router. This policy affects all incoming public Tailscale traffic, including existing exit node users.
-2. Enable route sharing. Under **What to share** choose **XKeen rules** or **XKeen rules and custom addresses**. Review the candidates and skipped targets under **Addresses from XKeen**. Save a snapshot or enable automatic import to include future eligible records. Confirm the prefixes and check approval on your control server. Turning off sharing and confirming withdraws both imported and custom destinations managed by this panel.
-3. On the receiving router, edit a LAN device and choose its XKeen route source. Select a peer to take dynamic public IPv4 routes from that peer alone. Declining public routes retains only automatic RFC 1918 networks. Inherit the access mode to use the previous behavior. Fixed grants remain independent. Keep route acceptance enabled on the router.
-4. Disable XKeen sharing in the relevant profiles before changing the egress policy. If the selected source disappears, the panel withdraws its dynamic entries at the next sync. Normal routing policy then applies.
-
-Full-list import reads `03_inbounds.json`, `04_outbounds.json` and `05_routing.json` in `/opt/etc/xray/configs`. It considers exact `full:` names, the apex of `domain:` rules and public /24 through /32 IPv4 destinations of eligible proxy rules. It skips GeoSite, GeoIP, regexes, external lists and client or port conditions. The importer checks proxy selectors and up to eight loopback fallback hops, skipping cycles and direct fallbacks. Xray makes the final egress decision. Exclusions and shared CDN IPs can affect other sites. Receivers see approved public prefixes owned by the primary peer, including its manual advertisements. There is no XKeen label on these routes.
-
-Review up to 512 candidates. By default, full import uses up to 32 unique records including active manual entries. If automatic import becomes unavailable or exceeds this budget, normal mode withdraws imports and retains manual entries. Both snapshot and automatic modes update DNS about once a minute. Refresh the page after a background check to see names missing a usable IPv4 answer. The panel retains the result in memory for up to 150 seconds for the current configuration only.
-
-#### Reducing route count
-
-Under **Advanced settings**, enable **Merge adjacent addresses** to combine exact sibling prefixes down to /24. The estimate uses the current managed addresses. For example, `8.8.8.8/32` and `8.8.8.9/32` become `8.8.8.8/31` only if both addresses are present. Only this publication participates, after destination checks and exclusions.
-
-With merging enabled, full import accepts 64 unique records including active manual entries. The overall panel budget is 64 advertised prefixes after DNS and merging, including ordinary subnets and excluding exit defaults. Two ordinary subnets leave 62 slots. If a background refresh exceeds the budget, only previously advertised routes still fully covered by the new answers remain. Review the result before confirming. **New prefixes may require approval in Headscale or Tailscale.** To revert, reduce the list to the regular limits, disable merging and review the changes.
-
 ### Public routes without an exit node
 
-Since 1.17.0, you can send traffic to selected public IPv4 destinations through a home router while keeping the usual path for other traffic. This uses standard subnet routes on [Headscale](https://headscale.net/stable/ref/routes/) or [Tailscale](https://tailscale.com/docs/features/subnet-routers). Neither an exit node nor App Connector is required. Upgrading the panel preserves existing settings and does not enable sharing.
+Open **Network rules → Route publishing**. A home router and an office router can publish different destinations. Another router or phone can use both sources at once. Unrelated traffic keeps its normal path.
 
-1. **On the router providing access**, open **XKeen → Share through this router → Outbound connection for public addresses**. Keep the existing routing, select an available Keenetic policy or choose a compatible XKeen mode. The choice applies to all incoming public Tailscale traffic, including any clients already using this router as an exit node.
-2. Enable **Advertise routes** and choose **Services and custom addresses → Custom addresses and domains**. Enter up to 32 exact hostnames, public IPv4 addresses or networks from `/24` to `/32`, one per line. A bare address becomes a `/32`. Review the resulting prefixes and confirm. Continue to manage LAN prefixes and manual routes under **Subnets behind this router**.
-3. **On the controller**, approve the prefixes and check access rules. If you use automatic approval, check its scope. New addresses discovered after DNS changes may need approval too.
-4. **On the receiving router**, open **XKeen → Use on this router** and enable **Accept routes**. This client setting applies to eligible subnet routes across the tailnet. For computers and phones behind the router, review **Network rules → Device access** and allow the relevant source or subnets. An active LAN access policy can prevent disabling route acceptance.
-5. Check the destination IP and actual path from a client. Verify access to the intended site and the expected connection for unrelated sites. To undo, disable **Advertise routes** on the source. This withdraws only this group’s advertisements for the current profile. Manual routes, local networks, exit node settings and the shared outbound connection remain in place.
+1. On the publisher, keep system routing or choose an available uplink or Keenetic access policy. Review and apply this choice separately. It applies to all published public addresses on this router and to clients of its exit node if already enabled. Publishing does not require an exit node.
+2. Enter up to 32 exact hostnames, public IPv4 addresses or networks from `/24` to `/32`. Use commas or new lines. Enable sharing, review the resulting prefixes and confirm. Manage local advertisements separately under **Subnets and DNS**.
+3. Check route approval and access rules on the controller, including newly resolved addresses. Avoid duplicate prefixes across sources. Tailscale treats them as alternative paths to the same address.
+4. On the receiver, add the LAN device under **Device access**. In **Route publishing**, select it, enable **Accept public routes**, add one or more sources, review and apply. Turn the switch off to exclude public routes or select **Follow access mode** to restore normal access rules. Local grants and advertisements are independent.
+5. On iPhone, use [ZHeadscale 0.19.0](https://github.com/Zhanchuraev/ZHeadscale/releases/tag/v0.19.0) or later. To publish from the phone, keep the tunnel connected and check which network the phone is using.
 
-**DNS behavior.** The panel queries the router’s system resolver for A records of each exact hostname. Enter `example.com` and `www.example.com` separately. Wildcards, URLs with paths and IPv6 destinations are unsupported here. Routing applies to IP addresses, so unrelated sites sharing a CDN address can follow the same route. A different DNS answer on a client can also leave some requests on their usual path.
+The router refreshes domain IPv4 addresses via DNS. List subdomains separately. CDN answers may differ on the receiver, IPv6 can take another path and sites sharing an IP share its route. The limit is 64 prefixes including local subnets. No default route is added. Ordinary Tailscale clients accepting subnet routes can use approved prefixes without the panel’s per-device controls.
 
-All names must resolve to permitted addresses when saving. While connected, the panel checks again about once a minute. If a lookup fails, it withdraws addresses associated only with that name and checks the name again on the next refresh. Duplicate addresses are merged. The limit is 64 advertised prefixes including manual subnets, excluding exit node default routes. Private and reserved addresses and overlaps with manual advertisements, local interfaces, directly connected networks or peer routes are rejected. If an operator withdraws a managed prefix outside the panel, review and save the list again.
-
-**XKeen.** The forced proxy option uses `xkeen_force`. **XKeen — follow router rules** requires IPv4 Hybrid mode, ordinary `xkeen` chains with TCP REDIRECT and UDP TPROXY, local listeners and one supported default WAN route. The panel checks these conditions. Remote proxy availability still needs an end-to-end check. Explicit destination, port and supported IPSet exceptions use the main WAN. Other traffic has no direct fallback. IPv6 is blocked for this exit. If a check finds XKeen unavailable, the panel blocks the exit. Before that check, explicit exceptions can still go directly.
-
-**Before stopping, restarting or upgrading XKeen**, select and confirm a different suitable outbound connection in the panel. Active references to chains and IP sets can prevent their removal. If direct internet access is unacceptable, first withdraw the routes or move clients to a verified alternative. Check availability again after XKeen starts and reselect the desired mode.
+**Before upgrading from the old integration**, disable service sharing and automatic import in the previous panel, clear old source selections on LAN clients and switch to system routing or a Keenetic policy. The previous version must remove its active rules. Installing the panel leaves third-party services alone.
 
 ### Manual subnets and DNS settings
 
@@ -274,11 +237,11 @@ Use `tailscalekeen awg-status` over SSH for status. For manual recovery over a c
 
 ## Sharing an Entware router with other networking tools
 
-The network rules take into account [XKeen](https://github.com/jameszeroX/XKeen), [XKeen WebUI](https://github.com/umarcheh001/Xkeen-UI), [ZeroTier](https://docs.zerotier.com/route-between-phys-and-virt/), [HydraRoute Neo](https://github.com/Ground-Zerro/HydraRoute/blob/main/Neo/docs/CORE.md) and [NeoFit](https://github.com/pegakmop/neofit).
+The network rules take into account [ZeroTier](https://docs.zerotier.com/route-between-phys-and-virt/), [HydraRoute Neo](https://github.com/Ground-Zerro/HydraRoute/blob/main/Neo/docs/CORE.md) and [NeoFit](https://github.com/pegakmop/neofit).
 
 The panel applies rules without flushing entire netfilter tables. Cleanup checks rule ownership and detects external jumps into managed chains. An interface name or priority alone is insufficient to remove a rule. LAN access rules for Tailscale subnets match the intended outgoing interface.
 
-XKeen, its web UI and ZeroTier were checked on routers. For HydraRoute Neo and NeoFit, isolated tests cover preservation of neighbouring chains, marks and policy routing rules. We did not run full installations of these two packages in the test environment. If subnets overlap or you use custom policies, check the route from a specific LAN device before granting wider access. Keep an independent way to reach the router.
+For HydraRoute Neo and NeoFit, isolated tests cover preservation of neighbouring chains, marks and policy routing rules. We did not run full installations of these two packages in the test environment. If subnets overlap or you use custom policies, check the route from a specific LAN device before granting wider access. Keep an independent way to reach the router.
 
 ## Keenetic integration and internet exit
 
@@ -308,7 +271,7 @@ Confirmation saves the assignment in Keenetic without adding firewall rules. Upg
 
 HTTPS checks originate on the router, bound to its Tailscale interface, and target `www.gstatic.com/generate_204` and `cp.cloudflare.com/`. One HTTP 204 is sufficient. A failure requires two independent network failures or a confirmed offline node with no successful probe. A DNS or certificate error, an unverified route or missing external IPv6 alone will not trigger a switch. Manual checks cannot trigger failover. This verifies IPv4 via the selected exit. Test clients using a separate Keenetic LAN policy from those devices as well.
 
-**Offer this router as an exit node.** Open **Internet access**, enable **Share internet with Tailscale devices**, click **Review and apply**, approve it on the controller and select the router on a second device. The router can either use another exit node or advertise itself as one. The preview shows any related changes. For incoming exit traffic, select system routing, an available WAN, a Keenetic policy or an existing compatible XKeen configuration. With an explicit exit selected, the panel blocks that traffic if the exit becomes unavailable. LAN and private destinations are excluded from this selection.
+**Offer this router as an exit node.** Open **Internet access**, enable **Share internet with Tailscale devices**, click **Review and apply**, approve it on the controller and select the router on a second device. The router can either use another exit node or advertise itself as one. The preview shows any related changes. For incoming exit traffic, select system routing, an available WAN or a Keenetic policy. With an explicit exit selected, the panel blocks that traffic if the exit becomes unavailable. LAN and private destinations are excluded from this selection.
 
 The supported Entware client layout uses `/opt/bin/tailscale`, `/opt/bin/tailscaled`, `S06tailscaled` and `opkgtun0` through `opkgtun15`. Existing supported policy integrations retain ownership of their routing. Fresh installations use dedicated hooks and chains. Conflicts with existing routing rules require review.
 
@@ -411,13 +374,3 @@ go run -mod=vendor ./scripts/buildrelease
 On an ARM64 Linux host with Docker, run `sh tests/no-python.sh` to exercise the installer and CLI in a Python-free container.
 
 Use the Go version pinned by the release workflow when reproducing published files. `dist/` contains the release assets for the router. The router does not need the Go compiler. TailscaleKeen is an independent MIT-licensed project for Keenetic and Netcraze users.
-
-## Domain-based XKeen services
-
-1. The source needs an unauthenticated local XKeen SOCKS5 listener on 127.0.0.1 port 1080. Open **XKeen → Share through this router → Services by domain**, choose a Tailscale recipient and services, then confirm. This feature is off by default. Each router supports one rule.
-2. Check that 10.253.240.0/20 is unused throughout your networks. Approve this route on the source if needed. Other nodes accepting routes may see the service prefix. Only the selected peer can use the relay. Allow TCP 18531 within the tailnet for negotiation and TCP 18532 for router receivers. No WAN port forwarding is required.
-3. In ZHeadscale 0.18 enable XKeen reception, select the source, then enable selected services only. This replaces the public IP list on the phone and keeps LAN selection independent. Peer names using MagicDNS may need to be accessed by IP while the service DNS is active.
-4. On another TailscaleKeen router choose **XKeen → Use on this router**, the source, and one registered online client. Reserve the client's IPv4 address and use this router's LAN IP for DNS. Queries for other names use the local resolver. Existing routing rules remain independent.
-5. Reopen connections and refresh the DNS and TCP counters. Counts reset at restart. Disable reception first, then disable sharing to remove the dedicated rules and service route. Disable a rule before replacing it.
-
-The supported suffix list for YouTube, Instagram and ChatGPT lives in site_dns.go. TCP 80/443 is forwarded by name through XKeen without TLS interception. QUIC requires TCP fallback. Application-specific DNS, cached addresses, third-party hosts and literal IPs may bypass selection. This is split routing without a kill switch. No exit node, Xray configuration changes or Keenetic profile changes are required.

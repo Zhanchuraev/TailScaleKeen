@@ -34,7 +34,7 @@ jobs:
           cp tests/package.json tests/package-lock.json "$deps/"
           npm ci --prefix "$deps" --ignore-scripts --no-audit --no-fund
           NODE_PATH="$deps/node_modules" node --test --test-name-pattern='uses the current form token|header wordmark|appearance menu|overview refresh|system update time|background refresh retains|logout clears|offline client|web configurator' tests/language-browser.cjs
-          NODE_PATH="$deps/node_modules" node --test --test-concurrency=1 tests/serve-browser.cjs tests/client-extra-browser.cjs tests/monitor-browser.cjs tests/profiles-browser.cjs tests/routing-browser.cjs tests/lan-limits-browser.cjs tests/wake-browser.cjs tests/login-help-browser.cjs tests/settings-search-browser.cjs tests/router-menu-browser.cjs tests/device-egress-browser.cjs tests/site-routes-browser.cjs tests/public-routes-browser.cjs tests/xkeen-routes-browser.cjs tests/policy-hook-browser.cjs
+          NODE_PATH="$deps/node_modules" node --test --test-concurrency=1 tests/serve-browser.cjs tests/client-extra-browser.cjs tests/monitor-browser.cjs tests/profiles-browser.cjs tests/routing-browser.cjs tests/lan-limits-browser.cjs tests/wake-browser.cjs tests/login-help-browser.cjs tests/settings-search-browser.cjs tests/router-menu-browser.cjs tests/device-egress-browser.cjs tests/site-routes-browser.cjs tests/public-routes-browser.cjs tests/manual-routes-browser.cjs tests/policy-hook-browser.cjs
       - run: sh -n install.sh && sh -n scripts/S98tailscale-panel
       - run: go run -mod=vendor ./scripts/buildrelease
   verify-arm64:

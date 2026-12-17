@@ -116,7 +116,7 @@ const panelMonitor=(()=>{
     <p class="mon-note">${t('Наличие файлов или интерфейса не подтверждает работу службы или конфликт. Проверяем локальные маршруты, без изменения правил netfilter.','Files and interfaces alone cannot establish service health or conflicts. Local routes are inspected without changing netfilter rules.')}</p>`;
  }
  function integration(i){
-  const names={xkeen:'XKeen',xkeenwebui:'XKeen WebUI',hydraroute:'HydraRoute',zerotier:'ZeroTier',neofit:'NeoFit'};
+  const names={hydraroute:'HydraRoute',zerotier:'ZeroTier',neofit:'NeoFit'};
   const evidence={hook:t('Обработчик','Hook'),service:t('Служба','Service'),binary:t('Программа','Binary'),interface:t('Интерфейс','Interface'),route:t('Маршрут','Route')};
   const overlap=i.state==='overlap';
   return `<div class="mon-check"><strong>${E(names[i.id]||i.id)}</strong><span>${E((i.evidence||[]).map(v=>evidence[v]||v).join(' · ')||'—')}</span>

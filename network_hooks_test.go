@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -127,54 +126,4 @@ func TestStartupLANIgnoresUnmanagedHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	check()
-}
-
-func TestExitReloadOnlyRetriesConfirmedMissingTargets(t *testing.T) {
-	for _, tc := range []struct {
-		name, failure    string
-		recover, success bool
-		writes           int
-	}{
-		{"reload", "iptables v1.4.21: Couldn't load target `xkeen_force':No such file or directory", true, true, 2},
-		{"missing", "No chain/target/match by that name.", false, false, 1},
-		{"foreign", "Couldn't load target 'someone_else':No such file or directory", true, false, 1},
-		{"denied", "permission denied", true, false, 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			n := testNet(t)
-			queries, writes := 0, 0
-			fail := errors.New(tc.failure)
-			n.exec = func(args []string, _ time.Duration, _ bool, _ string) (*RunResult, error) {
-				cmd := strings.Join(args, " ")
-				if strings.Contains(cmd, " -S xkeen_force") {
-					queries++
-					if !tc.recover || queries == 1 {
-						return &RunResult{Code: 1}, nil
-					}
-					if strings.Contains(cmd, " -t nat ") {
-						return &RunResult{Stdout: "-A xkeen_force -j REDIRECT"}, nil
-					}
-					return &RunResult{Stdout: "-A xkeen_force -j TPROXY"}, nil
-				}
-				if strings.Contains(cmd, " -A TSP_EXIT_MARK -p udp -j xkeen_force") {
-					writes++
-					if writes == 1 {
-						return nil, fail
-					}
-					if queries < 3 {
-						t.Fatal("retry without checking both proxy targets")
-					}
-				}
-				if strings.Contains(cmd, exitGuard) || strings.Contains(cmd, " -F xkeen") || strings.Contains(cmd, " -X xkeen") {
-					t.Fatalf("changed guard or foreign chain: %s", cmd)
-				}
-				return &RunResult{}, nil
-			}
-			spec := exitSpec{Family: "4", Tool: "iptables", Source: "100.64.0.0/10", Proxy: true, Enabled: true, NAT: true}
-			err := n.replaceExitRules([]exitSpec{spec})
-			if (err == nil) != tc.success || writes != tc.writes || (err != nil && !errors.Is(err, fail)) {
-				t.Fatalf("writes=%d err=%v", writes, err)
-			}
-		})
-	}
 }

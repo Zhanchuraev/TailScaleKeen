@@ -303,11 +303,6 @@ func (r *keenRouter) collectMonitorRoutes(snap M, read monitorRouteReader) M {
 func (r *keenRouter) monitorIntegrations(zt, overlap bool) []M {
 	evidence := map[string][]string{}
 	for _, marker := range []struct{ id, kind, path string }{
-		{"xkeen", "binary", "/opt/sbin/xkeen"},
-		{"xkeenwebui", "binary", "/opt/sbin/xkeen-ui"},
-		{"xkeenwebui", "service", "/opt/etc/init.d/S99xkeen-ui"},
-		{"xkeenwebui", "service", "/opt/etc/init.d/S99xkeen-ui-umarcheh001"},
-		{"xkeenwebui", "service", "/opt/etc/init.d/xkeen-ui"},
 		{"hydraroute", "service", "/opt/etc/init.d/S99hrneo"},
 		{"hydraroute", "hook", "/opt/etc/ndm/netfilter.d/015-hrneo.sh"},
 		{"hydraroute", "hook", "/opt/etc/ndm/ifstatechanged.d/015-hrneo.sh"},
@@ -328,7 +323,7 @@ func (r *keenRouter) monitorIntegrations(zt, overlap bool) []M {
 		}
 	}
 	out := []M{}
-	for _, id := range []string{"xkeen", "xkeenwebui", "zerotier", "hydraroute", "neofit"} {
+	for _, id := range []string{"zerotier", "hydraroute", "neofit"} {
 		state := "unknown"
 		signs := evidence[id]
 		if len(signs) == 0 {

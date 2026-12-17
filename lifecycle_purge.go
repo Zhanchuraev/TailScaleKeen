@@ -106,7 +106,7 @@ func purgePlan(s *Service) (M, error) {
 	r["scope"] = "Панель, клиент, ключ устройства, настройки, журналы и интеграция Tailscale на этом роутере"
 	r["paths"] = paths
 	r["preserved_helpers"] = helpers
-	r["shared_packages_preserved"] = []string{"Entware", "Python", "curl", "XKeen", "ZeroTier"}
+	r["shared_packages_preserved"] = []string{"Entware", "Python", "curl", "ZeroTier"}
 	r["server_record"] = "Сохранённая запись устройства на сервере Tailscale/Headscale удаляется в его административной консоли."
 	r["external_archives"] = "Пользовательские архивы других программ и копии вне каталогов панели не изменяются."
 	return r, nil

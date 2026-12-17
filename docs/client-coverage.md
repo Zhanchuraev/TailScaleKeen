@@ -87,7 +87,7 @@ Open **Management → Diagnostics → Test a device**. Choose a device, select *
 | Connect the router to Tailscale or Headscale | **Client and panel → Connect to a network**. Select a server and use browser sign-in or an auth key. One network is active at a time. |
 | View status, devices, addresses and traffic | **System monitor** and **Devices**. The router stores notes and links locally. |
 | Advertise or accept subnets, configure SNAT, filtering and DNS acceptance | **Subnets and DNS**. The controller approves announced routes. **Device access** controls which LAN devices behind the router can reach remote subnets. |
-| Share selected public destinations and set a source per LAN device | **XKeen** under **Network rules**. Manage manual destinations, service groups, exclusions, limits and egress. Click a device to edit its source under **Device access**. [Setup](../README.md#choosing-xkeen-services). |
+| Share selected public destinations and set sources per LAN device | **Network rules → Route publishing**. Choose an uplink or Keenetic policy, then publish manual destinations. Set sources on the receiver. [Setup](../README.md#public-routes-without-an-exit-node). |
 | Choose an exit node or offer this router as one | In **Internet access**, click **Suggest an exit node** when nodes are online. Recommendations depend on the network and client. Confirm your selection before switching. |
 | Configure SSH, the web client, device name and netfilter | **Client and panel → Advanced settings**. Tailscale SSH also uses its own access rules. |
 | Send or receive a file | **Files**. Both devices must support Taildrop and belong to the same account. |

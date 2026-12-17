@@ -29,7 +29,7 @@ func lanHasAll(c M) bool {
 }
 
 func lanDynamic(c M) bool {
-	return len(gm(c, "peer_grants")) > 0 || lanHasAll(c) || len(gm(c, "xkeen_sources")) > 0
+	return len(gm(c, "peer_grants")) > 0 || lanHasAll(c) || len(gm(c, "public_sources")) > 0
 }
 
 func lanDenyOnly(c M) bool {

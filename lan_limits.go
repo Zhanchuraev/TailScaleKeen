@@ -45,7 +45,7 @@ func lanLimits(c M, raw any) error {
 		// Reserve space for automatic sources to grow to the policy maximum.
 		// Never discover during a refresh that a new subnet won't fit.
 		n := len(strList(gm(c, "grants")[row]))
-		if lanDeviceMode(c, row) != "manual" || gs(gm(c, "xkeen_sources"), row) != "" {
+		if lanDeviceMode(c, row) != "manual" || len(strList(gm(c, "public_sources")[row])) > 0 {
 			n = 64
 		}
 		extra += n * (len(l.Matches()) - 1)

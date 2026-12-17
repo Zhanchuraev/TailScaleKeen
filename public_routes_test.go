@@ -155,7 +155,7 @@ func TestPublicProfileGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	gm(snap, "prefs")["ControlURL"] = "https://controller.test"
-	writeTestJSON(t, filepath.Join(s.state, "egress.json"), M{"target": "xkeen-rules"})
+	writeTestJSON(t, filepath.Join(s.state, "egress.json"), M{"target": "policy:office"})
 	if err := s.planPublic(p, snap, M{}, M{}); err == nil || err.Error() != publicStale {
 		t.Fatal("stale egress", err)
 	}

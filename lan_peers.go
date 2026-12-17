@@ -78,11 +78,12 @@ func lanBindPeers(c, snap, prior M, local []netip.Prefix) error {
 			}
 		}
 	}
-	for row := range gm(c, "xkeen_sources") {
-		id := gs(gm(c, "xkeen_sources"), row)
+	for row, raw := range gm(c, "public_sources") {
 		self := idOf(gm(snap, "self"))
-		if self == "" || gs(gm(snap, "prefs"), "ControlURL") == "" || id == self || (id != "" && !known[id] && gs(gm(prior, "xkeen_sources"), row) != id) {
-			return E(lanInvalidXkeen, 409)
+		for _, id := range strList(raw) {
+			if self == "" || gs(gm(snap, "prefs"), "ControlURL") == "" || id == self || (!known[id] && !slices.Contains(strList(gm(prior, "public_sources")[row]), id)) {
+				return E(lanInvalidExternal, 409)
+			}
 		}
 	}
 	c["peer_realm"] = realm
@@ -107,8 +108,8 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 	}
 	ids := netSorted(out)
 	sources := map[string]bool{}
-	for row := range gm(c, "xkeen_sources") {
-		if id := gs(gm(c, "xkeen_sources"), row); lanPeerID.MatchString(id) {
+	for _, raw := range gm(c, "public_sources") {
+		for _, id := range strList(raw) {
 			sources[id] = true
 			out["@"+id] = []string{}
 		}
@@ -132,9 +133,6 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 			continue
 		}
 		for _, raw := range strList(peer["PrimaryRoutes"]) {
-			if raw == sitePool {
-				continue
-			} // Reserved for a separately authorized service client.
 			p, e := netPrefix(raw)
 			if e != nil || !p.Addr().Is4() || p.Bits() <= 1 || p != p.Masked() {
 				continue
@@ -158,7 +156,7 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 	}
 	unfiltered := map[string]bool{}
 	for row, raw := range gm(c, "peer_grants") {
-		if _, chosen := gm(c, "xkeen_sources")[row]; !chosen {
+		if _, chosen := gm(c, "public_sources")[row]; !chosen {
 			for _, id := range strList(raw) {
 				unfiltered[id] = true
 			}
@@ -166,7 +164,7 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 	}
 	if all {
 		for row, mode := range gm(c, "device_modes") {
-			if _, chosen := gm(c, "xkeen_sources")[row]; mode == "all" && !chosen {
+			if _, chosen := gm(c, "public_sources")[row]; mode == "all" && !chosen {
 				unfiltered["*"] = true
 			}
 		}
@@ -253,7 +251,7 @@ func lanManagedSubnets(c M) []string {
 
 func lanActiveSubnets(c M) []string {
 	nets := lanManagedSubnets(c)
-	if len(gm(c, "xkeen_sources")) == 0 {
+	if len(gm(c, "public_sources")) == 0 {
 		return netPrefixSort(append(nets, strList(gm(c, "peer_routes")["*"])...))
 	}
 	for _, row := range strList(c["devices"]) {
