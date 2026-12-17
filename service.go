@@ -21,10 +21,11 @@ type Plan struct {
 }
 
 type Service struct {
-	state  string
-	config M
-	tun    string
-	ts     *Tailscale
+	siteManager siteControl
+	state       string
+	config      M
+	tun         string
+	ts          *Tailscale
 
 	devices *Devices
 	jobs    *Jobs
@@ -209,7 +210,7 @@ func (s *Service) dashboard() (M, error) {
 		"tailscale":      snap,
 		"exit_failover":  s.exitInfo(snap),
 		"devices":        devs,
-		"xkeen_lan":      true, "lan_access": lan,
+		"xkeen_sites":    true, "xkeen_lan": true, "lan_access": lan,
 		"xkeen_grants":        lanPublicGrants(lan),
 		"lan_access_revision": lanRevision(lan),
 		"awg_trial":           s.awgPublicTrial(),

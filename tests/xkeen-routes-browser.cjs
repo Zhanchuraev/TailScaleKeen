@@ -18,7 +18,7 @@ let browser;
 before(async()=>{browser=await chromium.launch({channel:process.env.TSK_CHROMIUM_CHANNEL})});
 after(async()=>{await browser?.close()});
 
-async function fixture(t,{width=1024,lang='en',route='xkeen',policy={},settings={},source={},support=true,grants}={}){
+async function fixture(t,{width=1024,lang='en',route='xkeen',policy={},settings={},source={},support=true,sites=false,grants}={}){
  const page=await browser.newPage({viewport:{width,height:820}});
  const errors=[],state={plans:[],applies:[],cancels:[]};
  page.setDefaultTimeout(6500);
@@ -34,14 +34,14 @@ async function fixture(t,{width=1024,lang='en',route='xkeen',policy={},settings=
   return [...new Set(view.catalog.filter(s=>p.services.includes(s.id)).flatMap(s=>s.entries))].sort();
  }
  const dashboard={panel_version:version,config:{auth_source:'Local',tun:'opkgtun8',port:8092},devices:{},jobs:[],system:{},
-  lan_access:lan,lan_access_revision:'lan-1',xkeen_lan:support,xkeen_grants:grants,tailscale:{online:true,backend_state:'Running',version:'1.106.6',
+  lan_access:lan,lan_access_revision:'lan-1',xkeen_sites:sites,xkeen_lan:support,xkeen_grants:grants,tailscale:{online:true,backend_state:'Running',version:'1.106.6',
   health:[],self:{ID:'router'},prefs:{AdvertiseRoutes:['192.168.10.0/24'],RouteAll:true,ExitNodeID:''},peers:[peer,backup]}};
  await page.route('**/*',async r=>{
   const req=r.request(),url=new URL(req.url()),send=(json,status=200)=>r.fulfill({json,status});
   if(url.origin!==origin){errors.push(url.origin);return r.abort()}
   if(url.pathname==='/')return r.fulfill({path:path.join(web,'index.html')});
   if(url.pathname.startsWith('/static/'))return r.fulfill({path:path.join(web,url.pathname.slice(8))});
-  if(url.pathname.startsWith('/api/actions/')){
+  if(url.pathname.startsWith('/api/actions/')||url.pathname==='/api/xkeen-sites'&&req.method()==='POST'){
    assert.equal(req.method(),'POST');
    assert.equal(req.headers()['x-csrf-token'],'fixture');
   }else assert.equal(req.method(),'GET');
@@ -53,6 +53,13 @@ async function fixture(t,{width=1024,lang='en',route='xkeen',policy={},settings=
    case '/api/lan-segments':return send([{id:'br0',name:'LAN',networks:['192.0.2.0/24']}]);
    case '/api/egress':return send({current:{target:'xkeen-rules',label:'XKeen — по правилам роутера'},
     choices:[{id:'xkeen-rules',label:'XKeen — по правилам роутера',kind:'xkeen-rules',available:true}]});
+   case '/api/router-clients':return send([{name:'LAN',ip:'192.168.10.2',mac:'02:00:00:00:00:07',registered:true,online:true}]);
+   case '/api/xkeen-sites':{
+    if(req.method()==='POST')state.sites=req.postDataJSON();
+    const current=state.sites?.mode!=='off'&&state.sites;
+    return send({revision,enabled:!!current,approved:true,active:true,prefix:'10.253.240.0/20',...current,
+      peers:[{name:'Phone <img>',id:peer.ID,ip:peer.TailscaleIPs[0],online:true}]});
+   }
    case '/api/public-routes':
     if(state.waitForRoutes)await state.waitForRoutes;
     return send(view);
@@ -674,3 +681,38 @@ test('Receiver counts saved automatic grants, even without an explicit peer',asy
  await fits(page);
  assert.deepEqual(state.plans,[]);
 });
+
+for(const [width,lang] of [[320,'ru'],[1100,'en']]){
+ test('Selective services require explicit peer and confirmation '+width,async t=>{
+  const {page,state}=await fixture(t,{width,lang,sites:true});
+  await page.waitForSelector('#sites-peer');
+  await fits(page);
+  await page.selectOption('#sites-peer','0');
+  await page.uncheck('#site-setup [name=site1]');
+  page.once('dialog',d=>d.dismiss());
+  await page.click('#site-setup button');
+  assert.equal(state.sites,undefined);
+  page.once('dialog',d=>d.accept());
+  await page.click('#site-setup button');
+  await page.waitForSelector('#sites-off');
+  assert.equal(state.sites.mode,'share');
+  assert.equal(state.sites.peer,peer.ID);
+  assert.equal(state.sites.mask,5);
+  assert.equal(await page.locator('#domain-sites img').count(),0);
+  page.once('dialog',d=>d.accept());
+  await page.click('#sites-off');
+  await page.waitForSelector('#sites-peer');
+  await page.click(toReceive);
+  await page.waitForSelector('#sites-client');
+  await page.selectOption('#sites-peer','0');
+  await page.selectOption('#sites-client','0');
+  page.once('dialog',d=>d.accept());
+  await page.click('#site-setup button');
+  await page.waitForSelector('#sites-off');
+  assert.equal(state.sites.mode,'use');
+  assert.equal(state.sites.ip,'192.168.10.2');
+  assert.equal(state.sites.mask,7);
+  assert.equal(state.plans.length,0);
+  await fits(page);
+ });
+}

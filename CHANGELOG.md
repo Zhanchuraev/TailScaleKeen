@@ -1,5 +1,19 @@
 # Изменения
 
+## 1.21.0
+
+**Русский**
+
+- В разделе XKeen появились «Сервисы по доменам». Выберите получателя и сервисы YouTube, Instagram и ChatGPT. Источник передаёт соединения локальному SOCKS5 по имени сайта. Правила Xray остаются на роутере.
+- Приём доступен в ZHeadscale 0.18 и на второй панели для одного клиента LAN. Добавлены проверка устройства, отдельное подтверждение и счётчики DNS и TCP.
+- Функция по умолчанию выключена. Нужна свободная служебная сеть 10.253.240.0/20. Поддерживаются системный DNS и TCP 80/443. Ограничения и отключение описаны в README.
+
+**English**
+
+- XKeen now supports domain selection for YouTube, Instagram and ChatGPT. Choose one receiving peer. The source passes connections by hostname to its local SOCKS5 listener.
+- Receive in ZHeadscale 0.18 or on another router for one LAN client. Includes peer validation, explicit confirmation and DNS/TCP counters.
+- Off by default. Requires an unused 10.253.240.0/20 service subnet. Supports system DNS and TCP 80/443. See the README for limitations and rollback.
+
 ## 1.20.0
 
 **Русский**

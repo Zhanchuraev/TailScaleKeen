@@ -489,6 +489,8 @@ func (a *App) doGet(r *http.Request) reply {
 		data, err = svc.readOperation("app-connector", nil)
 	case path == "/api/public-routes":
 		data, err = svc.readOperation("public-routes", nil)
+	case path == "/api/xkeen-sites":
+		data, err = svc.siteView()
 	case path == "/api/site-routes":
 		data, err = svc.readOperation("site-routes", nil)
 	case path == "/api/device-egress":
@@ -648,6 +650,8 @@ func (a *App) doPost(r *http.Request) reply {
 		rp := jsonReply(200, M{"ok": true})
 		rp.cookie = clearCookie
 		return rp
+	case path == "/api/xkeen-sites":
+		result, err = svc.siteChange(data)
 	case path == "/api/actions/plan":
 		result, err = svc.plan(data)
 	case path == "/api/awg/generate", path == "/api/awg/export":

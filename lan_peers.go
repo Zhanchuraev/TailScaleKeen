@@ -132,6 +132,9 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 			continue
 		}
 		for _, raw := range strList(peer["PrimaryRoutes"]) {
+			if raw == sitePool {
+				continue
+			} // Reserved for a separately authorized service client.
 			p, e := netPrefix(raw)
 			if e != nil || !p.Addr().Is4() || p.Bits() <= 1 || p != p.Masked() {
 				continue

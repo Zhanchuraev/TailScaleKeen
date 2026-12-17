@@ -433,6 +433,11 @@ func (s *Service) protectPublic(p, snap M) error {
 		return E(publicUnknown, 409)
 	}
 	live := publicLive(snap)
+	if spec, enabled, err := siteLoad(s.sitePath()); err != nil {
+		return err
+	} else if enabled && spec.Mode == "share" && spec.Realm == lanPeerRealm(snap) && slices.Contains(live, sitePool) && !slices.Contains(values, sitePool) {
+		return E("Сначала отключите сервисы по доменам в разделе XKeen.", 409)
+	}
 	for _, owned := range strList(cfg["owned"]) {
 		if slices.Contains(live, owned) && !slices.Contains(values, owned) {
 			return E(publicManaged, 409)

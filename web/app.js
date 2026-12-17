@@ -732,6 +732,83 @@ const publicRoutes=(()=>{
   return !match||Number(match[1])>1||Number(match[1])===1&&Number(match[2])>=17;
  }
  let receiveOpen=false;
+ function domainBox(){
+  return '<section id="domain-sites" class="surface" aria-live="polite"></section>';
+ }
+ let siteRun=0;
+ async function domainView(){
+  const el=$('#domain-sites');
+  if(!el)return;
+  const run=++siteRun, mode=receiveOpen?'use':'share', t=uiText;
+  const title=t("Сервисы по доменам");
+  const head='<div class="section-heading"><h2>'+title+'</h2><button class="icon-button" type="button" aria-label="'+t("Обновить")+'" id="sites-refresh">'+icon('refresh')+'</button></div>';
+  el.innerHTML=head+'<p class="muted small">'+t("Загрузка…")+'</p>';
+  const names=['YouTube','Instagram','ChatGPT'];
+  try{
+   const state=await api('/api/xkeen-sites');
+   if(!el.isConnected||run!==siteRun)return;
+   if(!Array.isArray(state.peers)||!state.revision)throw malformed();
+   let html=head;
+   const peer=state.peers.find(p=>p.id===state.peer);
+   const name=p=>[p?.name,p?.ip].filter(Boolean).join(' · ');
+   let clients=[];
+   if(state.enabled){
+    const ready=state.active&&state.approved;
+    const label=ready?t("Включено"):state.active?t("Ожидается одобрение подсети в Headscale"):t("Приостановлено");
+    html+='<p><span class="'+(ready?'exit-ok':'exit-warning')+'">'+label+'</span> · '+names.filter((_,i)=>state.mask&(1<<i)).join(', ')+'</p>';
+    html+='<p>'+E(state.mode==='share'?t("Получатель"):t("Источник"))+' · <bdi>'+E(name(peer)||state.peer)+'</bdi>'+(peer&&!peer.online?' · '+t("Не в сети"):'')+(state.mode==='use'?' → <bdi>'+E(state.ip)+'</bdi>':'')+'</p>';
+    if(state.error)html+='<p class="error">'+E(t(state.error))+'</p>';
+    html+='<p class="muted small">'+t("Служебная сеть")+' '+E(state.prefix)+' · DNS '+Number(state.queries||0)+' · TCP '+Number(state.connections||0)+' · '+t("Ошибки")+' '+Number(state.failures||0)+'</p>';
+    html+='<div class="actions"><button type="button" class="secondary" id="sites-off">'+t("Отключить сервисы")+'</button></div>';
+   }else{
+    html+='<p class="muted">'+(mode==='share'?t("Выберите получателя. Роутер направит выбранные домены в локальный SOCKS XKeen. Остальные маршруты останутся прежними."):t("Выберите роутер с XKeen и одного клиента с DNS этого роутера. На источнике разрешите доступ этому роутеру."))+'</p>';
+    if(mode==='use'){
+     clients=(await api('/api/router-clients')).filter(c=>c.online&&c.registered&&c.ip&&c.mac);
+     if(!el.isConnected||run!==siteRun)return;
+    }
+    const select=(id,label,options)=>'<label class="site-picker"><span>'+label+'</span><select id="'+id+'" required><option value="">'+t("Выберите устройство")+'</option>'+options.map((text,i)=>'<option value="'+i+'">'+E(text)+'</option>').join('')+'</select></label>';
+    html+='<form id="site-setup">'+select('sites-peer',mode==='share'?t("Получатель"):t("Источник"),state.peers.map(p=>name(p)+(p.online?'':' · '+t("Не в сети"))));
+    if(mode==='use')html+=select('sites-client',t("Клиент роутера"),clients.map(c=>[c.name,c.ip].filter(Boolean).join(' · ')));
+    html+='<div class="site-switches">'+names.map((n,i)=>check('site'+i,n,'',true)).join('')+'</div>';
+    html+='<p class="muted small">'+t("Нужны ZHeadscale 0.18 или TailscaleKeen 1.21 и системный DNS. Поддерживаются TCP 80 и 443.")+'</p>';
+    html+='<div class="actions"><button class="primary" type="submit">'+(mode==='share'?t("Разрешить доступ"):t("Использовать сервисы"))+'</button></div></form>';
+   }
+   el.innerHTML=html;
+   $('#sites-refresh').onclick=domainView;
+   const submit=async payload=>{
+    const button=$('#sites-off')||$('#site-setup button');
+    if(!button||button.disabled)return;
+    button.disabled=true;
+    try{
+     await api('/api/xkeen-sites',{...payload,revision:state.revision,confirm:true});
+     toast(payload.mode==='off'?t("Сервисы отключены"):t("Настройки сохранены"));
+     await domainView();
+    }catch(error){toast(error.message,true)}finally{button.disabled=false}
+   };
+   if(state.enabled){
+    $('#sites-off').onclick=()=>{
+     if(confirm(t("Отключить сервисы и удалить связанное правило? Текущие соединения прервутся.")))void submit({mode:'off'});
+    };
+   }else{
+    $('#site-setup').onsubmit=event=>{
+     event.preventDefault();
+     const remote=state.peers[Number($('#sites-peer').value)];
+     const client=mode==='use'?clients[Number($('#sites-client').value)]:null;
+     const mask=names.reduce((a,n,i)=>a|($('input[name="site'+i+'"]',el).checked?1<<i:0),0);
+     if(!mask){toast(t("Выберите хотя бы один сервис."),true);return}
+     if(!remote||mode==='use'&&!client)return;
+     const question=mode==='share'?t("Опубликовать служебную сеть 10.253.240.0/20 и разрешить выбранному устройству доступ через XKeen?"):t("Обрабатывать DNS этого клиента на роутере и передавать выбранные соединения источнику?");
+     if(!confirm([question,name(remote),client?.ip,names.filter((_,i)=>mask&(1<<i)).join(', ')].filter(Boolean).join('\n')))return;
+     void submit({mode,peer:remote.id,peer_ip:remote.ip,mask,ip:client?.ip,mac:client?.mac});
+    };
+   }
+  }catch(error){
+   if(run!==siteRun||!el.isConnected)return;
+   el.innerHTML=head+'<p class="error">'+E(error.message)+'</p>';
+   $('#sites-refresh').onclick=domainView;
+  }
+ }
+
  function xkeenView(){
   const directions=supported()?`<div class="serve-tabs xkeen-tabs" role="group" aria-label="${uiText("Направление маршрутов")}">
     <button type="button" id="xkeen-to-share" aria-controls="public-routes" aria-pressed="${!receiveOpen}">
@@ -741,7 +818,7 @@ const publicRoutes=(()=>{
      ${uiText("Использовать на этом роутере")}<small id="xkeen-accept-state"></small>
     </button>
    </div>`:'';
-  return intro('XKeen',uiText("Через Tailscale идут только выбранные адреса. Включать Exit Node не нужно."))+directions+view(true);
+  return intro('XKeen',uiText("Через Tailscale идут только выбранные адреса. Включать Exit Node не нужно."))+directions+(data.xkeen_sites===true?domainBox():'')+view(true);
  }
  function showDirection(receive){
   if(!$('#xkeen-to-share'))return;
@@ -750,6 +827,7 @@ const publicRoutes=(()=>{
   $('#xkeen-to-receive').setAttribute('aria-pressed',String(receive));
   $('#public-routes').hidden=receive;
   $('#xkeen-incoming').hidden=!receive;
+  if($('#domain-sites'))void domainView();
  }
  function routeCount(n){
   const form=new Intl.PluralRules(panelLanguage).select(n);
@@ -1309,6 +1387,7 @@ const publicRoutes=(()=>{
    void load();
   };
   if($('#xkeen-to-receive')){
+   if($('#domain-sites'))void domainView();
    $('#xkeen-to-receive').onclick=()=>showDirection(true);
    $('#xkeen-to-share').onclick=()=>showDirection(false);
    setAccept(null);

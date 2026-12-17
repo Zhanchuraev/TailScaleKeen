@@ -110,6 +110,8 @@ func main() {
 	// that worker's receipt while it holds the shared operation lock.
 	svc.jobs.recoverPending()
 	exitCtx, stopExit := context.WithCancel(context.Background())
+	sitesDone := make(chan struct{})
+	go func() { defer close(sitesDone); svc.watchSites(exitCtx) }()
 	publicDone := make(chan struct{})
 	go func() { defer close(publicDone); svc.watchPublic(exitCtx) }()
 	exitDone := make(chan struct{})
@@ -137,5 +139,6 @@ func main() {
 	svc.jobs.lock.Unlock()
 	<-finished
 	<-exitDone
+	<-sitesDone
 	<-publicDone
 }

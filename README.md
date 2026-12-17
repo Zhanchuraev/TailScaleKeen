@@ -411,3 +411,13 @@ go run -mod=vendor ./scripts/buildrelease
 On an ARM64 Linux host with Docker, run `sh tests/no-python.sh` to exercise the installer and CLI in a Python-free container.
 
 Use the Go version pinned by the release workflow when reproducing published files. `dist/` contains the release assets for the router. The router does not need the Go compiler. TailscaleKeen is an independent MIT-licensed project for Keenetic and Netcraze users.
+
+## Domain-based XKeen services
+
+1. The source needs an unauthenticated local XKeen SOCKS5 listener on 127.0.0.1 port 1080. Open **XKeen → Share through this router → Services by domain**, choose a Tailscale recipient and services, then confirm. This feature is off by default. Each router supports one rule.
+2. Check that 10.253.240.0/20 is unused throughout your networks. Approve this route on the source if needed. Other nodes accepting routes may see the service prefix. Only the selected peer can use the relay. Allow TCP 18531 within the tailnet for negotiation and TCP 18532 for router receivers. No WAN port forwarding is required.
+3. In ZHeadscale 0.18 enable XKeen reception, select the source, then enable selected services only. This replaces the public IP list on the phone and keeps LAN selection independent. Peer names using MagicDNS may need to be accessed by IP while the service DNS is active.
+4. On another TailscaleKeen router choose **XKeen → Use on this router**, the source, and one registered online client. Reserve the client's IPv4 address and use this router's LAN IP for DNS. Queries for other names use the local resolver. Existing routing rules remain independent.
+5. Reopen connections and refresh the DNS and TCP counters. Counts reset at restart. Disable reception first, then disable sharing to remove the dedicated rules and service route. Disable a rule before replacing it.
+
+The supported suffix list for YouTube, Instagram and ChatGPT lives in site_dns.go. TCP 80/443 is forwarded by name through XKeen without TLS interception. QUIC requires TCP fallback. Application-specific DNS, cached addresses, third-party hosts and literal IPs may bypass selection. This is split routing without a kill switch. No exit node, Xray configuration changes or Keenetic profile changes are required.

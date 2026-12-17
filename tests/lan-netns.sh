@@ -67,6 +67,8 @@ foreign_state() {
     ip rule show | grep -E 'fwmark (0x400/0xff00|0x80000/0xff0000)'
 }
 foreign_state > /run/tailscalekeen-test/neighbours.expected
+TSK_PACKET_NAMESPACE=1 "$TSK_PACKET_TEST" -test.run '^TestSitePacketNamespace$'
+if iptables-save | grep -q 'tailscalekeen-sites-v1'; then exit 1; fi
 TSK_PACKET_NAMESPACE=1 "$TSK_PACKET_TEST" -test.run '^TestNativeLANPacketNamespace$'
 
 # Simulate Tailscale adding an external exit node to the same route table.

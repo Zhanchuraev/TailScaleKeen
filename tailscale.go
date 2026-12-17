@@ -22,6 +22,7 @@ var peerKeys = []string{
 }
 
 var selfKeys = []string{
+	"PrimaryRoutes",
 	"ID", "HostName", "DNSName", "OS", "TailscaleIPs", "RxBytes", "TxBytes", "ExitNodeOption", "Tags", "KeyExpiry", "Expired",
 }
 

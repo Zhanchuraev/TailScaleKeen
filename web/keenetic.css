@@ -949,3 +949,14 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
  #device-egress-list li>button{justify-self:start}
  #device-egress-form label{max-width:100%;flex-basis:100%}
 }
+
+/* Selective services use the same section, label and action styles as routes. */
+#domain-sites{max-width:760px;margin:0 0 24px;overflow-wrap:anywhere}
+#domain-sites p{line-height:1.55;margin:8px 0 14px}
+#site-setup{max-width:530px}
+.site-picker{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,2fr);gap:12px;align-items:center;margin:16px 0}
+.site-picker select{min-width:0;width:100%;text-overflow:ellipsis}
+.site-switches{display:grid;gap:0}
+.site-switches .check-row{margin:0;min-height:44px}
+.site-switches small:empty{display:none}
+@media(max-width:540px){.site-picker{grid-template-columns:minmax(0,1fr);gap:6px}}
