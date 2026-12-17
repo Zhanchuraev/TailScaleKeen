@@ -41,6 +41,7 @@ var staticFiles = map[string]string{
 	"i18n.js":          "text/javascript; charset=utf-8",
 	"app.js":           "text/javascript; charset=utf-8",
 	"app.css":          "text/css; charset=utf-8",
+	"publication.js":   "text/javascript; charset=utf-8",
 	"routing.js":       "text/javascript; charset=utf-8",
 	"routing.css":      "text/css; charset=utf-8",
 	"profiles.js":      "text/javascript; charset=utf-8",

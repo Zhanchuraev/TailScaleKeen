@@ -881,3 +881,64 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
 .site-switches .check-row{margin:0;min-height:44px}
 .site-switches small:empty{display:none}
 @media(max-width:540px){.site-picker{grid-template-columns:minmax(0,1fr);gap:6px}}
+
+/* Tailscale publications follow the router's tables and outlined editors. */
+#route-directions.publication { container: publication / inline-size; padding: 0 0 22px; }
+.publication [hidden] {display:none!important}
+.publication .pub-tabs {display:flex;flex-wrap:wrap;margin:0 0 25px;border-bottom:1px solid var(--line)}
+.pub-tabs button {color:var(--muted);font-size:16px;line-height:24px;padding:8px 14px;min-height:44px;
+ border:0;border-bottom:2px solid transparent;border-radius:0;margin-bottom:-1px}
+.pub-tabs button[aria-selected=true] {border-color:var(--blue);color:var(--text)}
+.pub-tools {display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.pub-tools + .pub-table {margin-top:22px}
+.pub-empty {margin:22px 0 16px;padding:18px 12px;border-block:1px solid var(--line)}
+.publication .pub-table {width:100%;margin-bottom:14px;border-collapse:collapse;table-layout:auto;font-variant-numeric:tabular-nums}
+.pub-table :is(td,th) {padding:12px 16px;height:48px;line-height:21px;text-align:left;overflow-wrap:anywhere;border-bottom:1px solid var(--line);white-space:normal}
+.pub-table th {background:var(--table-head);font-weight:500}
+.pub-table tr:hover td {background:color-mix(in srgb,var(--raised) 42%,var(--bg))}
+.pub-table td .check-row {padding:0;min-height:28px}
+.pub-table .text-link {text-align:left;min-height:26px;white-space:normal;overflow-wrap:anywhere}
+.pub-table td:last-child:not(:nth-child(2)) {width:18%}
+.pub-table small,.pub-options small {display:block;color:var(--muted);font-size:12px}
+.pub-count {margin:12px 0 0;font-variant-numeric:tabular-nums}
+.publication .pub-live-heading {display:flex;gap:14px;justify-content:space-between;align-items:center;margin-top:30px}
+#route-directions .pub-live-heading h2{margin-bottom:0}
+#pub-live {margin-top:12px}
+.pub-policy {padding:18px 0 0;margin-top:24px;border-top:1px solid var(--line)}
+.pub-policy summary {cursor:pointer;color:var(--link);font-size:15px}
+.pub-policy #egress-section {margin-top:16px}
+.pub-policy #egress-section h3 {display:none}
+.pub-policy #egress-section .outlined-field {width:min(352px,100%);margin-top:24px}
+.page-publish .publication #route-receive {padding:0;margin:0;border-top:0}
+.publication .pub-dialog {width:min(600px,calc(100vw - 32px));max-height:calc(100dvh - 40px);padding:32px;
+ color:var(--text);background:var(--bg);overflow:auto;overscroll-behavior:contain}
+.pub-dialog .dialog-head {margin:0 0 16px;align-items:start}
+.pub-dialog .outlined-field {max-width:none;margin:20px 0 0}
+.pub-dialog textarea {min-height:150px;resize:vertical;line-height:22px}
+.pub-dialog input[type=file] {width:100%;max-width:100%;padding:6px}
+.pub-dialog .dialog-actions {margin-top:20px}
+.pub-options {max-height:24vh;overflow-y:auto;border-block:1px solid var(--line);margin:14px 0 20px}
+.pub-options label {display:flex;align-items:center;gap:12px;min-height:44px;padding:6px 8px;cursor:pointer;margin:0;color:var(--text);overflow-wrap:anywhere}
+.pub-options label:hover {background:var(--raised)}
+.pub-options input[type=checkbox] {appearance:auto;width:17px;height:17px;accent-color:var(--blue)}
+.pub-options input[type=checkbox]::before,.pub-options input[type=checkbox]::after {display:none}
+.pub-options input[type=checkbox]:focus-visible {outline:2px solid var(--blue);outline-offset:3px}
+@container publication (max-width:720px) {
+ .pub-tabs button {font-size:14px;padding:6px 8px}
+ .pub-tools {gap:8px}
+ .pub-table,.pub-table tbody {display:block}
+ .pub-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .pub-table tr {display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line)}
+ .publication .pub-table td {height:auto;padding:0;border:0;width:auto;min-width:0}
+ .pub-table td:nth-child(2) {flex:1 1 60%}
+ .publication .pub-table td:last-child:not(:nth-child(2)) {margin-left:auto;width:auto}
+ .publication .pub-table .pub-tools {gap:4px 14px}
+ .publication .pub-tools .text-link {white-space:nowrap;min-height:40px}
+ .publication .pub-live-heading {flex-wrap:nowrap}
+ .publication .pub-live-heading h2 {min-width:0}
+ .pub-table .text-link {min-height:36px}
+ .pub-table td[data-label]::before {content:attr(data-label) " ";color:var(--muted);font-size:12px}
+ .pub-table .check-row {min-height:38px}
+ .pub-dialog .dialog-actions {flex-wrap:wrap}
+ .publication .pub-dialog {padding:20px}
+}

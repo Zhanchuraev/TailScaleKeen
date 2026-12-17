@@ -26,6 +26,7 @@ function initSettingsSearch(){
   ['routes','#routes-form','Маршруты подсетей','advertise routes subnet опубликовать раздача подсети маршрутов'],
   ['routes','[name=accept_routes]','Принимать маршруты','accept routes приём маршрутов других устройств'],
   ['publish','h1','Публикация маршрутов','advertise routes публикация публичные домены список ipv4 опубликовать'],
+  ['publish','#pub-dns','Маршруты DNS','списки доменов domains lists'],
   ['publish','#public-routes','Раздавать маршруты','точные домены ip sites domains manually внешние адреса подсети'],
   ['publish','#route-receive','Принимать внешние маршруты','источник приём source receive external routes'],
   ['publish','#egress-section','Выход для внешних адресов','провайдер policy выход публичных маршрутов'],
@@ -94,6 +95,7 @@ function initSettingsSearch(){
   select(0);
  }
  function focusTarget(item){
+  if(item.page==='publish')publicationPanel.focus(item.selector);
   if(item.page==='peers'&&item.selector==='#router-clients-tab')$('#router-clients-tab')?.click();
   if(item.page==='peers'&&item.selector==='#peer-search')$('#tailscale-clients-tab')?.click();
   const main=$('#main'),target=$(item.selector,main)||$('h1',main)||main;

@@ -159,7 +159,7 @@ func (s *Service) publicConfig(snap M) (M, error) {
 	if legacyAuto(cfg) {
 		return nil, E(legacyReason, 409)
 	}
-	if _, err := publicInputs(cfg["entries"]); err != nil {
+	if _, err := catalogEntries(cfg); err != nil {
 		return nil, E(publicUnknown, 409)
 	}
 	rows, ok := netStrings(cfg["owned"])
@@ -189,26 +189,35 @@ func (s *Service) publicView(snap M) (M, error) {
 		"entries": cfg["entries"], "owned": cfg["owned"], "enabled": gb(cfg, "enabled"), "drift": drift, "pending": cfg["pending"] != nil, "degraded": gb(cfg, "degraded"),
 		"accept": gb(gm(snap, "prefs"), "RouteAll"), "lan_required": s.checkLANSettings(M{"accept_routes": false}, snap) != nil}
 	view["input_revision"] = policyRevision(M{"realm": lanPeerRealm(snap), "settings": cfg, "prefs": gm(snap, "prefs")})
+	view["catalog"] = cfg["catalog"]
+	view["live"] = live
 	s.publicDNS.include(cfg, view)
 	return view, nil
 }
 
 func (s *Service) planPublic(p, snap, record, preview M) error {
-	entries, err := publicInputs(p["entries"])
+	entries, err := catalogEntries(p)
+	if err != nil {
+		return err
+	}
+	_, catalog := p["catalog"]
 	enabled, ok := p["enabled"].(bool)
-	if err != nil || !ok || len(p) != 3 || enabled && len(entries) == 0 {
+	if !ok || !catalog && len(p) != 3 || catalog && len(p) != 4 || enabled && len(entries) == 0 {
 		return E(publicInvalid)
 	}
 	view, err := s.publicView(snap)
 	if err != nil {
 		return err
 	}
-	if gs(p, "revision") != gs(view, "revision") {
+	if gs(p, "revision") != gs(view, "revision") || !catalog && view["catalog"] != nil {
 		return E(publicStale, 409)
 	}
 	var prefixes []netip.Prefix
 	if enabled {
 		prefixes, err = publicResolve(entries, net.DefaultResolver.LookupNetIP)
+		if catalog && err != nil && err.Error() == publicInvalid {
+			return E(catalogRoutes)
+		}
 		if err != nil {
 			return err
 		}
@@ -216,7 +225,20 @@ func (s *Service) planPublic(p, snap, record, preview M) error {
 			return err
 		}
 	}
-	return s.publicChange(snap, entries, prefixes, enabled, false, record, preview)
+	if err = s.publicChange(snap, entries, prefixes, enabled, false, record, preview); err != nil {
+		if catalog && err.Error() == publicInvalid {
+			return E(catalogRoutes)
+		}
+		return err
+	}
+	if catalog {
+		gm(record, "route_after")["catalog"] = p["catalog"]
+		if preview != nil {
+			preview["catalog"] = p["catalog"]
+			preview["changes"] = append(preview["changes"].([]M), M{"name": "Записи и списки", "before": catalogLabels(view["catalog"]), "after": catalogLabels(p["catalog"])})
+		}
+	}
+	return nil
 }
 func (s *Service) publicChange(snap M, entries []string, prefixes []netip.Prefix, enabled, degraded bool, record, preview M) error {
 	cfg, err := s.publicConfig(snap)
@@ -243,6 +265,9 @@ func (s *Service) publicChange(snap M, entries []string, prefixes []netip.Prefix
 	slices.Sort(owned)
 	record["route_before"] = cfg
 	record["route_after"] = M{"realm": lanPeerRealm(snap), "entries": entries, "enabled": enabled, "owned": owned, "degraded": degraded}
+	if cfg["catalog"] != nil {
+		gm(record, "route_after")["catalog"] = cfg["catalog"]
+	}
 	record["route_desired"] = desired
 	if preview != nil {
 		preview["message"] = publicWarning
@@ -263,6 +288,9 @@ func (s *Service) applyPublic(record M) (M, error) {
 		return nil, err
 	}
 	after := gm(record, "route_after")
+	if _, err = catalogEntries(after); err != nil {
+		return nil, err
+	}
 	if gs(after, "realm") != lanPeerRealm(snap) || policyRevision(gm(snap, "prefs")) != gs(record, "prefs_revision") || policyRevision(cfg) != policyRevision(gm(record, "route_before")) {
 		return nil, E(publicStale, 409)
 	}
@@ -413,6 +441,10 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	// A shared timeout must not withdraw every name left in the queue.
+	if deadline.Err() != nil {
+		return deadline.Err()
+	}
 	targets, err = publicResolve(healthy, lookup)
 	if err != nil {
 		return err
@@ -420,6 +452,9 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 	r := M{"prefs_revision": policyRevision(gm(snap, "prefs"))}
 	if err = s.publicChange(snap, entries, targets, true, degraded, r, nil); err != nil {
 		return err
+	}
+	if !netEqual(gm(r, "route_before"), cfg) {
+		return E(publicStale, 409)
 	}
 	if netEqual(gm(r, "route_after"), cfg) {
 		s.publicDNS.update(cfg, answers)

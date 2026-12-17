@@ -11,18 +11,26 @@ let browser;
 before(async()=>{browser=await chromium.launch({channel:process.env.TSK_CHROMIUM_CHANNEL})});
 after(async()=>{await browser?.close()});
 
-async function fixture(t,{width=1280,lang='en',version='1.17.0',overrides={},status=200,publish=false}={}){
+async function fixture(t,{width=1280,lang='en',version='1.17.0',overrides={},status=200,publish=false,catalog=false}={}){
  const page=await browser.newPage({viewport:{width,height:820}});
  page.setDefaultTimeout(5000);
  const state={network:'self',reads:0,egress:0,plans:[],applies:[],cancels:[],polls:0,status};
  const view={revision,input_revision:revision,enabled:false,entries:[],owned:[],accept:false,lan_required:false,
   drift:false,degraded:false,pending:false,...overrides};
+ if(catalog)Object.assign(view,{live:view.owned,catalog:null,...overrides});
  const prefs={AdvertiseRoutes:['0.0.0.0/0','::/0','192.168.10.0/24',...(view.owned||[])],
   RouteAll:view.accept,NoSNAT:false,StatefulFiltering:false,ExitNodeID:''};
  const row='192.168.10.5 02:00:00:00:00:05';
  const extra=publish?{route_sources:true,lan_access_revision:revision,lan_access:{
    mode:'selected',devices:[row],bridges:['br0'],device_modes:{[row]:'manual'},
    grants:{[row]:['192.168.7.0/24']},subnets:['192.168.7.0/24']}}:{};
+ if(catalog){
+  extra.route_catalog=true;
+  const second='192.168.10.6 02:00:00:00:00:06';
+  extra.lan_access.devices.push(second);
+  extra.lan_access.grants[second]=['192.168.7.0/24'];
+  extra.lan_access.device_modes[second]='manual';
+ }
  const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  t.after(async()=>{await page.context().close();assert.deepEqual(errors,[])});
@@ -65,6 +73,10 @@ async function fixture(t,{width=1280,lang='en',version='1.17.0',overrides={},sta
       {name:'Список адресов и доменов',before:view.entries,after:state.mismatch?['wrong.example.org']:body.params.entries},
       {name:'Объявляемые подсети',before,after}];
     }
+    if(body.params.catalog){
+     response.catalog=state.badCatalog?[]:body.params.catalog;
+     response.changes.push({name:'Записи и списки',before:[],after:[]});
+    }
     return send(response);
    }
    case '/api/actions/cancel':state.cancels.push(req.postDataJSON());return send({});
@@ -75,6 +87,7 @@ async function fixture(t,{width=1280,lang='en',version='1.17.0',overrides={},sta
      prefs.AdvertiseRoutes=prefs.AdvertiseRoutes.filter(x=>!view.owned.includes(x));
      Object.assign(view,params,{revision:String(state.applies.length+1).repeat(64),owned:params.enabled?['1.1.1.1/32']:[]});
      prefs.AdvertiseRoutes.push(...view.owned);
+     view.live=view.owned;
     }
     if(action==='egress')view.revision='9'.repeat(64);
     if(state.lost)return r.abort('failed');

@@ -13,23 +13,27 @@ import (
 // resolver request. No server, peer or proxy names are exported. Only names
 // already in the active publication can be reported to its owner.
 type publicationDNS struct {
-	mu       sync.Mutex
-	revision string
-	at       time.Time
-	checked  int
-	missing  []string
+	mu        sync.Mutex
+	revision  string
+	at        time.Time
+	checked   int
+	missing   []string
+	addresses map[string][]string
 }
 
-type publicAnswers map[string]bool
+type publicAnswers map[string][]string
 
 func (observed publicAnswers) watch(active []string, lookup routeLookup) routeLookup {
 	return func(ctx context.Context, network, name string) ([]netip.Addr, error) {
 		ips, e := lookup(ctx, network, name)
 		host := strings.TrimSuffix(name, ".")
 		if network == "ip4" && slices.Contains(active, host) && host != "" && siteDomain(host) == host {
-			observed[host] = e == nil && len(ips) > 0 && !slices.ContainsFunc(ips, func(ip netip.Addr) bool {
-				return !publicPrefix(netip.PrefixFrom(ip.Unmap(), 32))
-			})
+			observed[host] = nil
+			if e == nil && len(ips) > 0 && len(ips) <= 64 && !slices.ContainsFunc(ips, func(ip netip.Addr) bool { return !publicPrefix(netip.PrefixFrom(ip.Unmap(), 32)) }) {
+				for _, ip := range ips {
+					observed[host] = append(observed[host], ip.Unmap().String())
+				}
+			}
 		}
 		return ips, e
 	}
@@ -37,8 +41,8 @@ func (observed publicAnswers) watch(active []string, lookup routeLookup) routeLo
 
 func (d *publicationDNS) update(cfg M, answers publicAnswers) {
 	missing := []string{}
-	for name, ok := range answers {
-		if !ok {
+	for name, ips := range answers {
+		if len(ips) == 0 {
 			missing = append(missing, name)
 		}
 	}
@@ -49,6 +53,7 @@ func (d *publicationDNS) update(cfg M, answers publicAnswers) {
 	d.revision = policyRevision(cfg)
 	d.checked = len(answers)
 	d.missing = missing
+	d.addresses = answers
 }
 
 func (d *publicationDNS) include(cfg, view M) {
@@ -58,5 +63,6 @@ func (d *publicationDNS) include(cfg, view M) {
 		return
 	}
 	view["dns_checked"] = d.checked
+	view["dns_addresses"] = d.addresses
 	view["dns_missing"] = slices.Clone(d.missing)
 }

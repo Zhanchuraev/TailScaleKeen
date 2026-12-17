@@ -731,6 +731,7 @@ const publicRoutes=(()=>{
   return !match||Number(match[1])>1||Number(match[1])===1&&Number(match[2])>=17;
  }
  function publishView(){
+  if(data.route_catalog)return publicationPanel.view();
   return intro(uiText("Публикация маршрутов"),uiText("Направляйте трафик к выбранным адресам через нужный роутер или телефон без Exit Node."))+
    `<div class="split" id="route-directions">
    <section class="surface" id="public-routes" aria-labelledby="public-title">
@@ -761,6 +762,10 @@ const publicRoutes=(()=>{
   const peers=new Map(data.tailscale.peers.filter(p=>p.ID&&p.ID!==data.tailscale.self.ID).map(p=>[String(p.ID),p]));
   const name=id=>peers.get(id)?.HostName||'#'+id;
   const draft=new Map(Object.entries(state.public_sources||{}));
+  if(data.route_catalog){
+   publicationPanel.receive(root,state,revision,devices,peers,name);
+   return;
+  }
   const rows=devices.map((row,i)=>`<option value="${i}">${E(row.split(' ')[0])}</option>`).join('');
   root.innerHTML=`<form id="receiver-form"><label>${uiText("Устройство в локальной сети")}<select name="client">${rows}</select></label>
    <div id="receiver-fields"></div><div class="form-actions"><button type="submit">${uiText("Сохранить приём")}</button>
@@ -926,9 +931,9 @@ const publicRoutes=(()=>{
   box.disabled=required&&state.accept;
   $('[type=submit]',form).disabled=box.disabled;
  }
- function entriesOf(text){
+ function entriesOf(text,max=32){
   const lines=text.split(/[,\n]+/).map(x=>x.trim()).filter(Boolean);
-  if(lines.length>32)return null;
+  if(lines.length>max)return null;
   const unique=new Set();
   for(const raw of lines){
    if(/[^a-zA-Z0-9./-]/.test(raw))return null;
@@ -948,7 +953,8 @@ const publicRoutes=(()=>{
  }
  function matches(params,preview){
   const changes=preview?.changes;
-  if(!preview?.id||!Array.isArray(changes)||changes.length!==3)return false;
+  if(!preview?.id||!Array.isArray(changes)||changes.length!==(params.catalog?4:3))return false;
+  if(params.catalog&&(changes[3]?.name!=='Записи и списки'||!publicationPanel.matches(preview.catalog,params.catalog)))return false;
   const [toggle,entries,announced]=changes;
   return toggle?.name==='Раздавать маршруты'&&toggle.after===params.enabled&&
    entries?.name==='Список адресов и доменов'&&JSON.stringify(entries.after)===JSON.stringify(params.entries)&&
@@ -967,7 +973,11 @@ const publicRoutes=(()=>{
   if(state.pending)warnings.push(uiText("Результат предыдущей записи неизвестен. Сверьте маршруты перед повторным применением."));
   if(state.drift)warnings.push(uiText("Объявленные маршруты изменены вне панели. Проверьте список и примените нужные настройки."));
   if(state.degraded)warnings.push(uiText("Не удалось обновить адреса по DNS. Проверьте домены и соединение."));
-  if(items(state.dns_missing,32)&&state.dns_missing.length)warnings.push('DNS · '+state.dns_missing.map(E).join(', '));
+  if(items(state.dns_missing,64)&&state.dns_missing.length)warnings.push('DNS · '+state.dns_missing.map(E).join(', '));
+  if(page==='publish'&&data.route_catalog){
+   publicationPanel.draw(root,state,warnings,entriesOf);
+   return;
+  }
   root.innerHTML=`<form id="public-routes-form">
    ${check('enabled',uiText("Раздавать маршруты"),uiText("Предоставить доступ к выбранным адресам через этот роутер без раздачи всего интернета."),state.enabled)}
    <label>${uiText("Список адресов и доменов")}<textarea name="entries" rows="4" placeholder="example.org&#10;1.1.1.1&#10;8.8.8.0/24" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="public-help public-error">${E(state.entries.join('\n'))}</textarea></label>
@@ -1014,6 +1024,7 @@ const publicRoutes=(()=>{
   const status=$('#public-status'),error=$('#public-error'),button=$('#public-refresh');
   settingsEditors.delete('public-routes-form');
   root.replaceChildren();
+  $('#pub-live')?.replaceChildren();
   error.textContent='';
   button.disabled=true;
   root.setAttribute('aria-busy','true');
@@ -1022,7 +1033,7 @@ const publicRoutes=(()=>{
   try{
    const state=await api('/api/public-routes');
    if(!current())return;
-   if(typeof state?.revision!=='string'||!/^[a-f0-9]{64}$/.test(state.revision)||!items(state.entries,32)||!items(state.owned,64)||
+   if(typeof state?.revision!=='string'||!/^[a-f0-9]{64}$/.test(state.revision)||!items(state.entries,data.route_catalog?64:32)||!items(state.owned,64)||
     !['enabled','accept','lan_required','pending','drift','degraded'].every(k=>typeof state[k]==='boolean'))throw malformed();
    draw(root,state);
   }catch(e){
@@ -1037,7 +1048,10 @@ const publicRoutes=(()=>{
   }
  }
  function bind(){
-  if(page==="publish")receiveEditor();
+  if(page==="publish"){
+   if(data.route_catalog)publicationPanel.bind();
+   receiveEditor();
+  }
   const button=$('#public-refresh');
   if(!button)return;
   button.onclick=()=>{
@@ -2299,6 +2313,7 @@ async function plan(action,params={},revision,editor=null){
    if(!origin.isConnected||!session.authenticated||savedDraft?.snapshot!==editor?.snapshot())return;
    if(action==='public_routes'){
     $('#public-error').textContent=e.message;
+    if(data.route_catalog)toast(e.message,true);
     return;
    }
    if(action==='site_route'&&params.operation==='add'&&e.status===400)return editor.reject(e.message);

@@ -68,7 +68,7 @@ wget -qO /tmp/page http://127.0.0.1:8162/
 grep -qi tailscalekeen /tmp/page
 wget -qO /tmp/languages http://127.0.0.1:8162/static/i18n.js
 test -s /tmp/languages
-for module in routing.js routing.css; do
+for module in routing.js routing.css publication.js; do
     wget -qO /tmp/module "http://127.0.0.1:8162/static/$module"
     test -s /tmp/module
 done

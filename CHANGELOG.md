@@ -1,5 +1,20 @@
 # Изменения
 
+## 1.23.0
+
+**Русский**
+
+- Публикация маршрутов получила три вкладки. Для IPv4 можно выбрать узел или сеть, указать маску и описание. Для DNS можно создать несколько списков доменов и включать их отдельно.
+- Добавлены импорт и выгрузка TXT. В каталоге помещается 1024 записи. Можно включить до 64 разных записей вместо 32. После разрешения DNS общий предел остаётся 64 сети с учётом локальных. Перед записью панель проверяет весь набор.
+- В приёме маршрутов можно сразу отметить несколько клиентов и источников. Доступны все устройства из текущего списка и выбор с исключениями. Изменения применяются после подтверждения.
+- Обновление сохраняет прежние объявления. Штатные статические маршруты, локальные подсети и Exit Node менять не требуется. [Инструкция](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.23.0/README.ru.md#публичные-маршруты-без-exit-node).
+
+**English**
+
+- Route publishing now has tabs for IPv4 hosts and networks, named DNS lists and receiving routes. Each entry or list has its own switch.
+- Import or download plain text. Store 1024 entries and enable up to 64 distinct inputs. The combined ceiling of 64 advertised prefixes including LANs still applies after DNS resolution. Review the full plan before applying.
+- Select multiple sources for one or more existing clients, including all listed devices or all except selected. Native static routes and existing advertisements remain unchanged on upgrade. [Setup](https://github.com/Zhanchuraev/TailscaleKeen/blob/v1.23.0/README.md#public-routes-without-an-exit-node).
+
 ## 1.22.0
 
 **Русский**

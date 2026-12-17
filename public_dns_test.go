@@ -32,6 +32,9 @@ func TestPublicationDNSOnlyShowsCurrentConfiguredNames(t *testing.T) {
 	if calls != 4 || v["dns_checked"] != 3 || !slices.Equal(strList(v["dns_missing"]), []string{"local.test", "missing.test"}) {
 		t.Fatal(v, calls)
 	}
+	if ips := v["dns_addresses"].(map[string][]string); len(ips) != 3 || !slices.Equal(ips["video.test"], []string{"1.1.1.1"}) || len(ips["local.test"]) != 0 {
+		t.Fatal(ips)
+	}
 	for _, other := range []M{{"realm": "second", "enabled": true}, {"realm": "first", "enabled": false}} {
 		view := M{}
 		d.include(other, view)
