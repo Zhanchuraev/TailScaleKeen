@@ -88,7 +88,10 @@ fd12::/64 dev br2 proto kernel
 	if !slices.Equal(actual, want) {
 		t.Fatalf("map: %+v, want %+v", actual, want)
 	}
-	if want := (M{"id": "zerotier", "state": "overlap", "evidence": []string{"interface", "route"}}); !reflect.DeepEqual(got["integrations"].([]M)[2], want) {
+	integrations := got["integrations"].([]M)
+	zero := slices.IndexFunc(integrations, func(row M) bool { return gs(row, "id") == "zerotier" })
+	wantZero := M{"id": "zerotier", "state": "overlap", "evidence": []string{"interface", "route"}}
+	if len(integrations) != 3 || zero < 0 || !reflect.DeepEqual(integrations[zero], wantZero) {
 		t.Fatalf("integration = %#v", got["integrations"])
 	}
 	slices.Reverse(snap["peers"].([]M))
