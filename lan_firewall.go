@@ -422,7 +422,7 @@ func (n *networkRuntime) pendingLAN() error {
 	}
 	return netUnlink(path)
 }
-func (n *networkRuntime) checkLANRoutes(nets []string) error {
+func (n *networkRuntime) checkLANRoutes(nets []string, selected ...map[string]bool) error {
 	if len(nets) == 0 {
 		return nil
 	}
@@ -446,7 +446,7 @@ func (n *networkRuntime) checkLANRoutes(nets []string) error {
 		}
 		missing = nil
 		for _, dst := range nets {
-			if !live[dst] {
+			if !live[dst] && !(len(selected) == 1 && selected[0][dst] && coveringListRoute(dst, live)) {
 				missing = append(missing, dst)
 			}
 		}
@@ -513,7 +513,7 @@ func (n *networkRuntime) changeLAN(p M) (M, error) {
 			}
 		}
 		if on {
-			if e := n.checkLANRoutes(lanNewRoutes(c, old)); e != nil {
+			if e := n.checkLANRoutes(lanNewRoutes(c, old), lanSelectedGrants(c)); e != nil {
 				return e
 			}
 		}

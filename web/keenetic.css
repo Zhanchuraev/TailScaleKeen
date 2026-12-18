@@ -967,3 +967,10 @@ button.copy-address:hover{background:color-mix(in srgb,var(--blue) 9%,var(--bg))
  .publication #panel-dns .pub-table td[data-label] {flex:none}
  .publication #panel-dns .pub-table td .pub-tools {gap:12px}
 }
+
+.pub-share{border-top:1px solid var(--line);margin-top:22px;padding-top:20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pub-named{margin:0 12px 12px 20px;border-left:2px solid var(--line);padding-left:12px;overflow-wrap:anywhere}
+.pub-named [data-choices]{padding-inline-start:14px}
+.pub-named details{margin:0 0 8px 8px}
+.pub-addresses{margin:6px 0;font-size:13px;max-height:140px;overflow:auto}
+.pub-dialog #pub-sources:has(.pub-named:not([hidden])){max-height:38vh}

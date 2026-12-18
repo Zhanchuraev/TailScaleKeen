@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
+	"tailscalekeen/internal/peerfeed"
 )
 
 const lanInvalidPeers = "Проверьте выбор источников подсетей"
@@ -59,7 +61,7 @@ func lanPeerRealm(snap M) string {
 	return policyRevision(M{"control": gs(gm(snap, "prefs"), "ControlURL"), "self": idOf(gm(snap, "self"))})
 }
 
-func lanBindPeers(c, snap, prior M, local []netip.Prefix) error {
+func lanBindPeers(c, snap, prior M, local []netip.Prefix, tun string) error {
 	if lanHasAll(c) && idOf(gm(snap, "self")) == "" {
 		return E("Не удалось определить текущую сеть Tailscale", 409)
 	}
@@ -87,7 +89,7 @@ func lanBindPeers(c, snap, prior M, local []netip.Prefix) error {
 		}
 	}
 	c["peer_realm"] = realm
-	c["peer_routes"] = lanResolvePeers(c, snap, local)
+	c["peer_routes"] = lanResolvePeers(c, snap, local, tun)
 	return nil
 }
 
@@ -99,7 +101,7 @@ var lanReserved = []netip.Prefix{
 
 // PrimaryRoutes identifies the actual owner. AllowedIPs may contain fallback
 // peers, exit routes and the node's own address, none of which is a grant.
-func lanResolvePeers(c, snap M, local []netip.Prefix) M {
+func lanResolvePeers(c, snap M, local []netip.Prefix, tun ...string) M {
 	out := M{}
 	for _, raw := range gm(c, "peer_grants") {
 		for _, id := range strList(raw) {
@@ -227,6 +229,11 @@ func lanResolvePeers(c, snap M, local []netip.Prefix) M {
 	if all {
 		out["*"] = netPrefixSort(allRoutes)
 	}
+	if len(tun) == 1 {
+		lanListRoutes(c, out, owners, excluded, manual, func(ctx context.Context, id string) ([]peerfeed.List, error) {
+			return remoteLists(ctx, tun[0], snap, id)
+		})
+	}
 	return out
 }
 
@@ -294,7 +301,7 @@ func (n *networkRuntime) refreshLANPeers(old M, blockTimed bool) (M, error) {
 	if err != nil {
 		snap = nil
 	}
-	routes := lanResolvePeers(old, snap, local)
+	routes := lanResolvePeers(old, snap, local, n.tun)
 	if netEqual(routes, old["peer_routes"]) {
 		return old, err
 	}

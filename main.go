@@ -112,6 +112,8 @@ func main() {
 	exitCtx, stopExit := context.WithCancel(context.Background())
 	publicDone := make(chan struct{})
 	go func() { defer close(publicDone); svc.watchPublic(exitCtx) }()
+	go svc.watchLists(exitCtx)
+	go svc.watchListDNS(exitCtx)
 	exitDone := make(chan struct{})
 	go func() { defer close(exitDone); svc.watchExit(exitCtx) }()
 	stop := make(chan struct{})

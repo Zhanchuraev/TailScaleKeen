@@ -70,7 +70,7 @@ test('after saving the policy keep the list and review it against the current re
  assert.equal(state.applies.length,1);
 });
 
-const catalog={version:'1.24.0',publish:true,catalog:true};
+const catalog={version:'1.25.0',publish:true,catalog:true};
 const dlg='.pub-dialog[open]',save=dlg+' [type=submit]';
 for(const [width,lang] of [[320,'ru'],[390,'en'],[1280,'ru'],[1440,'en']]){
  test('catalogue tabs, drafts and router-style network editor '+width,async t=>{
@@ -197,4 +197,34 @@ test('an IP list, rule removal, and a stale plan do not change router settings',
  assert.equal(await page.innerText('[data-edit]'),'Addresses');
  await page.click('#pub-reset');
  assert.equal(await page.locator('[data-edit]').count(),0);
+});
+
+test('named lists isolate devices, allow sharing and preserve LAN',async t=>{
+ const {page,state}=await fixture(t,{...catalog,width:390});
+ await page.click('#share-lists');
+ await page.locator('[name=reader]').first().check();
+ await page.click(save);
+ await page.waitForSelector('#share-status:has-text("1")');
+ assert.deepEqual(state.readers,['home']);
+ await page.click('#pub-receive');
+ await page.click('#pub-assign');
+ await page.locator('#pub-clients input').first().check();
+ await page.selectOption(dlg+' [name=source]','peers');
+ for(const [i,id] of ['home','office'].entries()){
+  await page.check('[name=peer][value='+id+']');
+  const box=page.locator('[data-named="'+i+'"]');
+  await box.locator('[name=allRoutes]').uncheck();
+  await box.locator('[data-choices] input').first().check();
+  assert.ok((await box.innerText()).includes('Video <'+id+'>'));
+  assert.equal(await box.locator(id).count(),0);
+ }
+ await page.check('[name=listDNS]');
+ await fits(page);
+ await page.click(save);
+ await page.click('#receiver-form [type=submit]');
+ await review(page);
+ const params=state.plans.at(-1).params,[a,b]=params.devices;
+ assert.deepEqual(params.public_dns,[a]);
+ assert.deepEqual(params.public_lists,{[a]:{home:['a'.repeat(32)],office:['b'.repeat(32)]}});
+ assert.deepEqual(params.grants[b],['192.168.7.0/24']);
 });

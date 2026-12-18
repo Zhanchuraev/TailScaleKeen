@@ -79,9 +79,15 @@ const publicationPanel=(()=>{
   const form=$('form',dialog);
   decorateFields(form);
   $$('[data-cancel]',form).forEach(b=>b.onclick=()=>dialog.close());
-  form.onsubmit=e=>{
+  form.onsubmit=async e=>{
    e.preventDefault();
-   const problem=submit(form);
+   const btn=$('[type=submit]',form);
+   if(btn.disabled)return;
+   btn.disabled=true;
+   let problem;
+   try{problem=await submit(form)}
+   catch(error){$('.dialog-error',form).textContent=error.message;return}
+   finally{btn.disabled=false}
    if(problem){$('.error',form).textContent=tr(problem);return}
    dialog.close();
   };
@@ -246,6 +252,72 @@ const publicationPanel=(()=>{
   return ()=>items[index]?.disabled?undefined:items[index]?.id;
  }
 
+ function shareAccess(root,state){
+  if(!state.reader_revision)return;
+  const btn=$('#share-lists',root),status=$('#share-status',root);
+  function paint(){
+   const count=state.readers.length;
+   status.textContent=count?tr('Разрешено устройств')+' · '+count+(state.reader_ready?' · '+tr('Доступ открыт'):' · '+tr('Ожидание запуска или публикации')):tr('Доступ закрыт');
+  }
+  paint();
+  btn.onclick=()=>{
+   const peers=new Map(data.tailscale.peers.filter(p=>p.ID&&p.ID!==data.tailscale.self.ID&&!p.Expired).map(p=>[String(p.ID),p]));
+   const name=id=>peers.get(id)?.HostName||'#'+id;
+   const available=[...new Set([...peers.keys(),...state.readers])].sort((a,b)=>name(a).localeCompare(name(b)));
+   modal('Доступ к спискам',`<p>${tr('Отмеченные устройства увидят имена, домены и IPv4 всех включённых списков и смогут запрашивать их поддомены через этот роутер.')}</p>
+    <div class="pub-options">${available.map((id,i)=>`<label>
+    <input type="checkbox" name="reader" value="${i}" ${state.readers.includes(id)?'checked':''}>
+    <span>${E(name(id))}<small>${E(address(peers.get(id)))}${peers.get(id)?.Online?'':' · '+tr('Не в сети')}</small></span></label>`).join('')||tr('Нет доступных устройств')}</div>
+    <p class="muted small">${tr('Снимите все отметки, чтобы закрыть доступ. Это не меняет обычные IP-маршруты. Разрешение сохраняется отдельно для этой сети.')}</p>`,async form=>{
+     const readers=$$('[name=reader]:checked',form).map(c=>available[c.value]);
+     await api('/api/list-access',{readers,revision:state.reader_revision});
+     const fresh=await api('/api/public-routes');
+     if(root.isConnected&&fresh.list_realm===state.list_realm){
+      for(const k of ['readers','reader_revision','reader_ready'])state[k]=fresh[k];
+      paint();
+     }
+     return '';
+    });
+  };
+ }
+ function sourceMenus(form,available,chosen){
+  function activate(el){
+   const id=available[Number(el.dataset.named)],box=$('[data-choices]',el);
+   const all=$('[name=allRoutes]',el),refresh=$('button',el);
+   let rows=[],loading=false,error='';
+   function show(){
+    const keys=chosen.get(id)||[];
+    all.checked=!chosen.has(id);
+    box.hidden=all.checked;
+    refresh.hidden=all.checked;
+    if(all.checked)return;
+    const missing=keys.filter(k=>!rows.some(x=>x.key===k));
+    box.innerHTML=rows.map((x,i)=>`<div><label><input type="checkbox" value="${E(x.key)}" ${keys.includes(x.key)?'checked':''}>
+     <span>${E(x.name)}<small>${E(x.key.slice(0,6))} · ${tr('Домены')} · ${x.domains.length} · IPv4 · ${x.routes.length}</small></span></label>
+     <details><summary>${tr('Домены и сети')}</summary><div class="pub-addresses">${[...x.domains,...x.routes].map(E).join('<br>')}</div></details></div>`).join('')+
+     missing.map(k=>`<label><input type="checkbox" checked value="${E(k)}">${tr('Сохранённый список')} · ${E(k.slice(0,6))}</label>`).join('')+
+     `<p role="status" class="muted small">${E(loading?tr('Загрузка…'):error||(!rows.length?tr('Нет доступных списков') : ''))}</p>`;
+    $$('input',box).forEach(item=>item.onchange=()=>chosen.set(id,$$('input:checked',box).map(c=>c.value).sort()));
+   }
+   async function load(){
+    if(loading||all.checked)return;
+    loading=true;refresh.disabled=true;error='';show();
+    try{
+     const reply=await api('/api/peer-lists',{source:id,realm:data.list_realm});
+     rows=reply.lists||[];
+    }catch(e){error=e.message;rows=[]}
+    finally{loading=false;refresh.disabled=false;if(el.isConnected)show()}
+   }
+   all.onchange=()=>{
+    if(all.checked)chosen.delete(id);else chosen.set(id,[]);
+    show();if(!all.checked&&!rows.length)load();
+   };
+   refresh.onclick=load;
+   show();
+   if(chosen.has(id))load();
+  }
+  $$('[data-named]',form).forEach(activate);
+ }
  function draw(root,state,warnings,parse){
   let list=migrate(state);
   if(validate(list,parse)||state.catalog!==null&&(JSON.stringify(active(list))!==JSON.stringify(state.entries)||state.enabled!==!!state.entries.length)||
@@ -256,7 +328,9 @@ const publicationPanel=(()=>{
    ${warnings.length?`<div class="note warn">${warnings.join(' ')}</div>`:''}
    <div class="form-actions"><button type="submit" class="primary">${tr('Проверить и применить')}</button>
    <button type="button" class="text-link" id="pub-reset">${tr('Отменить изменения')}</button></div>
-  </form>`;
+  </form>
+  ${state.reader_revision?`<div class="pub-share"><button type="button" id="share-lists">${tr('Доступ к спискам')}</button><span class="muted small" id="share-status" role="status"></span></div>`:''}`;
+  shareAccess(root,state);
   const form=$('#public-routes-form',root),error=$('#public-error');
   const snapshot=()=>JSON.stringify(list);
   let initial=snapshot();
@@ -409,7 +483,9 @@ const publicationPanel=(()=>{
  // or replace the existing grants, segment filters, ports or schedules.
  function receive(root,state,revision,devices,peers,name){
   const draft=new Map(Object.entries(state.public_sources||{}));
-  const snapshot=()=>JSON.stringify([...draft].sort(([a],[b])=>a.localeCompare(b)));
+  const filters=new Map(Object.entries(state.public_lists||{})),dns=new Set(state.public_dns||[]);
+  const order=map=>[...map].sort(([a],[b])=>a.localeCompare(b));
+  const snapshot=()=>JSON.stringify([order(draft),order(filters),[...dns].sort()]);
   let initial=snapshot();
   root.innerHTML=`<form id="receiver-form">
    <div class="pub-tools"><button type="button" class="primary" id="pub-assign">${tr('Выбрать устройства')}</button></div>
@@ -424,9 +500,9 @@ const publicationPanel=(()=>{
   function paint(){
    const rows=devices.map((row,i)=>{
     const [ip,mac]=row.split(' '),ids=draft.get(row);
-    const sources=ids===undefined?tr('Как в режиме доступа'):ids.length?ids.map(name).join(', '):tr('Не принимать');
+    const sources=ids===undefined?tr('Как в режиме доступа'):ids.length?ids.map(id=>name(id)+(filters.get(row)?.[id]?' · '+tr('Списков')+' '+filters.get(row)[id].length:'')).join(', '):tr('Не принимать');
     return `<tr><td><button type="button" data-client="${i}" class="text-link">${E(ip)}</button><small>${E(mac)}</small></td>
-     <td>${E(sources)}</td><td><button type="button" class="text-link" data-client="${i}" aria-label="${tr('Изменить')} · ${E(ip)}">${tr('Изменить')}</button></td></tr>`;
+     <td>${E(sources)}${dns.has(row)?'<small>DNS · 42588</small>':''}</td><td><button type="button" class="text-link" data-client="${i}" aria-label="${tr('Изменить')} · ${E(ip)}">${tr('Изменить')}</button></td></tr>`;
    }).join('');
    $('#pub-receivers',form).innerHTML=table(['Устройство в локальной сети','Источники маршрутов','Управление'],rows,'');
    $$('[data-client]',form).forEach(b=>b.onclick=()=>assign(devices[b.dataset.client]));
@@ -434,7 +510,7 @@ const publicationPanel=(()=>{
    $('#receiver-reset').hidden=!changed();
   }
   function assign(single){
-   const ids=draft.get(single)||[];
+   const ids=draft.get(single)||[],chosen=new Map(Object.entries(filters.get(single)||{}));
    const selected=single?(draft.has(single)?ids.length?'peers':'off':'follow'):'';
    const available=[...new Set([...peers.keys(),...ids])].sort((a,b)=>name(a).localeCompare(name(b)));
    const f=modal('Приём маршрутов',`
@@ -451,20 +527,32 @@ const publicationPanel=(()=>{
      <option value="off">${tr('Не принимать')}</option>
      <option value="follow">${tr('Как в режиме доступа')}</option>
     </select></label>
-    <div class="pub-options" id="pub-sources">${available.map(id=>`<label>
+    <div class="pub-options" id="pub-sources">${available.map((id,i)=>`<div><label>
       <input type="checkbox" name="peer" value="${E(id)}" ${ids.includes(id)?'checked':''}>
-      <span>${E(name(id))}<small>${E(address(peers.get(id)))}${peers.get(id)?.Online?'':' · '+tr('Не в сети')}</small></span></label>`).join('')||tr('Нет доступных устройств')}</div>
+      <span>${E(name(id))}<small>${E(address(peers.get(id)))}${peers.get(id)?.Online?'':' · '+tr('Не в сети')}</small></span></label>
+      ${data.list_realm?`<div class="pub-named" data-named="${i}" hidden><label><input type="checkbox" name="allRoutes" checked>${tr('Все маршруты источника')}</label>
+      <div data-choices hidden></div><button type="button" class="text-link">${tr('Обновить списки')}</button></div>`:''}</div>`).join('')||tr('Нет доступных устройств')}</div>
+    <div id="pub-extra-dns" hidden>
+    <label><input type="checkbox" name="listDNS" ${dns.has(single)?'checked':''}> ${tr('Отвечать на DNS-запросы для выбранных списков')}</label>
+    <p class="muted small">${tr('Дополнительно для клиентов LAN с отдельным DNS. Настройте пересылку только выбранных доменов на локальный адрес этого роутера, порт 42588 (UDP или TCP). Обычный DNS не изменится.')}</p>
+    </div>
     <p class="muted small" role="status" id="pub-count"></p>`,form=>{
     const clients=targets(),mode=form.elements.source.value;
     if(!clients.length||!mode)return 'Выберите устройства и режим приёма.';
     const picked=$$('[name=peer]:checked',form).map(c=>c.value).sort();
     if(mode==='peers'&&(!picked.length||picked.length>64))return 'Выберите от 1 до 64 источников.';
+    const restricted=mode==='peers'?picked.filter(id=>chosen.has(id)):[];
+    if(restricted.length>8||restricted.some(id=>!chosen.get(id).length))return 'Отметьте хотя бы один список для каждого выбранного источника.';
+    const next=Object.fromEntries(restricted.map(id=>[id,chosen.get(id)]));
     for(const row of clients){
+     if(restricted.length)filters.set(row,next);else filters.delete(row);
+     if(restricted.length&&form.elements.listDNS.checked)dns.add(row);else dns.delete(row);
      if(mode==='follow')draft.delete(row);
      else draft.set(row,mode==='off'?[]:picked);
     }
     paint();return '';
    });
+   sourceMenus(f,available,chosen);
    const mode=f.elements.source,scope=f.elements.scope;
    if(single)scope.onchange=()=>{mode.value=''};
    mode.value=selected;
@@ -475,14 +563,19 @@ const publicationPanel=(()=>{
    function update(){
     $('#pub-clients').hidden=scope.value==='all';
     $('#pub-sources').hidden=mode.value!=='peers';
+    $$('[data-named]',f).forEach(el=>{el.hidden=!$('[name=peer]',el.parentElement).checked});
+    $('#pub-extra-dns',f).hidden=mode.value!=='peers'||!$$('[name=peer]:checked',f).some(item=>chosen.has(item.value));
     $('#pub-count').textContent=tr('Устройств в группе')+' · '+targets().length+' / '+devices.length;
    }
    f.onchange=update;update();
   }
   $('#pub-assign').onclick=()=>assign(null);
   $('#receiver-reset').onclick=()=>{
-   draft.clear();
-   for(const [row,ids] of JSON.parse(initial))draft.set(row,ids);
+   draft.clear();filters.clear();
+   const [original,selections,clients]=JSON.parse(initial);
+   dns.clear();for(const row of clients)dns.add(row);
+   for(const [row,ids] of original)draft.set(row,ids);
+   for(const [row,selection] of selections)filters.set(row,selection);
    paint();
   };
   form.onsubmit=e=>{
@@ -490,6 +583,8 @@ const publicationPanel=(()=>{
    const params={};
    for(const k of ['mode','bridges','devices','grants','device_modes','subnets','peer_grants','limits'])if(state[k]!=null)params[k]=state[k];
    params.public_sources=Object.fromEntries(draft);
+   if(filters.size||state.public_lists)params.public_lists=Object.fromEntries(filters);
+   if(dns.size||state.public_dns)params.public_dns=[...dns].sort();
    if(changed())plan('lan_access',params,revision,editor);
   };
   paint();

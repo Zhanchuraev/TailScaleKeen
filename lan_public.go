@@ -87,6 +87,16 @@ func lanPeerDestinations(c M, row string) []string {
 	}
 	combined := slices.Clone(routes)
 	for _, id := range ids {
+		if selection, ok := gm(gm(c, "public_lists"), row)[id]; ok {
+			for _, k := range strList(selection) {
+				for _, v := range strList(gm(c, "peer_routes")[listRouteKey(id, k)]) {
+					if namedPublicRoute(v) {
+						combined = append(combined, v)
+					}
+				}
+			}
+			continue
+		}
 		for _, r := range strList(gm(c, "peer_routes")["@"+id]) {
 			if lanPublicRoute(r) {
 				combined = append(combined, r)
@@ -107,7 +117,7 @@ func lanPublicGrants(c M) M {
 	for _, src := range lanSources(c) {
 		count := 0
 		for _, route := range src.routes {
-			if lanPublicRoute(route) {
+			if lanPublicRoute(route) || namedPublicRoute(route) {
 				count++
 			}
 		}

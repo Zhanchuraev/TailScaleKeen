@@ -26,6 +26,10 @@ async function fixture(t,{width=1280,lang='en',version='1.17.0',overrides={},sta
    grants:{[row]:['192.168.7.0/24']},subnets:['192.168.7.0/24']}}:{};
  if(catalog){
   extra.route_catalog=true;
+  extra.list_realm=revision;
+  view.reader_revision=revision;
+  view.list_realm=revision;
+  view.readers=[];
   const second='192.168.10.6 02:00:00:00:00:06';
   extra.lan_access.devices.push(second);
   extra.lan_access.grants[second]=['192.168.7.0/24'];
@@ -39,7 +43,7 @@ async function fixture(t,{width=1280,lang='en',version='1.17.0',overrides={},sta
   if(url.origin!==origin||url.pathname!=='/'&&url.search){errors.push(req.url());return r.abort()}
   if(url.pathname==='/')return r.fulfill({path:path.join(web,'index.html')});
   if(url.pathname.startsWith('/static/'))return r.fulfill({path:path.join(web,url.pathname.slice(8))});
-  if(url.pathname.startsWith('/api/actions/')){
+  if(url.pathname.startsWith('/api/actions/')||['/api/list-access','/api/peer-lists'].includes(url.pathname)){
    assert.equal(req.method(),'POST');
    assert.equal(req.headers()['x-csrf-token'],'fixture');
   }else assert.equal(req.method(),'GET');
@@ -53,6 +57,18 @@ async function fixture(t,{width=1280,lang='en',version='1.17.0',overrides={},sta
     return send({current:{target:'system',label:'Как настроено в роутере'},choices:[
      {id:'system',label:'Как настроено в роутере',available:true},
      {id:'policy:wan',label:'Home WAN',kind:'policy',ipv6:false,available:true}]});
+   case '/api/list-access':{
+    const msg=req.postDataJSON();
+    assert.equal(msg.revision,revision);
+    state.readers=view.readers=msg.readers;
+    return send({ok:true});
+   }
+   case '/api/peer-lists':{
+    const msg=req.postDataJSON();
+    assert.equal(msg.realm,revision);
+    const k=msg.source==='home'?'a':'b';
+    return send({lists:[{name:'Video <'+msg.source+'>',key:k.repeat(32),domains:['video.example'],routes:['8.8.8.8/32']}]});
+   }
    case '/api/public-routes':
     state.reads++;
     if(state.blockRead)await state.blockRead;

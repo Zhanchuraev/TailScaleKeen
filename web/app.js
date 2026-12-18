@@ -1983,6 +1983,14 @@ function bindLanAccess(){
   if(externalSupported){
    const explicit=params.devices.filter(device=>deviceModes.get(device)!=='deny'&&externalSources.has(device));
    if(explicit.length||state.public_sources)params.public_sources=Object.fromEntries(explicit.map(device=>[device,externalSources.get(device)]));
+   if(state.public_lists){
+    params.public_lists={};
+    for(const row of explicit){
+     const retained=Object.entries(state.public_lists[row]||{}).filter(([id])=>externalSources.get(row).includes(id));
+     if(retained.length)params.public_lists[row]=Object.fromEntries(retained);
+    }
+    if(state.public_dns)params.public_dns=state.public_dns.filter(row=>params.public_lists[row]);
+   }
   }
   return params;
  }

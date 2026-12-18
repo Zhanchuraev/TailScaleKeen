@@ -1,5 +1,18 @@
 # Изменения
 
+## 1.25.0
+
+**Русский**
+
+- В «Публикации маршрутов» можно предоставить доверенным устройствам доступ к действующим спискам сайтов. По умолчанию доступ закрыт. Публикация адресов, локальные подсети и Exit Node сохраняют свои настройки.
+- На принимающем роутере выбирайте разные списки у нескольких источников. Источники проверяются по идентификатору и основным маршрутам Tailscale. Старые правила сохраняют прежние границы.
+- [ZHeadscale 0.22.0](https://github.com/Zhanchuraev/ZHeadscale/releases/tag/v0.22.0) умеет получать списки и запрашивать DNS для выбранных имён и поддоменов. Новые адреса требуют действующего маршрута, иногда и одобрения на сервере. Для отдельных клиентов LAN доступна условная пересылка DNS. [Инструкция](README.ru.md#выбор-списков-и-dns-на-другом-устройстве).
+
+**English**
+
+- Share enabled IPv4 lists with selected tailnet devices. Access is off by default. Existing LAN, public routes and exit settings are preserved.
+- Select lists per source for LAN clients. Named grants are matched against primary routes. ZHeadscale 0.22.0 supports split DNS for selected domains and subdomains. Conditional DNS forwarding is optional for LAN clients.
+
 ## 1.24.0
 
 **Русский**

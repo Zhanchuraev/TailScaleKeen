@@ -197,6 +197,7 @@ func (s *Service) publicView(snap M) (M, error) {
 	view["live"] = live
 	view["dns_missing"] = cfg["missing"]
 	s.publicDNS.include(cfg, view)
+	s.accessView(snap, view)
 	return view, nil
 }
 
@@ -488,7 +489,12 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 	mixed := hasLists(cfg["catalog"])
 	var resolution listResolution
 	if mixed {
-		resolution, err = resolveLists(deadline, cfg["catalog"], lookup, true)
+		catalog, expanded := s.learnedCatalog(cfg, listScope(cfg, s.listReaders(snap)))
+		resolution, err = resolveLists(deadline, catalog, lookup, true)
+		// Optional discoveries must not evict configured lists or bypass limits.
+		if expanded && (err != nil || len(resolution.routes)+len(live)-len(strList(cfg["owned"])) > publicationLimit) {
+			resolution, err = resolveLists(deadline, cfg["catalog"], lookup, true)
+		}
 		if err != nil {
 			return err
 		}

@@ -644,6 +644,10 @@ func (a *App) doPost(r *http.Request) reply {
 	}
 	var result any
 	switch {
+	case path == "/api/list-access":
+		result, err = svc.setListReaders(data)
+	case path == "/api/peer-lists":
+		result, err = svc.fetchListView(r.Context(), data)
 	case path == "/api/logout":
 		a.dropSession(token)
 		rp := jsonReply(200, M{"ok": true})
