@@ -498,6 +498,14 @@ func (s *Service) refreshPublic(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if expanded {
+			resolution.missing = slices.DeleteFunc(resolution.missing, func(name string) bool { return !slices.Contains(entries, name) })
+			for name, ips := range resolution.answers {
+				if len(ips) == 0 && !slices.Contains(entries, name) {
+					delete(resolution.answers, name)
+				}
+			}
+		}
 		answers = resolution.answers
 		targets = resolution.routes
 		degraded = len(resolution.missing) > 0

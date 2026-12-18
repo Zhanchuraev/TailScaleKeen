@@ -56,6 +56,16 @@ func (d *publicationDNS) update(cfg M, answers publicAnswers) {
 	d.addresses = answers
 }
 
+// Values are immutable after update. Use a typed snapshot here so the
+// internal list publisher never depends on the dashboard's JSON types.
+func (d *publicationDNS) forPublication(cfg M) map[string][]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.checked == 0 || time.Since(d.at) > 150*time.Second || d.revision != policyRevision(cfg) {
+		return nil
+	}
+	return d.addresses
+}
 func (d *publicationDNS) include(cfg, view M) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

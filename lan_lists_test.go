@@ -43,6 +43,10 @@ func TestListPublicationLearningDoesNotExposeHistory(t *testing.T) {
 	if len(lists) != 1 || !slices.Equal(lists[0].Domains, []string{"video.example"}) || !slices.Equal(lists[0].Routes, []string{"8.8.8.8/32", "9.9.9.9/32"}) {
 		t.Fatal(lists)
 	}
+	cfg["changed"] = true
+	if stale := s.publicDNS.forPublication(cfg); stale != nil {
+		t.Fatal("stale resolver answers")
+	}
 	if _, changed := s.learnedCatalog(cfg, listScope(cfg, nil)); changed {
 		t.Fatal("revoked readers retained discoveries")
 	}

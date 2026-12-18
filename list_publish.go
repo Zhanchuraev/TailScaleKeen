@@ -11,9 +11,7 @@ import (
 )
 
 func (s *Service) listCatalog(snap, cfg M, scope string) []peerfeed.List {
-	view := M{}
-	s.publicDNS.include(cfg, view)
-	addresses, _ := view["dns_addresses"].(publicAnswers)
+	addresses := s.publicDNS.forPublication(cfg)
 	rows, _ := cfg["catalog"].([]any)
 	merged, _ := s.learnedCatalog(cfg, scope)
 	var result []peerfeed.List

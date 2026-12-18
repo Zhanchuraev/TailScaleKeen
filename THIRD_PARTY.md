@@ -2,6 +2,7 @@
 
 - За первоначальный Go-порт веб-панели благодарим участника enb22.ru. The initial Go port was contributed by enb22.ru under the MIT license included with the source.
 - Для проверки паролей существующих учётных записей используется `golang.org/x/crypto/scrypt` с лицензией BSD-3-Clause. [Лицензия Go Authors](vendor/golang.org/x/crypto/LICENSE).
+- Для разбора DNS используется `golang.org/x/net/dns/dnsmessage` под лицензией BSD-3-Clause. [Лицензия Go Authors](vendor/golang.org/x/net/LICENSE).
 - Код TailscaleKeen распространяется под MIT, см. `LICENSE`.
 - Шрифт Roboto распространяется под SIL Open Font License 1.1. Оригинальная лицензия и авторские уведомления включены в `web/fonts/OFL.txt`. Шрифт загружается локально, Google Fonts/CDN при открытии панели не используются.
 - Tailscale — отдельный официальный клиент: [исходники и лицензии](https://github.com/tailscale/tailscale), [официальные дистрибутивы](https://pkgs.tailscale.com/stable/). Бинарники Tailscale не включены в архив панели, установщик получает их из официального источника.
